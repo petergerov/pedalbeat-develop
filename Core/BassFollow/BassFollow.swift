@@ -111,7 +111,7 @@ final class BassFollow: @unchecked Sendable {
         // Solitito reports ~once per 0.1 s; chroma path ~once per 23 ms hop. With the song's chord
         // profile, a chord the song plays a lot needs one confirmation less (and may change on any
         // beat under Strong Beats), one the song never plays one more.
-        var confirm = detector.isSolititoActive ? 2 : 4
+        var confirm = detector.isFrameModelActive ? 2 : 4
         let weight = detector.songWeight(chord)
         if let w = weight { if w >= 0.25 { confirm -= 1 } else if w < 0.02 { confirm += 1 } }
         follower.slowConfirmCount = max(1, confirm)

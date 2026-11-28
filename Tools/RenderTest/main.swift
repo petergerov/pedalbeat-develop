@@ -1556,6 +1556,35 @@ do {
     print("Audio Chord Follow: A major chroma + bass transpose checked")
 } catch { check(false, "audio follow tests threw \(error)") }
 
+// 11a. Basic Pitch front end (note transcription → chroma and bass): an A major chord played as notes.
+do {
+    let det = ChordDetector(offline: true)
+    det.setSampleRate(44100)
+    det.chordTimbre = .basicPitch
+    det.gate = 0.001
+    let n = 1024
+    let buf = UnsafeMutablePointer<Float>.allocate(capacity: n)
+    defer { buf.deallocate() }
+    // A2 C#3 E3 A3 C#4 E4 with a few overtones each, like plucked strings.
+    let notes: [Double] = [45, 49, 52, 57, 61, 64].map { 440 * pow(2, ($0 - 69) / 12) }
+    var t = 0.0
+    var last: LiveChord?
+    for _ in 0..<Int(2.5 * 44100 / Double(n)) {
+        for i in 0..<n {
+            var s = 0.0
+            for f in notes { for h in 1...4 { s += 0.12 / Double(h) * sin(2 * .pi * f * Double(h) * t) } }
+            buf[i] = Float(s * exp(-t * 0.4))
+            t += 1 / 44100
+        }
+        if let c = det.process(left: UnsafePointer(buf), right: nil, frames: n) { last = c }
+    }
+    if det.isBasicPitchActive {
+        check(last == LiveChord(root: 9, minor: false, confidence: last?.confidence ?? 0), "Basic Pitch hears A major: \(last?.name ?? "—")")
+    } else {
+        print("(Basic Pitch model not found: front-end check skipped)")
+    }
+}
+
 // 11b. Song chord prior: the song's chords (from its original MIDI) help Bass Follow; a player in
 //      another key is followed (the key shift is learned); chords of the song change on any beat.
 do {

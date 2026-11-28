@@ -63,7 +63,9 @@
 		9FFBA037D46622683817CB7B /* PatternDSL.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1CF70D63C9BA2BA732C630E /* PatternDSL.swift */; };
 		A36D45E43B8D9DD8855F10B0 /* ShakerStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */; };
 		A4300E5BEDDDA9290522CE3C /* ChordMLWeights+Trained.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */; };
+		A9371C3A210A786FF0D3B47E /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
 		AAD574C92E87C0FBB4012EB2 /* BassFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */; };
+		AC9B77D4BDED088113327B37 /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
 		BB0B92710FF6A4CC78DFDAAA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D3B84A81CB1402E12D709690 /* Assets.xcassets */; };
 		BB906E1AE60F7328212FAA43 /* Sequencer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA4329151496033C4674AED6 /* Sequencer.swift */; };
 		BD186C81F002E343E6485F91 /* ChordFollower.swift in Sources */ = {isa = PBXBuildFile; fileRef = F92CEB9958EF12221731D711 /* ChordFollower.swift */; };
@@ -193,6 +195,7 @@
 		DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongIndexData.swift; sourceTree = "<group>"; };
 		DC388BFEC89DFD8624072B38 /* MIDISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDISettingsView.swift; sourceTree = "<group>"; };
 		E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShakerStack.swift; sourceTree = "<group>"; };
+		E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicPitch.swift; sourceTree = "<group>"; };
 		EA4329151496033C4674AED6 /* Sequencer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sequencer.swift; sourceTree = "<group>"; };
 		F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIWriter.swift; sourceTree = "<group>"; };
 		F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SolititoORT.cpp; sourceTree = "<group>"; };
@@ -293,6 +296,7 @@
 		6EC0ADE13364E6E6707315CA /* BassFollow */ = {
 			isa = PBXGroup;
 			children = (
+				E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */,
 				4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */,
 				33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */,
 				F92CEB9958EF12221731D711 /* ChordFollower.swift */,
@@ -367,6 +371,7 @@
 			buildPhases = (
 				4496F7F00FDF5E2CEBEFB730 /* Sources */,
 				E24132F3D0642A9D582C2A5B /* Embed Percussion Layer Kits */,
+				C73499132254C72FE92B8C16 /* Embed Basic Pitch Model */,
 				842B6721EE371594D7DB90B4 /* Embed Solitito Assets */,
 				C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */,
 				714AD864729FE95F322594A4 /* Frameworks */,
@@ -388,6 +393,7 @@
 			buildPhases = (
 				CAF861384478D40DCAB9EFBF /* Sources */,
 				27E48CF5CEF8406605C8260F /* Embed Solitito Assets */,
+				A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */,
 				902141384D8871F5AD35744A /* Embed Percussion Layer Kits */,
 				E6F21AC831278B58A6322F09 /* Frameworks */,
 				07F7D94FE843420947CA4029 /* Embed Frameworks */,
@@ -569,6 +575,52 @@
 			shellPath = /bin/sh;
 			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\n";
 		};
+		A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
+				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
+			);
+			name = "Embed Basic Pitch Model";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n";
+		};
+		C73499132254C72FE92B8C16 /* Embed Basic Pitch Model */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
+				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
+			);
+			name = "Embed Basic Pitch Model";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n";
+		};
 		C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -633,6 +685,7 @@
 			files = (
 				4BE4CD1F11D1667C56A42A96 /* AudioUnitViewController.swift in Sources */,
 				72E1A8541A17377CCEF81C48 /* BBSImport.swift in Sources */,
+				A9371C3A210A786FF0D3B47E /* BasicPitch.swift in Sources */,
 				AAD574C92E87C0FBB4012EB2 /* BassFollow.swift in Sources */,
 				5387DB600088B2BC697DB6FC /* BassGenerator.swift in Sources */,
 				F2401DE1E59EA969AE8D0C21 /* BassSection.swift in Sources */,
@@ -678,6 +731,7 @@
 			files = (
 				F831F4367517248BD938B5D8 /* AudioUnitViewController.swift in Sources */,
 				76EA2CAF8D94E0CD99848966 /* BBSImport.swift in Sources */,
+				AC9B77D4BDED088113327B37 /* BasicPitch.swift in Sources */,
 				F40849F681FFB604305CD41D /* BassFollow.swift in Sources */,
 				6F3F2EBBA9F4EFED7ABEF9E1 /* BassGenerator.swift in Sources */,
 				5453FB642C0350283814CCD2 /* BassSection.swift in Sources */,

@@ -83,3 +83,58 @@ int solitito_ort_predict(SolititoORTSession *session,
         return -2;
     }
 }
+
+// MARK: - Basic Pitch
+
+struct BasicPitchORTSession {
+    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "basicpitch"};
+    Ort::SessionOptions opts;
+    std::unique_ptr<Ort::Session> session;
+    Ort::AllocatorWithDefaultOptions alloc;
+    std::string inputName;
+    std::string noteName;
+};
+
+BasicPitchORTSession *basicpitch_ort_create(const char *model_path) {
+    if (!model_path) return nullptr;
+    try {
+        auto *s = new BasicPitchORTSession();
+        s->opts.SetIntraOpNumThreads(1);
+        s->opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        s->session = std::make_unique<Ort::Session>(s->env, model_path, s->opts);
+        Ort::AllocatedStringPtr in = s->session->GetInputNameAllocated(0, s->alloc);
+        s->inputName = in.get();
+        // Outputs: contour (…:0, 264 bins), note (…:1, 88), onset (…:2, 88).
+        s->noteName = "StatefulPartitionedCall:1";
+        bool found = false;
+        for (size_t i = 0; i < s->session->GetOutputCount(); ++i) {
+            Ort::AllocatedStringPtr out = s->session->GetOutputNameAllocated(i, s->alloc);
+            if (s->noteName == out.get()) found = true;
+        }
+        if (!found) { delete s; return nullptr; }
+        return s;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void basicpitch_ort_destroy(BasicPitchORTSession *session) {
+    delete session;
+}
+
+int basicpitch_ort_predict(BasicPitchORTSession *session, const float *audio, float *notes) {
+    if (!session || !audio || !notes) return -1;
+    try {
+        const std::array<int64_t, 3> shape{1, 43844, 1};
+        Ort::MemoryInfo mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+        Ort::Value input = Ort::Value::CreateTensor<float>(
+            mem, const_cast<float *>(audio), 43844, shape.data(), shape.size());
+        const char *inNames[] = {session->inputName.c_str()};
+        const char *outNames[] = {session->noteName.c_str()};
+        auto outputs = session->session->Run(Ort::RunOptions{nullptr}, inNames, &input, 1, outNames, 1);
+        std::memcpy(notes, outputs[0].GetTensorMutableData<float>(), 172 * 88 * sizeof(float));
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}

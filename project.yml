@@ -171,6 +171,21 @@ targets:
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Solitito"
           mkdir -p "${DEST}"
           cp -f "${SRC}/best_model_v2_take6_chords.onnx" "${SRC}/dsp_weights.json" "${SRC}/LICENSE" "${DEST}/"
+      - &embedBasicPitch
+        name: Embed Basic Pitch Model
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx
+          - $(SRCROOT)/Extension/Resources/BasicPitch/LICENSE
+        outputFiles:
+          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx
+          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE
+        script: |
+          set -euo pipefail
+          SRC="${SRCROOT}/Extension/Resources/BasicPitch"
+          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch"
+          mkdir -p "${DEST}"
+          cp -f "${SRC}/nmp.onnx" "${SRC}/LICENSE" "${DEST}/"
       - &embedPercKits
         name: Embed Percussion Layer Kits
         basedOnDependencyAnalysis: false
@@ -270,6 +285,7 @@ targets:
         embed: false
     postCompileScripts:
       - *embedPercKits
+      - *embedBasicPitch
       - *embedSolitito
       - name: Embed Song Pack
         basedOnDependencyAnalysis: false

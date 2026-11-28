@@ -181,7 +181,13 @@ final class ChordDetector: @unchecked Sendable {
     private var keyMinor = true
     private var history = [Int]()
     private let ensemble = ChordEnsemble()
-    private let solitito = SolititoChordEngine()
+    private let solitito: SolititoChordEngine
+    private let basicPitch: BasicPitchEngine
+    private var basicPitchSeq = 0
+    private let basicPitchNotes = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
+    /// P(chord) of the newest Basic Pitch frame (as for Solitito), index root + (minor ? 12 : 0).
+    private var basicPitchProb = [Float](repeating: 0, count: 24)
+    private var basicPitchScore = [Float](repeating: 0, count: 24)
     private let timbreCode = AtomicInt(ChordTimbre.mixed.rawValue)
     private var appliedTimbre = ChordTimbre.mixed.rawValue
     /// Whether `applyTimbre` saw Solitito ready (it loads on first use, in the background).
@@ -212,6 +218,12 @@ final class ChordDetector: @unchecked Sendable {
     var isSolititoActive: Bool {
         appliedTimbre == ChordTimbre.solititoGuitar.rawValue && appliedSolititoReady
     }
+    /// True while the Basic Pitch front end is active.
+    var isBasicPitchActive: Bool {
+        appliedTimbre == ChordTimbre.basicPitch.rawValue && appliedSolititoReady
+    }
+    /// A model front end that reports every ~0.1 s (Solitito, Basic Pitch) rather than every hop.
+    var isFrameModelActive: Bool { isSolititoActive || isBasicPitchActive }
 
     var lastChordName: String {
         let c = chordCode.value
@@ -227,7 +239,11 @@ final class ChordDetector: @unchecked Sendable {
         return names[c % 12]
     }
 
-    init() {
+    /// `offline`: the model front ends run on the caller's thread (tools, tests), not a worker.
+    init(offline: Bool = false) {
+        solitito = SolititoChordEngine(threaded: !offline)
+        basicPitch = BasicPitchEngine(threaded: !offline)
+        basicPitchNotes.initialize(repeating: 0, count: BasicPitchEngine.pitches)
         fifo = .allocate(capacity: Self.windowSize)
         frame = .allocate(capacity: Self.windowSize)
         window = .allocate(capacity: Self.windowSize)
@@ -238,7 +254,7 @@ final class ChordDetector: @unchecked Sendable {
     }
 
     deinit {
-        fifo.deallocate(); frame.deallocate(); window.deallocate()
+        fifo.deallocate(); frame.deallocate(); window.deallocate(); basicPitchNotes.deallocate()
     }
 
     func setSampleRate(_ sr: Double) {
@@ -247,6 +263,7 @@ final class ChordDetector: @unchecked Sendable {
         sampleRate = Float(host / Double(decimation))
         rebuildGoertzel(sampleRate: sampleRate)
         solitito.setSampleRate(sr)
+        basicPitch.setSampleRate(sr)
         reset()
     }
 
@@ -272,8 +289,11 @@ final class ChordDetector: @unchecked Sendable {
         blockSumSq = 0
         blockCount = 0
         solititoSeq = solitito.predictionCount
+        basicPitchSeq = basicPitch.predictionCount
+        for i in 0..<24 { basicPitchProb[i] = 0 }
         ensemble.reset()
         solitito.reset()
+        basicPitch.reset()
         fifo.update(repeating: 0, count: Self.windowSize)
     }
 
@@ -373,14 +393,16 @@ final class ChordDetector: @unchecked Sendable {
         } else if code == ChordTimbre.solititoGuitar.rawValue, solitito.isReady != appliedSolititoReady {
             // Model finished loading: switch the priors over without dropping its context.
             applyTimbre(.solititoGuitar, force: false)
+        } else if code == ChordTimbre.basicPitch.rawValue, basicPitch.isReady != appliedSolititoReady {
+            applyTimbre(.basicPitch, force: false)
         }
     }
 
     private func applyTimbre(_ t: ChordTimbre, force: Bool) {
-        let wasSolitito = isSolititoActive
+        let wasSolitito = isFrameModelActive
         appliedTimbre = t.rawValue
-        appliedSolititoReady = solitito.isReady
-        if t == .solititoGuitar {
+        appliedSolititoReady = t == .basicPitch ? basicPitch.isReady : solitito.isReady
+        if t == .solititoGuitar || t == .basicPitch {
             if appliedSolititoReady {
                 ensemble.useTemplatesOnly() // priors still use templates when Solitito locked
             } else if let m = ChordMLWeights.model(for: .guitar) {
@@ -394,14 +416,17 @@ final class ChordDetector: @unchecked Sendable {
         if force {
             ensemble.reset()
             solitito.reset()
+            basicPitch.reset()
         }
-        if isSolititoActive != wasSolitito {
+        if isFrameModelActive != wasSolitito {
             // Features came from the other front end; keep `locked` so the bass holds.
             for i in 0..<12 { chroma[i] = 0; hangChroma[i] = 0; bassPC[i] = 0; hangBass[i] = 0 }
             for i in 0..<24 { solititoProb[i] = 0 }
             candidate = nil
             candidateCount = 0
             solititoSeq = solitito.predictionCount
+            basicPitchSeq = basicPitch.predictionCount
+            for i in 0..<24 { basicPitchProb[i] = 0 }
         }
     }
 
@@ -431,9 +456,14 @@ final class ChordDetector: @unchecked Sendable {
 
         // Feeding Solitito also asks it to load; the Guitar model covers until it is ready.
         if chordTimbre == .solititoGuitar { solitito.process(left: left, right: right, frames: frames) }
+        if chordTimbre == .basicPitch { basicPitch.process(left: left, right: right, frames: frames) }
         if isSolititoActive {
             trackSolititoOnsets(sumSq: sumSq, frames: frames)
             return processSolitito()
+        }
+        if isBasicPitchActive {
+            trackSolititoOnsets(sumSq: sumSq, frames: frames)
+            return processBasicPitch()
         }
 
         var published: LiveChord?
@@ -577,10 +607,70 @@ final class ChordDetector: @unchecked Sendable {
         return stabilize(adjusted, nearOnset: nearOnset)
     }
 
+    /// Basic Pitch path: one decision per model run. Chroma from the note activations (what sounds, not
+    /// its overtones), bass from the lowest notes that clearly sound; chords scored by their tones against
+    /// the rival third and the notes outside them, then the same priors and stabilizing as the others.
+    private func processBasicPitch() -> LiveChord? {
+        guard let seq = basicPitch.latestNotes(after: basicPitchSeq, into: basicPitchNotes) else { return nil }
+        basicPitchSeq = seq
+        let nearOnset = hopsSinceOnset <= Self.solititoOnsetHops
+        for i in 0..<12 { chroma[i] = 0; bassPC[i] = 0 }
+        var lowest = -1
+        var peak: Float = 0
+        for p in 0..<BasicPitchEngine.pitches {
+            let a = basicPitchNotes[p]
+            peak = max(peak, a)
+            if a > 0.3 && lowest < 0 { lowest = p }
+            chroma[(p + BasicPitchEngine.lowestMIDI) % 12] += max(0, a - 0.08)
+        }
+        if lowest >= 0 {
+            // The lowest sounding note and the ones just above it, fading over an octave.
+            for p in lowest..<min(lowest + 12, BasicPitchEngine.pitches) {
+                bassPC[(p + BasicPitchEngine.lowestMIDI) % 12] += basicPitchNotes[p] * expf(-Float(p - lowest) / 4)
+            }
+        }
+        guard silenceHops < Self.holdSilenceHops, peak > 0.25 else { return locked }
+        normalize(&chroma)
+        normalize(&bassPC)
+        let a: Float = nearOnset ? 0.8 : 0.5
+        for i in 0..<12 {
+            hangChroma[i] = hangChroma[i] * (1 - a) + chroma[i] * a
+            hangBass[i] = hangBass[i] * (1 - a) + bassPC[i] * a
+        }
+        var maxS: Float = -.infinity
+        for c in 0..<24 {
+            let r = c % 12, minor = c >= 12
+            let third = (r + (minor ? 3 : 4)) % 12, rival = (r + (minor ? 4 : 3)) % 12, fifth = (r + 7) % 12
+            var outside: Float = 0
+            for i in 0..<12 where i != r && i != third && i != fifth { outside += hangChroma[i] }
+            // Sevenths and sixths are common colour tones: they cost less than other notes.
+            let colour = hangChroma[(r + 10) % 12] + hangChroma[(r + 11) % 12] + hangChroma[(r + 9) % 12]
+            let s = hangChroma[r] + 0.9 * hangChroma[third] + 0.7 * hangChroma[fifth]
+                - 0.8 * hangChroma[rival] - 0.35 * (outside - colour) - 0.15 * colour + 0.4 * hangBass[r]
+            basicPitchScore[c] = s
+            maxS = max(maxS, s)
+        }
+        var sum: Float = 0
+        for c in 0..<24 { basicPitchProb[c] = expf((basicPitchScore[c] - maxS) * 10); sum += basicPitchProb[c] }
+        for c in 0..<24 { basicPitchProb[c] /= sum }
+        var ranked = [ChordScore]()
+        ranked.reserveCapacity(24)
+        for c in 0..<24 {
+            let p = basicPitchProb[c]
+            ranked.append(ChordScore(chord: LiveChord(root: c % 12, minor: c >= 12, confidence: p), score: 2 * p))
+        }
+        ranked.sort { $0.score > $1.score }
+        guard let adjusted = applyPriors(ranked, nearOnset: nearOnset) else { return locked }
+        return stabilize(adjusted, nearOnset: nearOnset)
+    }
+
     /// Model evidence for `c` on the same scale as candidates given to `applyPriors`.
     private func modelScore(_ c: LiveChord) -> Float {
         if isSolititoActive {
             return 2 * solititoProb[c.root + (c.minor ? 12 : 0)]
+        }
+        if isBasicPitchActive {
+            return 2 * basicPitchProb[c.root + (c.minor ? 12 : 0)]
         }
         return ensemble.score(chroma: hangChroma, chord: c)
     }
@@ -798,7 +888,7 @@ final class ChordDetector: @unchecked Sendable {
 
         // Mid-sustain: if the locked root is still loud, don't jump to a chord that barely has it
         // (classic F ↔ Am chatter — both contain A and C). Skip on Solitito (pitch probs ≈ 1).
-        if !isSolititoActive, !nearOnset, hangChroma[locked!.root] > 0.1,
+        if !isFrameModelActive, !nearOnset, hangChroma[locked!.root] > 0.1,
            hangChroma[incoming.chord.root] < hangChroma[locked!.root] * 0.85 {
             candidate = nil
             candidateCount = 0
@@ -820,7 +910,7 @@ final class ChordDetector: @unchecked Sendable {
         }
         // Clear new bass root at a strum → allow faster leave (all styles).
         var needHops = nearOnset ? Self.confirmHops : Self.confirmHops + 2
-        if isSolititoActive {
+        if isFrameModelActive {
             needHops = nearOnset ? Self.solititoConfirm : Self.solititoConfirm + 1
         } else if nearOnset, hangBass[incoming.chord.root] > 0.14,
                   hangBass[incoming.chord.root] > hangBass[locked!.root] * 1.15 {
@@ -863,6 +953,9 @@ public enum ChordTimbre: Int, CaseIterable, Sendable {
     case voice = 3
     /// Packaged Solitito ONNX guitar model (MIT), macOS and iOS. Uses `.guitar` while it loads.
     case solititoGuitar = 4
+    /// Spotify Basic Pitch (Apache 2.0) note transcription as the front end (`BasicPitchEngine`).
+    /// Uses `.guitar` while it loads.
+    case basicPitch = 5
 
     public var name: String {
         switch self {
@@ -871,6 +964,7 @@ public enum ChordTimbre: Int, CaseIterable, Sendable {
         case .keys: "Keys"
         case .voice: "Voice"
         case .solititoGuitar: "Guitar (Solitito)"
+        case .basicPitch: "Guitar (Basic Pitch)"
         }
     }
 
