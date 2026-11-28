@@ -700,7 +700,7 @@ final class Sequencer {
     }
 
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
-        let note = bassFollow.transposed(e.note)
+        let note = bassFollow.transposed(e.note, scale: e.scale)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)
         // Earlier note-offs go out first, and a note still held on this pitch ends here.

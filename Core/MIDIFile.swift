@@ -349,6 +349,9 @@ public enum MIDISongImporter {
         /// The chords of the song with their share of it, e.g. ["Am": 0.4, "G": 0.3] (`SongData.chordProfile`):
         /// Bass Follow prefers these when it detects the player's chords.
         public var chords: [String: Float]?
+        /// Per bass file, the scale each note was written in (`BassScale` letters in time / pitch order),
+        /// e.g. ["Groove A Bass.mid": "MM-m"]: Bass Follow keeps the notes' degrees in the live chord's scale.
+        public var bassScales: [String: String]?
         public init(intro: String? = nil, parts: [Part], transition: String? = nil, outro: String? = nil,
                     introCrash: Bool? = nil, fillCrash: Bool? = nil, kitHint: Int? = nil,
                     introBass: String? = nil, transitionBass: String? = nil, outroBass: String? = nil, bassEnabled: Bool? = nil,
@@ -440,7 +443,10 @@ public enum MIDISongImporter {
             return PatternData(events: base + tail.events(offset: cut), length: f.barTicks)
         }
 
-        func bassLine(_ file: String?) -> BassPattern? { file.flatMap { byName[$0]?.bass } }
+        func bassLine(_ file: String?) -> BassPattern? {
+            guard let file, let b = byName[file]?.bass else { return nil }
+            return layout.bassScales?[file].map { BassScale.apply($0, to: b) } ?? b
+        }
         var parts: [PartData] = []
         for (i, (p, m)) in mains.enumerated() {
             var pf: [PatternData] = [], pfBass: [BassPattern?] = []

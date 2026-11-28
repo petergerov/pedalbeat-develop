@@ -84,7 +84,8 @@ public enum ContentPack {
 
     static let magic: [UInt8] = Array("PBCP".utf8)
     /// 2: one bass line per fill. 3: each song's chord profile (`SongData.chordProfile`).
-    static let version: UInt32 = 3
+    /// 4: each bass note's scale (`BassScale`).
+    static let version: UInt32 = 4
 
     // MARK: Encoding
 
@@ -141,6 +142,7 @@ public enum ContentPack {
             guard try r.bytes(4) == magic else { throw PackError.notAPack }
             let v = try r.u32()
             guard (1...version).contains(v) else { throw PackError.unsupportedVersion(Int(v)) }
+            r.version = v
             var songs: [SongData] = []
             let songCount = try r.count()
             songs.reserveCapacity(songCount)
@@ -225,13 +227,15 @@ public enum ContentPack {
             guard let b else { i32(0); return }
             i32(Int32(max(b.length, 1)))
             u32(UInt32(b.events.count))
-            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks) }
+            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks); u8(e.scale.rawValue) }
         }
     }
 
     private struct Reader {
         let raw: UnsafeRawBufferPointer
         var pos = 0
+        /// Pack format version (set once read): older packs have fewer fields.
+        var version: UInt32 = 1
         init(_ raw: UnsafeRawBufferPointer) { self.raw = raw }
 
         mutating func take(_ n: Int) throws -> Int {
@@ -277,7 +281,9 @@ public enum ContentPack {
             var events: [BassEvent] = []
             events.reserveCapacity(n)
             for _ in 0..<n {
-                events.append(BassEvent(tick: try i32(), note: try u8(), velocity: try u8(), durationTicks: try i32()))
+                var e = BassEvent(tick: try i32(), note: try u8(), velocity: try u8(), durationTicks: try i32())
+                if version >= 4 { e.scale = BassScale(rawValue: try u8()) ?? .unknown }
+                events.append(e)
             }
             return BassPattern(events: events, length: length)
         }

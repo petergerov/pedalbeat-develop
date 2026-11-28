@@ -370,8 +370,11 @@ public final class SongLibrary: @unchecked Sendable {
             return name
         }
         // Bass lines go in files of their own ("Groove A Bass.mid"), so they keep their own length.
+        var bassScales: [String: String] = [:]
         func bassFile(_ name: String, _ idx: Int32) -> String? {
             guard let b = store.bassPattern(idx) else { return nil }
+            let letters = BassScale.letters(of: b)
+            if !letters.isEmpty { bassScales[name] = letters }
             return file(name, PatternData(events: [], length: b.length), bass: b)
         }
         let letters = Array("ABCDEFGH")
@@ -398,6 +401,7 @@ public final class SongLibrary: @unchecked Sendable {
             bassRoot: rec.bassRoot == 4 ? nil : Int(rec.bassRoot))
         let chords = LiveChord.names(Array(store.chordProfile(song: song.id)))
         if !chords.isEmpty { layout.chords = chords }
+        if !bassScales.isEmpty { layout.bassScales = bassScales }
         return ImportRecord(name: song.name, files: files, key: song.key, genre: song.genre, layout: layout)
     }
 

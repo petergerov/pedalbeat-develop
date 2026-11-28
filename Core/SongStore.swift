@@ -30,9 +30,67 @@ public struct BassEvent: Sendable, Equatable {
     public var note: UInt8             // MIDI pitch
     public var velocity: UInt8
     public var durationTicks: Int32    // at least 1
+    /// The scale the note was written in (Bass Follow moves it into the live chord's scale).
+    public var scale: BassScale = .unknown
 
-    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32) {
+    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32, scale: BassScale = .unknown) {
         self.tick = tick; self.note = note; self.velocity = velocity; self.durationTicks = max(durationTicks, 1)
+        self.scale = scale
+    }
+}
+
+/// Scale degrees (like iBassist): a bass line is written chord-relative on the song root, and each
+/// note knows the scale of the chord it was written over. Bass Follow keeps its degree and moves it into
+/// the scale of the live chord: over a chord of the same quality nothing changes (a dominant's ♭7 and a
+/// Dorian 6 stay), a major-chord line over a minor chord plays Dorian (♭3, ♭7), a minor-chord line over a
+/// major chord Mixolydian (3, 6). Chromatic notes (passing, approach) keep their interval.
+public enum BassScale: UInt8, Sendable {
+    /// Unknown (own MIDI files, generated lines): only a major third becomes minor over a minor chord.
+    case unknown = 0
+    /// A scale tone of a major chord (Ionian / Mixolydian).
+    case major
+    /// A scale tone of a minor chord (Aeolian / Dorian).
+    case minor
+    /// Not a scale tone: keeps its interval.
+    case chromatic
+
+    /// song.json "bassScales" letters: M major, m minor, - chromatic, ? unknown.
+    public var letter: Character {
+        switch self {
+        case .unknown: "?"
+        case .major: "M"
+        case .minor: "m"
+        case .chromatic: "-"
+        }
+    }
+
+    public init(letter: Character) {
+        switch letter {
+        case "M": self = .major
+        case "m": self = .minor
+        case "-": self = .chromatic
+        default: self = .unknown
+        }
+    }
+
+    /// Order of a bass file's notes for the letters: by time, then pitch.
+    private static func order(_ events: [BassEvent]) -> [Int] {
+        events.indices.sorted { (events[$0].tick, events[$0].note) < (events[$1].tick, events[$1].note) }
+    }
+
+    /// The letters of a bass line ("" when none of its notes knows its scale).
+    public static func letters(of b: BassPattern) -> String {
+        guard b.events.contains(where: { $0.scale != .unknown }) else { return "" }
+        return String(order(b.events).map { b.events[$0].scale.letter })
+    }
+
+    /// `b` with the scales of `letters` (one per note in time / pitch order; another count is ignored).
+    public static func apply(_ letters: String, to b: BassPattern) -> BassPattern {
+        let l = Array(letters)
+        guard l.count == b.events.count else { return b }
+        var out = b
+        for (k, i) in order(b.events).enumerated() { out.events[i].scale = BassScale(letter: l[k]) }
+        return out
     }
 }
 

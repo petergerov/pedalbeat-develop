@@ -1602,6 +1602,21 @@ do {
     f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     check([40, 44, 47].map { f.followed(UInt8($0)) } == [45, 49, 52], "A: E G# B → A C# E")
+    // Scale degrees: each note keeps its degree in the live chord's scale (major line over minor →
+    // Dorian, minor line over major → Mixolydian; same quality and chromatic notes as written).
+    // E line: E G# A B C# D# (major chord, iv 0 4 5 7 9 11) and G C D (minor chord: ♭3 ♭6 ♭7).
+    let maj: [UInt8] = [40, 44, 45, 47, 49, 51], minL: [UInt8] = [43, 48, 50]
+    f.setLiveChord(LiveChord(root: 9, minor: true, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(maj.map { f.followed($0, scale: .major) } == [45, 48, 50, 52, 54, 55],
+          "major line over Am: Dorian A C D E F# G \(maj.map { f.followed($0, scale: .major) })")
+    check(minL.map { f.followed($0, scale: .minor) } == [48, 53, 55], "minor line over Am: as written C F G")
+    check(f.followed(44, scale: .chromatic) == 49, "a chromatic note keeps its interval over Am")
+    f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(minL.map { f.followed($0, scale: .minor) } == [49, 54, 55], "minor line over A: Mixolydian C# F# G")
+    check(maj.map { f.followed($0, scale: .major) } == maj.map { $0 + 5 }, "major line over A: as written")
+    check(f.followed(43) == 48, "own lines over a major chord: a minor third stays (blue note)")
     f.commitGrid = .bar
     f.setLiveChord(LiveChord(root: 5, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 2, beatsPerBar: 4)
@@ -1993,6 +2008,29 @@ do {
     let bp = packed.songs.first?.chordProfile ?? []
     check(bp.count == 24 && bp[11 + 12] == 1 && abs(bp[6] - 0.5) < 0.01 && abs(bp[9] - 1.0 / 6) < 0.01 && bp.filter { $0 > 0 }.count == 3,
           "the pack keeps the chord profile (relative to its most played chord): \(bp)")
+
+    // "bassScales": the scale each bass note was written in, by file, in time / pitch order.
+    let twoNotes = BassPattern(events: [BassEvent(tick: 480, note: 43, velocity: 100, durationTicks: 200),
+                                        BassEvent(tick: 0, note: 40, velocity: 100, durationTicks: 200),
+                                        BassEvent(tick: 0, note: 52, velocity: 100, durationTicks: 200)], length: 1920)
+    let scaled = BassScale.apply("Mm-", to: twoNotes)
+    check(scaled.events.map(\.scale) == [.major, .minor, .chromatic] && BassScale.letters(of: scaled) == "Mm-"
+          && BassScale.apply("Mm", to: twoNotes) == twoNotes && BassScale.letters(of: twoNotes) == "",
+          "scale letters by time and pitch; a wrong count is ignored")
+    var scaledLayout = rooted
+    scaledLayout.bassScales = ["Groove A Bass.mid": "MmMm"]
+    let scaledJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Scaled", genre: "Root Test", layout: scaledLayout))
+    let rs = lib.importFolder([.init(path: ["Root Test", "Scaled", "Groove A.mid"], data: smf([(0, 36), (48, 38), (192, 36), (288, 38)])),
+                               .init(path: ["Root Test", "Scaled", "Groove A Bass.mid"], data: bassOnly),
+                               .init(path: ["Root Test", "Scaled", SongLibrary.songFileName], data: scaledJSON)])
+    if let ss = rs.songs.first, let line = engine2.store.bassPattern(engine2.store.bass(song: ss.id, part: 0)) {
+        check(line.events.map(\.scale) == [.major, .minor, .major, .minor], "bass scales from song.json reach the engine")
+        check(lib.beginEditing(ss)?.layout?.bassScales?["Groove A Bass.mid"] == "MmMm", "an edited song keeps its bass scales")
+        var packed = withChords
+        packed.parts[0].bass = line
+        let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packed], percussion: [])))
+        check(again.songs.first?.parts.first?.bass?.events.map(\.scale) == [.major, .minor, .major, .minor], "the pack keeps the bass scales")
+    } else { check(false, "song with bass scales imports") }
 
     // Songs tab tempo: the index BPM, or the drums' own when they were written at double or half of it.
     check(SongIndex.playTempo(indexBPM: 198, drumsTempo: 99, ownDrums: true) == 99

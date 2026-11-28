@@ -254,13 +254,24 @@ final class ChordFollower: @unchecked Sendable {
         intervals.reduce(0) { $0 + (pc[(root + $1) % 12] > 0 ? 1 : 0) }
     }
 
-    /// A written bass note moved to the applied chord. Bass lines are written chord-relative on the song
-    /// root (laneextract), so a major third there is its chord's third: over a minor chord it becomes the
-    /// minor third. A minor third over a major chord stays (often a blue note of the riff).
-    func followed(_ note: UInt8) -> UInt8 {
-        var n = Self.transpose(note, by: transpose)
-        if enabled, let c = applied, c.minor, n > 0, ((Int(note) - songRoot) % 12 + 12) % 12 == 4 { n -= 1 }
-        return n
+    /// A written bass note moved to the applied chord, keeping its scale degree (`BassScale`). Bass lines
+    /// are written chord-relative on the song root (laneextract), so the interval to `songRoot` is the
+    /// note's interval in its own chord.
+    func followed(_ note: UInt8, scale: BassScale = .unknown) -> UInt8 {
+        let n = Int(Self.transpose(note, by: transpose))
+        guard enabled, let c = applied else { return UInt8(n) }
+        let iv = ((Int(note) - songRoot) % 12 + 12) % 12
+        var shift = 0
+        switch scale {
+        case .major where c.minor:       // → Dorian: ♭3 and ♭7, the 6 stays
+            if iv == 4 || iv == 11 { shift = -1 }
+        case .minor where !c.minor:      // → Mixolydian: 3 and 6, the ♭7 stays
+            if iv == 3 || iv == 8 { shift = 1 }
+        case .unknown where c.minor:     // own lines: only the major third (a minor third may be a blue note)
+            if iv == 4 { shift = -1 }
+        default: break                   // same quality, or chromatic: as written
+        }
+        return UInt8(min(max(n + shift, 0), 127))
     }
 
     static func transpose(_ note: UInt8, by semitones: Int) -> UInt8 {

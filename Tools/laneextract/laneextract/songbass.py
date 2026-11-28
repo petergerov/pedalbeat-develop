@@ -11,7 +11,8 @@ signature, and the bass loop is the medoid / consensus of the bass in those bars
 midi_songs_available.json. Writes into <out_dir>:
   drum_songs/…        the drum files unchanged, plus "Groove A Bass.mid" …, "Groove A Fill 1 Bass.mid" …, "Intro Bass.mid", "Ending Bass.mid",
                       and song.json with the bass in its layout, "bassRoot" (pitch class of the song's key) and
-                      "chords" (each chord of the source with its share of the song, for Bass Follow)
+                      "chords" (each chord of the source with its share of the song, for Bass Follow) and
+                      "bassScales" (per bass file, the scale each note was written in: M major, m minor, - chromatic)
   shaker_songs/ tambourine_songs/ clap_songs/   copied unchanged
   songpack_report.md, songpack.json
 """
@@ -34,6 +35,64 @@ MIN_BASS_SHARE = 0.4                # a groove gets bass if the bass plays in th
 FILL_SAME = 0.7                     # a fill's bass with this share of the groove's notes is no fill of its own
 MIN_CHORD_SHARE = 0.01              # chords under this share of the song are left out of "chords"
 MINOR_QUALITIES = {"min", "m7", "dim"}
+MAJOR_QUALITIES = {"maj", "7", "maj7", "sus4"}
+MAJOR_SCALE = {0, 2, 4, 5, 7, 9, 10, 11}   # Ionian + Mixolydian: scale tones of a major chord
+MINOR_SCALE = {0, 2, 3, 5, 7, 8, 9, 10}    # Aeolian + Dorian: scale tones of a minor chord
+
+
+def bass_scales(h) -> dict[int, list[tuple[int, int, str]]]:
+    """Per bar, like parts._bass_events: (pos, rel, letter) with the scale each bass note was written in
+    (the app's BassScale: M a major chord's scale tone, m a minor chord's, - chromatic, ? unknown), so Bass
+    Follow can keep its degree in the live chord's scale."""
+    by_bar: dict[int, list] = {}
+    for c in h.chords:
+        by_bar.setdefault(c.bar, []).append(c)
+
+    def chord_at(bar: int, pos: int):
+        return next((c for c in by_bar.get(bar, []) if c.start <= pos < c.end), None)
+
+    out: dict[int, list] = {}
+    ns = h.notes
+    for i, n in enumerate(ns):
+        if n.deg == "?":
+            continue
+        rel = n.rel                                  # the same re-aiming as parts._bass_events
+        if n.role in ("anticipation", "approach"):
+            octave = 12 * round(rel / 12)
+            if n.role == "anticipation":
+                rel = octave
+            elif i + 1 < len(ns):
+                step = ns[i + 1].pitch - n.pitch
+                rel = 12 * round((rel + step) / 12) - step
+            letter = "-"
+        else:
+            c = chord_at(n.bar, n.pos)
+            iv = n.rel % 12
+            if c is None or c.root is None:
+                letter = "?"
+            elif c.quality in MAJOR_QUALITIES:
+                letter = "M" if iv in MAJOR_SCALE else "-"
+            elif c.quality in MINOR_QUALITIES:
+                letter = "m" if iv in MINOR_SCALE else "-"
+            else:
+                letter = "?"                         # power chord: no third to go by
+        out.setdefault(n.bar, []).append((n.pos, rel, letter))
+    return out
+
+
+def loop_scales(loop, windows: list[list[int]] | None, scales: dict, units: int, grid: str) -> list[str]:
+    """The scale letter of each loop note: the most common one of the source notes it was built from."""
+    out = []
+    for p, _, v, _ in loop.notes:
+        k = p // units
+        votes: Counter = Counter()
+        for w in windows or []:
+            if k < len(w):
+                for pos, rel, letter in scales.get(w[k], []):
+                    if rel == v and parts.regrid(pos, grid) + k * units == p:
+                        votes[letter] += 1
+        out.append(votes.most_common(1)[0][0] if votes else "?")
+    return out
 
 
 def chord_shares(h) -> dict[str, float]:
@@ -172,6 +231,8 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
     units = bar_len // midiout.TICKS_PER_UNIT
     grid = qb.feel if qb.feel in ("straight", "triplet") else "none"
     events = parts._bass_events(h)
+    scales = bass_scales(h)
+    scale_letters: dict[str, str] = {}
     tonic = h.key.tonic if h.key else 4
     res.key = h.key.name if h.key else None
     chords = chord_shares(h)
@@ -196,9 +257,13 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
                 out.append(w)
         return out
 
-    def write(fn: str, loop: parts.Loop, ref: DrumFile) -> str:
+    def write(fn: str, loop: parts.Loop, ref: DrumFile, wins: list[list[int]] | None = None) -> str:
         notes = [(p * midiout.TICKS_PER_UNIT, d * midiout.TICKS_PER_UNIT, pitch, v)
                  for p, d, pitch, v in parts.bass_pitches(loop, tonic)]
+        letters = loop_scales(loop, wins, scales, units, grid)
+        ordered = "".join(l for _, l in sorted(zip(((n[0], n[2]) for n in notes), letters)))
+        if ordered.strip("?"):
+            scale_letters[fn] = ordered
         midiout.write(os.path.join(out_dir, fn), notes, loop.length * midiout.TICKS_PER_UNIT, ref.tempo,
                       ref.label, ref.bar_len, ref.beat_ticks, channel=1, program=33)
         return fn
@@ -220,7 +285,7 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
         if not loop or not loop.notes:
             continue
         info.update(method=loop.method, consistency=loop.consistency, notes=len(loop.notes))
-        p["bass"] = write(f"Groove {letter} Bass.mid", loop, m)
+        p["bass"] = write(f"Groove {letter} Bass.mid", loop, m, with_bass)
         groove_loops[letter] = loop
 
     # Fills: the bass in the bars where each fill file plays. Close to the groove's bass (or no bars
@@ -247,7 +312,7 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
                 fset = {(pos % units, v) for pos, _, v, _ in loop.notes}
                 kind = "same" if len(fset & gset) >= FILL_SAME * max(len(fset), 1) else "file"
             kinds.append(kind)
-            names.append(write(os.path.splitext(fn)[0] + " Bass.mid", loop, f) if kind == "file" else "")
+            names.append(write(os.path.splitext(fn)[0] + " Bass.mid", loop, f, with_bass) if kind == "file" else "")
         res.fills[letter] = kinds
         if any(names):
             p["fillBass"] = names
@@ -267,7 +332,7 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
             if sum(1 for b in w if events.get(b)) >= max(1, len(w) / 2):
                 loop = parts.build_loop([w], events, units, grid, pitched=True)
                 if loop and loop.notes:
-                    lay["introBass"] = write("Intro Bass.mid", loop, intro)
+                    lay["introBass"] = write("Intro Bass.mid", loop, intro, [w])
                     res.intro = "bars"
     if gbars and lay.get("outro"):
         ending = DrumFile(os.path.join(song_dir, lay["outro"]))
@@ -279,7 +344,7 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
             if any(events.get(b) for b in w):
                 loop = parts.build_loop([w], events, units, grid, pitched=True)
                 if loop and loop.notes:
-                    lay["outroBass"] = write("Ending Bass.mid", loop, ending)
+                    lay["outroBass"] = write("Ending Bass.mid", loop, ending, [w])
                     res.ending = "bars"
             else:
                 # the bass stops with the last groove: its first note there, held up to two beats
@@ -291,6 +356,8 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
                     res.ending = "final"
     if any("bass" in p for p in lay["parts"]):
         lay["bassRoot"] = tonic
+        if scale_letters:
+            lay["bassScales"] = scale_letters
     else:
         res.reason = res.reason or "bass silent in the drum grooves' bars"
     return finish()
