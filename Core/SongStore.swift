@@ -112,6 +112,8 @@ public struct PartData: Sendable {
     public var bass: BassPattern?
     /// Optional bass line per fill (same order as `fills`; shorter or `nil` = the groove's bass keeps playing).
     public var fillBass: [BassPattern?] = []
+    /// The part's chord progression in order (one cycle from the part's start; empty = unknown).
+    public var chords: [ChordStep] = []
     public var fill: PatternData? { fills.first }
     public init(main: PatternData, fill: PatternData?, bass: BassPattern? = nil) {
         self.main = main; self.fills = fill.map { [$0] } ?? []; self.bass = bass
@@ -234,6 +236,12 @@ public final class SongStore: @unchecked Sendable {
     let partBass: UnsafeMutablePointer<Int32>       // song * maxParts + part
     /// `SongData.chordProfile` per song: song * 24 + chord, all zero = none.
     let songChords: UnsafeMutablePointer<Float>
+    /// `PartData.chords` of every part: steps, and per song * maxParts + part where they start and how many.
+    static let chordStepCapacity = 262_144
+    let chordSteps: UnsafeMutablePointer<ChordStep>
+    let partChordStart: UnsafeMutablePointer<Int32>
+    let partChordCount: UnsafeMutablePointer<Int16>
+    private var chordStepCount = 0
     let partFillBass: UnsafeMutablePointer<Int32>   // (song * maxParts + part) * maxFills + k, -1 = none
     // Percussion layers (shaker, tambourine, clap): patterns in the drum pools, one record per layer.
     let percCapacity: Int
@@ -294,6 +302,19 @@ public final class SongStore: @unchecked Sendable {
         partFillBass.initialize(repeating: -1, count: songCapacity * SongStore.maxParts * SongStore.maxFills)
         songChords = .allocate(capacity: songCapacity * 24)
         songChords.initialize(repeating: 0, count: songCapacity * 24)
+        chordSteps = .allocate(capacity: SongStore.chordStepCapacity)
+        chordSteps.initialize(repeating: ChordStep(root: -1, quality: .major, beats: 1), count: SongStore.chordStepCapacity)
+        partChordStart = .allocate(capacity: songCapacity * SongStore.maxParts)
+        partChordStart.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
+        partChordCount = .allocate(capacity: songCapacity * SongStore.maxParts)
+        partChordCount.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
+    }
+
+    /// The chord progression of a song's part (empty = unknown). Audio thread safe.
+    func partChords(song: Int, part: Int) -> UnsafeBufferPointer<ChordStep> {
+        guard song >= 0, song < songCapacity, part >= 0, part < SongStore.maxParts else { return UnsafeBufferPointer(start: nil, count: 0) }
+        let i = song * SongStore.maxParts + part
+        return UnsafeBufferPointer(start: chordSteps + Int(partChordStart[i]), count: Int(partChordCount[i]))
     }
 
     /// The chord profile of song `song` (24 values, all zero = none). Audio thread safe.
@@ -306,6 +327,7 @@ public final class SongStore: @unchecked Sendable {
         partMain.deallocate(); partFill.deallocate(); partFillCount.deallocate()
         bassEvents.deallocate(); bassPatterns.deallocate(); partBass.deallocate(); partFillBass.deallocate()
         songChords.deallocate()
+        chordSteps.deallocate(); partChordStart.deallocate(); partChordCount.deallocate()
         percTracks.deallocate(); percPartMain.deallocate(); percPartFill.deallocate(); percPartFillCount.deallocate()
         songPerc.deinitialize(count: songCapacity * PercussionInstrument.count)
         songPerc.deallocate()
@@ -508,6 +530,12 @@ public final class SongStore: @unchecked Sendable {
             for (k, f) in fills.enumerated() { partFill[(base + i) * SongStore.maxFills + k] = addPattern(f) }
             partFillCount[base + i] = Int8(fills.count)
             partBass[base + i] = addBass(p.bass)
+            let steps = p.chords.prefix(Int(Int16.max))
+            if chordStepCount + steps.count <= SongStore.chordStepCapacity {
+                partChordStart[base + i] = Int32(chordStepCount)
+                partChordCount[base + i] = Int16(steps.count)
+                for st in steps { chordSteps[chordStepCount] = st; chordStepCount += 1 }
+            }
             for (k, b) in p.fillBass.prefix(fills.count).enumerated() {
                 partFillBass[(base + i) * SongStore.maxFills + k] = addBass(b)
             }

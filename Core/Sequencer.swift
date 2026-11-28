@@ -129,6 +129,11 @@ final class Sequencer {
     private var autoPercEnabled = false
     /// Level of the layers: scales their hits, not the drums'.
     var percGain: Float = 1
+    /// Bass Follow prediction: song beats since the part started (-1 = before its first), and the last
+    /// beat line counted (pattern and beat in it), so a beat line met twice counts once.
+    private var partBeat = -1
+    private var lastBeatPattern: Int32 = -1
+    private var lastBeatIndex = -1
     /// Shaker stack timing (`ShakerStack`): the layer shaker earlier (< 0) or later in ms, and its feel.
     var shakerPocketMs: Double = 0
     var shakerFeel = ShakerFeel.grid
@@ -191,6 +196,8 @@ final class Sequencer {
         rec = store.songs[index]
         part = 0
         for i in 0..<SongStore.maxParts { nextFill[i] = 0 }
+        partBeat = -1
+        lastBeatPattern = -1
         bassFollow.setSongRoot(Int(rec.bassRoot))
         bassFollow.setSongChords(store.chordProfile(song: index))
         return true
@@ -782,6 +789,17 @@ final class Sequencer {
                     let tickInBar = pos.truncatingRemainder(dividingBy: barT)
                     var beatInBar = Int(floor(tickInBar / beatT + 1e-6))
                     if beatInBar >= beatsPerBar { beatInBar = 0 }
+                    let beatIndex = Int(floor(pos / beatT + 1e-6))
+                    // The end of a pattern is the same line as the next one's start (counted there).
+                    let atPatternEnd = pos >= length(of: pattern) - 1e-6
+                    if !atPatternEnd && (pattern != lastBeatPattern || beatIndex != lastBeatIndex) {
+                        lastBeatPattern = pattern; lastBeatIndex = beatIndex
+                        if state != .intro && state != .outro {
+                            partBeat += 1
+                            bassFollow.onPartBeat(song: song, part: part, beat: partBeat, beatsPerBar: beatsPerBar,
+                                                  chords: store.partChords(song: song, part: part))
+                        }
+                    }
                     bassFollow.applyOnBeat(beatInBar: beatInBar, beatsPerBar: beatsPerBar)
                 }
             }
@@ -866,7 +884,9 @@ final class Sequencer {
 
     private func enterMain(part p: Int, at position: Double, crash: Bool, offset: Int) {
         let afterFill = state == .fill
-        part = min(max(p, 0), max(partCount - 1, 0))
+        let newPart = min(max(p, 0), max(partCount - 1, 0))
+        if !(afterFill && newPart == part) { partBeat = -1 }   // a part starts: its chart from the top
+        part = newPart
         state = .main
         pattern = mainPattern(part)
         let len = length(of: pattern)

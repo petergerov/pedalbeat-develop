@@ -220,6 +220,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
+            p("followPredict", "Follow Predict", .followPredict, 0, 1, .boolean),
             p("followKey", "Follow Root", .followKey, 0, 12, .indexed,
               strings: ["Auto"] + (0..<12).map { LiveChord(root: $0).name }),
             p("percOn", "Percussion", .percOn, 0, 1, .boolean),
@@ -260,6 +261,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             if a == .percKit {
                 let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
                 kits.selectPercLayer(choice)
+            }
+            if a == .followKey {
+                // The root holds for every version of the song (its MIDI and bb versions).
+                for id in library.versions(ofSong: Int(engine.parameter(.song))) {
+                    engine.setFollowRoot(Int(engine.parameter(.followKey)), forSong: id)
+                }
             }
             if let (lane, kind) = ShakerStack.lane(of: a), kind == .source {
                 kits.selectShakerLane(lane, source: ShakerSource(rawValue: Int(engine.parameter(a))) ?? .off)

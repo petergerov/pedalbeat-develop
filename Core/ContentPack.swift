@@ -84,8 +84,8 @@ public enum ContentPack {
 
     static let magic: [UInt8] = Array("PBCP".utf8)
     /// 2: one bass line per fill. 3: each song's chord profile (`SongData.chordProfile`).
-    /// 4: each bass note's scale (`BassScale`).
-    static let version: UInt32 = 4
+    /// 4: each bass note's scale (`BassScale`). 5: each part's chord progression (`PartData.chords`).
+    static let version: UInt32 = 5
 
     // MARK: Encoding
 
@@ -109,6 +109,9 @@ public enum ContentPack {
                 for f in p.fills { w.pattern(f) }
                 w.bass(p.bass)
                 for k in 0..<p.fills.count { w.bass(k < p.fillBass.count ? p.fillBass[k] : nil) }
+                let steps = p.chords.prefix(Int(UInt16.max))
+                w.u8(UInt8(steps.count & 0xFF)); w.u8(UInt8(steps.count >> 8))
+                for st in steps { w.u8(UInt8(bitPattern: st.root)); w.u8(st.quality.rawValue); w.u8(st.beats) }
             }
             // Chord profile: the chords it plays, each with its share in 1/255 of the most played one.
             let peak = s.chordProfile.max() ?? 0
@@ -162,7 +165,17 @@ public enum ContentPack {
                     let bass = try r.bass()
                     // Version 2 adds one bass line per fill, after the groove's.
                     let fillBass: [BassPattern?] = v >= 2 ? try fills.map { _ in try r.bass() } : []
-                    parts.append(PartData(main: main, fills: fills, bass: bass, fillBass: fillBass))
+                    var part = PartData(main: main, fills: fills, bass: bass, fillBass: fillBass)
+                    if v >= 5 {
+                        let n = Int(try r.u8()) | Int(try r.u8()) << 8
+                        part.chords.reserveCapacity(n)
+                        for _ in 0..<n {
+                            let root = Int8(bitPattern: try r.u8())
+                            guard let q = ChordStep.Quality(rawValue: try r.u8()) else { throw PackError.badValue }
+                            part.chords.append(ChordStep(root: Int(root), quality: q, beats: Int(try r.u8())))
+                        }
+                    }
+                    parts.append(part)
                 }
                 guard !parts.isEmpty, barTicks > 0, beatTicks > 0 else { throw PackError.badValue }
                 var s = SongData(name: name, genre: genre, tempo: tempo, timeSignature: sig, barTicks: barTicks,

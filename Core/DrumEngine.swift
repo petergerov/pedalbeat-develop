@@ -76,8 +76,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          shakerLane2Source, shakerLane2Level, shakerLane2Pan,
          shakerLane3Source, shakerLane3Level, shakerLane3Pan,
          /// Bass Follow: the root the player plays the song in (0 = Auto, learned from the chords;
-         /// 1…12 = C…B). Back to Auto when another song is selected.
-         followKey
+         /// 1…12 = C…B). Kept per song: selecting a song brings back the root set for it.
+         followKey,
+         /// Bass Follow: change the bass on the beats the song's chord chart predicts (default on).
+         followPredict
 }
 
 /// A sample kit handed to the audio thread: the published kit and the one it has picked up.
@@ -171,7 +173,12 @@ public final class DrumEngine: @unchecked Sendable {
     let shakerLaneKits = (0..<ShakerStack.laneCount).map { _ in KitSlot() }
     /// Bass Follow player's root (`ParamAddress.followKey`), and the value the detector has.
     public let followKey = AtomicInt(0)
+    public let followPredict = AtomicInt(1)
     private var appliedFollowKey = 0
+    /// The player's root per song (store index; `followKey` values), and the song it was last read for.
+    private let songRoots: UnsafeMutablePointer<Int8>
+    private let songRootCount: Int
+    private var rootSong = -1
     /// Bass Follow (beta): transposes the bass line to live chords (MIDI and/or guitar audio).
     let bassFollow = BassFollow()
 
@@ -230,10 +237,21 @@ public final class DrumEngine: @unchecked Sendable {
         channelHold = .allocate(capacity: Drum.count)
         channelHold.initialize(repeating: 0, count: Drum.count)
         clockEvents = .allocate(capacity: clockCapacity)
+        songRootCount = store.songCapacity
+        songRoots = .allocate(capacity: songRootCount)
+        songRoots.initialize(repeating: 0, count: songRootCount)
         allocateBuses(frames: maxFrames)
     }
 
+    /// Sets the player's root (`followKey` value, 0 = Auto) kept for store song `song` (e.g. the other
+    /// versions of the same title).
+    public func setFollowRoot(_ value: Int, forSong song: Int) {
+        guard song >= 0, song < songRootCount else { return }
+        songRoots[song] = Int8(min(max(value, 0), 12))
+    }
+
     deinit {
+        songRoots.deallocate()
         freeBuses()
         scratchL.deallocate(); scratchR.deallocate()
         channelMeter.deallocate()
@@ -378,10 +396,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .kit: kit.value = min(max(Int(value.rounded()), 0), KitManager.maxKits - 1)
         case .swing: swing.value = min(max(value, 0), 100)
         case .humanize: humanize.value = min(max(value, 0), 100)
-        case .song:
-            let s = max(Int(value.rounded()), 0)
-            if s != songParam.value { followKey.value = 0 }   // another song, another key
-            songParam.value = s
+        case .song: songParam.value = max(Int(value.rounded()), 0)
         case .followTransport: followTransport.value = value >= 0.5 ? 1 : 0
         case .fillVolume: break
         case .fillOrder: fillOrder.value = value >= 0.5 ? 1 : 0
@@ -435,7 +450,10 @@ public final class DrumEngine: @unchecked Sendable {
             case .level: shakerLaneLevel[lane].value = min(max(value, 0), 1.5)
             case .pan: shakerLanePan[lane].value = min(max(value, -1), 1)
             }
-        case .followKey: followKey.value = min(max(Int(value.rounded()), 0), 12)
+        case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
+        case .followKey:
+            followKey.value = min(max(Int(value.rounded()), 0), 12)
+            setFollowRoot(followKey.value, forSong: songParam.value)
         }
     }
 
@@ -479,6 +497,7 @@ public final class DrumEngine: @unchecked Sendable {
                 }
             } ?? 0
         case .followKey: Float(followKey.value)
+        case .followPredict: Float(followPredict.value)
         }
     }
 
@@ -488,6 +507,15 @@ public final class DrumEngine: @unchecked Sendable {
     public var isLearningFollowKey: Bool { bassFollow.isLearningRoot }
     /// UI: semitones the player is above the song's written key (set, or learned in Auto).
     public var followKeyShift: Int { bassFollow.playedShift }
+    /// UI: the next chord the song's chart expects (name, beats until it) and the trust (0…100; 100 =
+    /// the bass changes on predicted beats). Nil without a chart.
+    public var followPrediction: (next: String, inBeats: Int, trust: Int)? {
+        let p = bassFollow.predictedNext
+        guard p.code >= 0 else { return nil }
+        let q = p.code / 12
+        let name = LiveChord(root: p.code % 12, minor: q == 1).name + (q == 2 ? "5" : "")
+        return (name, p.inBeats, p.trust)
+    }
 
     /// Hands a loaded sample kit to the audio thread (see KitManager).
     func publishSampleKit(bits: Int) { sampleKitSlot.store(bits, ordering: .releasing) }
@@ -626,9 +654,18 @@ public final class DrumEngine: @unchecked Sendable {
             synth.sampler.lanePan[lane] = shakerLanePan[lane].value
         }
         synth.sampler.shakerWidth = shakerWidth.value
-        // Bass Follow player's root: a root just played, or the one set (again after a song load).
+        bassFollow.predicts = followPredict.value != 0
+        // Bass Follow player's root: the one kept for a newly selected song (selection, pedal, Program
+        // Change), a root just played, or the one set (applied again after a song load).
+        if songParam.value != rootSong {
+            rootSong = songParam.value
+            if rootSong >= 0 && rootSong < songRootCount { followKey.value = Int(songRoots[rootSong]) }
+        }
         if bassFollow.takeSongLoaded() { appliedFollowKey = -1 }
-        if let pc = bassFollow.takeLearnedRoot() { followKey.value = pc + 1 }
+        if let pc = bassFollow.takeLearnedRoot() {
+            followKey.value = pc + 1
+            setFollowRoot(pc + 1, forSong: songParam.value)
+        }
         if followKey.value != appliedFollowKey {
             appliedFollowKey = followKey.value
             bassFollow.setPlayedRoot(appliedFollowKey == 0 ? nil : appliedFollowKey - 1)

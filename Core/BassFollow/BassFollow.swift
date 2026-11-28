@@ -19,6 +19,12 @@ final class BassFollow: @unchecked Sendable {
     private var learnSampleRate: Double = 44100
     /// A song was loaded (its chords reset the detector): the engine applies the player's root again.
     private let songLoaded = AtomicInt(0)
+    // Prediction (`ChordPredictor`): the part being followed, whether the bass may change on predicted
+    // beats, and what the UI shows (next chord in the player's key, beats until it, trust in %).
+    let predictor = ChordPredictor()
+    private var predSong = -1, predPart = -1
+    private let predictOn = AtomicInt(1)
+    private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
 
     // MARK: Settings (any thread)
 
@@ -121,6 +127,51 @@ final class BassFollow: @unchecked Sendable {
         if command == 0x80 || (command == 0x90 && velocity == 0) { follower.noteOff(note); return true }
         return false
     }
+
+    // MARK: Prediction
+
+    /// Whether the bass may change on predicted beats (the prediction always helps the detection).
+    var predicts: Bool {
+        get { predictOn.value != 0 }
+        set { predictOn.value = newValue ? 1 : 0 }
+    }
+
+    /// Sequencer (audio thread), at the start of part beat `beat` of `part` (0 = the part's first beat).
+    func onPartBeat(song: Int, part: Int, beat: Int, beatsPerBar: Int, chords: UnsafeBufferPointer<ChordStep>) {
+        guard isOn else { return }
+        if song != predSong || part != predPart {
+            predSong = song; predPart = part
+            predictor.load(chords, beatsPerBar: beatsPerBar)
+        } else if beat == 0 {
+            predictor.reset()
+        }
+        guard predictor.length > 0 else {
+            detector.setExpectation(now: -1, next: -1, trust: 0)
+            nextPub.value = -1; trustPub.value = 0
+            return
+        }
+        let shift = detector.songShift
+        // What was heard through the last beat: the guitar's chord, else the MIDI chord held.
+        let heard = (detector.inputLevel > 0.02 ? detector.lockedChord : nil) ?? follower.midiChord
+        let written = heard.map { LiveChord(root: $0.root - shift, minor: $0.minor) }
+        if let c = predictor.beat(beat, heard: written), predictOn.value != 0 {
+            follower.commitPredicted(LiveChord(root: c.root + shift, minor: c.minor, confidence: c.confidence))
+        }
+        func played(_ code: Int16) -> Int16 { code < 0 ? -1 : (code / 12) * 12 + Int16((Int(code % 12) + shift) % 12) }
+        let now = predictor.code(at: beat), next = predictor.code(at: beat + 1)
+        detector.setExpectation(now: played(now), next: next != now ? played(next) : -1, trust: predictor.trust)
+        // The next change for the UI.
+        var ahead = 1
+        while ahead < 32 && predictor.code(at: beat + ahead) == now { ahead += 1 }
+        let upcoming = predictor.code(at: beat + ahead)
+        nextPub.value = upcoming == now ? -1 : Int(played(upcoming))
+        nextInPub.value = ahead
+        trustPub.value = Int(predictor.trust * 100)
+    }
+
+    /// UI: the next chord the chart expects (player's key; root + 12 × quality, -1 none), in how many
+    /// beats, and the trust (0…100; 100 = the bass changes on predicted beats).
+    var predictedNext: (code: Int, inBeats: Int, trust: Int) { (nextPub.value, nextInPub.value, trustPub.value) }
 
     // MARK: Status (UI)
 

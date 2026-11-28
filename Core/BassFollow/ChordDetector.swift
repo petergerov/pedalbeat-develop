@@ -143,6 +143,30 @@ final class ChordDetector: @unchecked Sendable {
     var publishedSongShift: Int { shiftPub.value }
     /// A shift the player set (their root), nil = learned from the locked chords.
     private var fixedShift: Int?
+    // Prediction (`ChordPredictor`): the chord the chart expects now and the next one when it comes
+    // within a beat, in the player's key (root + 12 × quality: 0 major, 1 minor, 2 power; -1 none),
+    // and how far to trust them (0…1).
+    private var expectedNow: Int16 = -1
+    private var expectedNext: Int16 = -1
+    private var expectTrust: Float = 0
+
+    /// The chord locked now (nil before the first).
+    var lockedChord: LiveChord? { locked }
+
+    /// The prediction's expectation for the next beat (audio thread).
+    func setExpectation(now: Int16, next: Int16, trust: Float) {
+        expectedNow = now; expectedNext = next; expectTrust = min(max(trust, 0), 1)
+    }
+
+    /// Prior factor from the prediction: the expected chord up to ×1.3, the next one (just before it
+    /// comes) ×1.2, others down to ×0.9, scaled by the trust.
+    private func predictionBoost(_ c: LiveChord) -> Float {
+        guard expectTrust > 0 else { return 1 }
+        func fits(_ e: Int16) -> Bool { e >= 0 && Int(e % 12) == c.root && (e / 12 == 2 || (e / 12 == 1) == c.minor) }
+        if fits(expectedNow) { return 1 + 0.3 * expectTrust }
+        if fits(expectedNext) { return 1 + 0.2 * expectTrust }
+        return 1 - 0.1 * expectTrust
+    }
     private var shiftScore = [Float](repeating: 0, count: 12)
     private var songLocks = 0
     /// How well the recent locked chords fit the song (0…1, smoothed).
@@ -593,7 +617,7 @@ final class ChordDetector: @unchecked Sendable {
             s.score *= progressionBoost(s.chord, nearOnset: nearOnset)
             s.score *= bassRootBoost(s.chord)
             s.score *= negativeEvidence(s.chord)
-            s.score = Self.weighted(s.score, by: songBoost(s.chord))
+            s.score = Self.weighted(s.score, by: songBoost(s.chord) * predictionBoost(s.chord))
             if locked.map({ $0.root == s.chord.root && $0.minor == s.chord.minor }) == true {
                 s.score *= nearOnset ? 1.05 : 1.12
             }
@@ -787,7 +811,7 @@ final class ChordDetector: @unchecked Sendable {
             * diatonicBoost(locked!)
             * progressionBoost(locked!, nearOnset: nearOnset)
             * bassRootBoost(locked!)
-            * negativeEvidence(locked!), by: songBoost(locked!))
+            * negativeEvidence(locked!), by: songBoost(locked!) * predictionBoost(locked!))
         guard incoming.score >= lockedScore * (1 + margin),
               incoming.chord.confidence >= minConfidence else {
             candidate = nil

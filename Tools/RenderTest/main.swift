@@ -1669,11 +1669,109 @@ do {
     }
     check(Int(engine.parameter(.followKey)) == 5 && engine.followKeyShift == 5, "a played note sets the root (E: +5): \(engine.parameter(.followKey))")
     engine.setParameter(.song, 0)
-    check(engine.parameter(.followKey) == 0, "another song: Auto again")
+    tick()
+    check(engine.parameter(.followKey) == 0, "another song: its own root (Auto)")
+    engine.setParameter(.followKey, 3)
+    engine.setParameter(.song, Float(pid))
+    tick()
+    check(engine.parameter(.followKey) == 5, "back to the song: its root (E) again")
+    engine.setParameter(.song, 0)
+    tick()
+    check(engine.parameter(.followKey) == 3, "and the other song keeps its own (D)")
+    engine.setParameter(.followKey, 0)
+    engine.setParameter(.song, Float(pid))
+    tick()
     engine.setParameter(.followKey, 0)
     engine.setParameter(.bassFollow, 0)
     print("Song chord prior: weights, key shift, follower grid, sequencer hand-off, player's root checked")
 } catch { check(false, "song chord prior tests threw \(error)") }
+
+// 11c. Prediction: the part's chord chart, read along with the playing.
+do {
+    let chart = ChordStep.parse("Am:4 G:4 F:4 E:4")
+    let pr = ChordPredictor()
+    chart.withUnsafeBufferPointer { pr.load($0) }
+    func chord(_ code: Int16) -> LiveChord { LiveChord(root: Int(code % 12), minor: code / 12 == 1) }
+    // The player follows the chart; the detector hears each change a beat late.
+    func play(_ pr: ChordPredictor, beats: Range<Int>, startAt: Int = 0, late: Int = 1) -> [Int: LiveChord] {
+        var commits: [Int: LiveChord] = [:]
+        let full = (0..<16).map { b -> Int16 in [9 + 12, 7, 5, 4][(b / 4) % 4] }
+        for b in beats {
+            let heardBeat = b - 1 - late
+            let heard = heardBeat >= 0 ? chord(full[(heardBeat + startAt) % 16]) : nil
+            if let c = pr.beat(b, heard: heard) { commits[b] = c }
+        }
+        return commits
+    }
+    let first = play(pr, beats: 0..<8)
+    check(first.isEmpty && !pr.confident, "no predictions before it heard changes come true")
+    _ = play(pr, beats: 8..<12)
+    let later = play(pr, beats: 12..<40)
+    check(pr.confident && pr.offset == 0 && later[16]?.name == "Am" && later[20]?.name == "G" && later[24]?.name == "F",
+          "after two right changes it predicts each change on its beat: \(later.keys.sorted().prefix(4).map { "\($0):\(later[$0]!.name)" })")
+    // Entering the progression elsewhere: the player starts at F.
+    let other = ChordPredictor()
+    chart.withUnsafeBufferPointer { other.load($0) }
+    let shifted = play(other, beats: 0..<48, startAt: 8)
+    check(other.offset == 8 && other.confident && shifted[44]?.name == "G", "a different start in the chart is found (offset \(other.offset))")
+    // Playing something else: the confidence goes.
+    for b in 48..<60 { _ = other.beat(b, heard: LiveChord(root: (b / 2) % 12)) }
+    check(!other.confident, "chords off the chart: no more predictions")
+
+    // Engine: MIDI chords a little after each bar line (Am G F E, a bar each); the bass line plays the
+    // root on every beat. Once the chart is trusted, the bass changes on the bar line itself.
+    var sd = SongData(name: "Chart", genre: "Bass Test", tempo: 120, timeSignature: "4/4", barTicks: 1920, beatTicks: 480,
+                      intro: nil, parts: [PartData(main: PatternData(events: [SeqEvent(tick: 0, drum: UInt8(Drum.kick.rawValue), velocity: 80)], length: 1920),
+                                                   fill: nil, bass: BassPattern(events: (0..<4).map { BassEvent(tick: Int32($0 * 480), note: 45, velocity: 100, durationTicks: 400) }, length: 1920))],
+                      transition: nil, outro: nil, bassRootPitchClass: 9)
+    sd.parts[0].chords = chart
+    sd.chordProfile = LiveChord.profile(["Am": 1, "G": 1, "F": 1, "E": 1])
+    let cid = try store.add(sd)
+    let csr = 48000.0
+    engine.prepare(sampleRate: csr, maxFrames: frames)
+    engine.setParameter(.bassOn, 1); engine.setParameter(.bassMute, 0); engine.setParameter(.hostSync, 0)
+    engine.setParameter(.tempo, 120); engine.setParameter(.humanize, 0)
+    func runChart(predict: Bool) -> [(t: Double, note: UInt8)] {
+        engine.send(.stop)
+        engine.setParameter(.bassFollow, 0)
+        engine.setParameter(.song, Float(cid))
+        engine.setParameter(.followPredict, predict ? 1 : 0)
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        engine.setParameter(.bassFollow, 1)
+        engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.bar.rawValue))
+        let chords: [[UInt8]] = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [52, 56, 59]]   // Am G F E
+        var held: [UInt8] = []
+        var out: [(Double, UInt8)] = []
+        engine.send(.start)
+        for b in 0..<Int(18.0 * csr / Double(frames)) {
+            let t = Double(b * frames) / csr
+            let bar = Int(t / 2), inBar = t - Double(bar) * 2
+            if inBar >= 0.15 && inBar < 0.15 + Double(frames) / csr {       // 150 ms after the bar line
+                for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+                held = chords[bar % 4]
+                for n in held { engine.handleMIDI(0x90, n, 100, offset: 0) }
+            }
+            engine.beginRender()
+            engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachBassOutputEvent { off, n, v in if v > 0 { out.append((t + Double(off) / csr, n)) } }
+        }
+        for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+        engine.send(.stop)
+        return out
+    }
+    func onBarLines(_ notes: [(t: Double, note: UInt8)], from: Int, to: Int) -> [UInt8] {
+        (from..<to).compactMap { bar in notes.first { abs($0.t - Double(bar) * 2) < 0.02 }?.note }
+    }
+    let without = runChart(predict: false)
+    let with = runChart(predict: true)
+    let want: [UInt8] = (5..<9).map { [45, 43, 41, 40][$0 % 4] }   // A G F E roots on bars 5…8
+    check(onBarLines(without, from: 5, to: 9) != want, "without prediction the bass is a bar late on each change: \(onBarLines(without, from: 5, to: 9))")
+    check(onBarLines(with, from: 5, to: 9) == want, "with prediction it changes on the bar line itself: \(onBarLines(with, from: 5, to: 9))")
+    engine.setParameter(.bassFollow, 0)
+    engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.strongBeats.rawValue))
+    engine.setParameter(.followPredict, 1)
+    print("Prediction: chart reading, other start, losing trust, bass on the predicted beat checked")
+} catch { check(false, "prediction tests threw \(error)") }
 
 // 12. Percussion layers: a song's shaker / tambourine / clap play along with its drums, follow its
 //     sections, have their own switches and level, and import from "shaker_songs/<Artist>/<Title>/"
@@ -2045,6 +2143,25 @@ do {
     check(bp.count == 24 && bp[11 + 12] == 1 && abs(bp[6] - 0.5) < 0.01 && abs(bp[9] - 1.0 / 6) < 0.01 && bp.filter { $0 > 0 }.count == 3,
           "the pack keeps the chord profile (relative to its most played chord): \(bp)")
 
+    // A part's chord progression in order ("chords" on the part in song.json; `ChordStep`).
+    let steps = ChordStep.parse("Bm:4 F#:2 E5:2 N:4 Xy:2 G:0")
+    check(steps.count == 4 && ChordStep.encode(steps) == "Bm:4 F#:2 E5:2 N:4" && steps[2].quality == .power && steps[3].root == -1,
+          "chord steps parse and encode: \(ChordStep.encode(steps))")
+    var charted = rooted
+    charted.parts[0].chords = "Am:4 G:4 F:4 E:4"
+    let chartedJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Charted", genre: "Root Test", layout: charted))
+    let rp = lib.importFolder([.init(path: ["Root Test", "Charted", "Groove A.mid"], data: smf([(0, 36), (96, 38), (240, 36), (288, 38)])),
+                               .init(path: ["Root Test", "Charted", "Groove A Bass.mid"], data: bassOnly),
+                               .init(path: ["Root Test", "Charted", SongLibrary.songFileName], data: chartedJSON)])
+    if let cs = rp.songs.first {
+        check(ChordStep.encode(Array(engine2.store.partChords(song: cs.id, part: 0))) == "Am:4 G:4 F:4 E:4", "a part's chords reach the engine")
+        check(lib.beginEditing(cs)?.layout?.parts.first?.chords == "Am:4 G:4 F:4 E:4", "an edited song keeps its parts' chords")
+        var packedPart = withChords
+        packedPart.parts[0].chords = Array(engine2.store.partChords(song: cs.id, part: 0))
+        let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packedPart], percussion: [])))
+        check(again.songs.first.map { ChordStep.encode($0.parts[0].chords) } == "Am:4 G:4 F:4 E:4", "the pack keeps the parts' chords")
+    } else { check(false, "song with part chords imports") }
+
     // "bassScales": the scale each bass note was written in, by file, in time / pitch order.
     let twoNotes = BassPattern(events: [BassEvent(tick: 480, note: 43, velocity: 100, durationTicks: 200),
                                         BassEvent(tick: 0, note: 40, velocity: 100, durationTicks: 200),
@@ -2141,7 +2258,8 @@ do {
         entries(["BBS", "Ballad", "Ballad 2"], "\(BBSImport.packName) › Ballad", "Ballad 2", bb,
                 ["Part 1.mid": groove, "Part 1 Fill 1.mid": fill, "Part 2.mid": offbeatKicks, "Part 2 Fill 1.mid": fill, "Part 2 Fill 2.mid": fill])
         + entries(["drum_songs", "Eagles", "Hotel California"], "drum songs › Eagles", "Hotel California",
-                  { var l = Layout(parts: [.init(main: "Groove A.mid", bass: "Groove A Bass.mid")]); l.chords = ["Bm": 0.5, "F#": 0.5]; return l }(),
+                  { var l = Layout(parts: [.init(main: "Groove A.mid", bass: "Groove A Bass.mid")]); l.chords = ["Bm": 0.5, "F#": 0.5]
+                    l.parts[0].chords = "Bm:4 F#:4"; return l }(),
                   ["Groove A.mid": groove, "Groove A Bass.mid": bassFile])
         + entries(["shaker_songs", "Eagles", "Hotel California"], "shaker songs › Eagles", "Hotel California",
                   Layout(parts: [.init(main: "Groove A.mid")]), ["Groove A.mid": smf((0..<8).map { ($0 * 48, UInt8(70)) })])
@@ -2174,6 +2292,8 @@ do {
             check(st.percussion(song: l.id, instrument: PercussionInstrument.shaker.rawValue) >= 0, "the song's shaker plays on the beat")
             check(Array(st.chordProfile(song: l.id)) == Array(st.chordProfile(song: song.id)) && st.chordProfile(song: l.id)[11 + 12] > 0,
                   "the beat listens for the song's chords (Bass Follow)")
+            check((0..<2).allSatisfy { ChordStep.encode(Array(st.partChords(song: l.id, part: $0))) == "Bm:4 F#:4" },
+                  "both beat parts follow the song's (only) part's chart")
             check(st.partMain[l.id * SongStore.maxParts] == st.partMain[beat.id * SongStore.maxParts]
                   || st.patterns[Int(st.partMain[l.id * SongStore.maxParts])].count == st.patterns[Int(st.partMain[beat.id * SongStore.maxParts])].count,
                   "same drums as the beat")

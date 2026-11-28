@@ -325,6 +325,8 @@ public enum MIDISongImporter {
             public var bass: String?
             /// Bass line per fill, same order as `fills` ("" or missing = the groove's bass keeps playing).
             public var fillBass: [String]?
+            /// The part's chord progression in order, "Bm:4 F#:4 …" (chord:beats; `ChordStep`).
+            public var chords: String?
             public init(main: String, fills: [String] = [], bass: String? = nil, fillBass: [String]? = nil) {
                 self.main = main; self.fills = fills; self.bass = bass; self.fillBass = fillBass
             }
@@ -457,7 +459,9 @@ public enum MIDISongImporter {
                 pfBass.append(fb)
             }
             if pf.isEmpty { pf = [generatedFill(m, shorts.isEmpty ? nil : shorts[i % shorts.count])]; pfBass = [] }
-            parts.append(PartData(main: m.pattern, fills: pf, bass: bassLine(p.bass) ?? m.bass, fillBass: pfBass))
+            var part = PartData(main: m.pattern, fills: pf, bass: bassLine(p.bass) ?? m.bass, fillBass: pfBass)
+            part.chords = p.chords.map(ChordStep.parse) ?? []
+            parts.append(part)
         }
         let trans = transition?.pattern ?? generatedFill(first, longs.first)
         let outroPattern: PatternData = outro?.pattern ?? {

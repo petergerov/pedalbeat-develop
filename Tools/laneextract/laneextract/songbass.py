@@ -12,7 +12,9 @@ midi_songs_available.json. Writes into <out_dir>:
   drum_songs/…        the drum files unchanged, plus "Groove A Bass.mid" …, "Groove A Fill 1 Bass.mid" …, "Intro Bass.mid", "Ending Bass.mid",
                       and song.json with the bass in its layout, "bassRoot" (pitch class of the song's key) and
                       "chords" (each chord of the source with its share of the song, for Bass Follow) and
-                      "bassScales" (per bass file, the scale each note was written in: M major, m minor, - chromatic)
+                      "bassScales" (per bass file, the scale each note was written in: M major, m minor, - chromatic);
+                      each part gets "chords": its chord progression in order ("Bm:4 F#:4 …", chord:beats, one
+                      cycle from the start of the sections where its groove plays), for Bass Follow's prediction
   shaker_songs/ tambourine_songs/ clap_songs/   copied unchanged
   songpack_report.md, songpack.json
 """
@@ -78,6 +80,67 @@ def bass_scales(h) -> dict[int, list[tuple[int, int, str]]]:
                 letter = "?"                         # power chord: no third to go by
         out.setdefault(n.bar, []).append((n.pos, rel, letter))
     return out
+
+
+def chord_name(c) -> str:
+    """A chord as the app names it: "Bm", "F#", "E5" (power chord: no third), "N" (none)."""
+    if c is None or c.root is None:
+        return "N"
+    if c.quality == "5":
+        return harmony.PC[c.root] + "5"
+    return harmony.PC[c.root] + ("m" if c.quality in MINOR_QUALITIES else "")
+
+
+PERIODS = (1, 2, 4, 8, 16)          # bars a progression cycle may have
+CYCLE_MATCH = 0.85                  # share of beats a cycle must repeat with
+
+
+def beat_chords(h, tm_bars: list[int], units_per_beat: int, beats_per_bar: int) -> list[str]:
+    """The chord on each beat of `tm_bars` (laneextract bar indices), in order."""
+    by_bar: dict[int, list] = {}
+    for c in h.chords:
+        by_bar.setdefault(c.bar, []).append(c)
+    out = []
+    for b in tm_bars:
+        for j in range(beats_per_bar):
+            pos = j * units_per_beat
+            out.append(chord_name(next((c for c in by_bar.get(b, []) if c.start <= pos < c.end), None)))
+    return out
+
+
+def chord_cycle(seq: list[str], beats_per_bar: int) -> list[str]:
+    """The shortest whole-bar cycle the beat sequence repeats with (at most 16 bars)."""
+    bars = len(seq) // beats_per_bar
+    for period in PERIODS:
+        step = period * beats_per_bar
+        if 2 * period > bars:
+            break
+        total = len(seq) - step
+        if total > 0 and sum(seq[i] == seq[i + step] for i in range(total)) / total >= CYCLE_MATCH:
+            return seq[:step]
+    return seq[:min(bars, 16) * beats_per_bar]
+
+
+def runs(bars: set[int]) -> list[list[int]]:
+    """Consecutive runs of bar indices."""
+    out: list[list[int]] = []
+    for b in sorted(bars):
+        if out and b == out[-1][-1] + 1:
+            out[-1].append(b)
+        else:
+            out.append([b])
+    return out
+
+
+def encode_steps(cycle: list[str]) -> str:
+    """"Bm:4 F#:2 A:2" (chord:beats), run-length over the cycle."""
+    steps: list[list] = []
+    for name in cycle:
+        if steps and steps[-1][0] == name:
+            steps[-1][1] += 1
+        else:
+            steps.append([name, 1])
+    return " ".join(f"{n}:{k}" for n, k in steps)
 
 
 def loop_scales(loop, windows: list[list[int]] | None, scales: dict, units: int, grid: str) -> list[str]:
@@ -320,6 +383,29 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
     if not aligned_any:
         res.reason = "bars of the source and the drum files do not line up (first time signature is not the song's)"
         return finish()
+
+    # Chord progression per part, in order: the source's sections where its groove (or one of its
+    # fills) plays, read beat by beat from the section's start; the most common cycle of them.
+    beats_per_bar = max(1, mains[0].num * 4 // mains[0].den if mains[0].den in (2, 4) else mains[0].num // 3 or 1)
+    units_per_beat = units // beats_per_bar
+    for k, (p, m) in enumerate(zip(lay["parts"], mains)):
+        part_bars: set[int] = set()
+        for sigs in [m.sigs] + [DrumFile(os.path.join(song_dir, fn)).sigs for fn in p.get("fills", [])]:
+            for o in _occurrences(src_sigs, sigs):
+                part_bars.update(range(o, o + len(sigs)))
+        cycles: Counter = Counter()
+        longest: dict[tuple, int] = {}
+        for run in runs(part_bars):
+            tb = [tm_bar(i) for i in run]
+            if len(run) < 2 or any(b is None for b in tb):
+                continue
+            cyc = tuple(chord_cycle(beat_chords(h, tb, units_per_beat, beats_per_bar), beats_per_bar))
+            if any(c != "N" for c in cyc):
+                cycles[cyc] += 1
+                longest[cyc] = max(longest.get(cyc, 0), len(run))
+        if cycles:
+            best = max(cycles, key=lambda c: (cycles[c], longest[c]))
+            p["chords"] = encode_steps(list(best))
 
     # intro / ending: the bars extract_drums.py took (before the first / after the last groove bar)
     gbars = [i for i in range(len(src_bars)) if src_sigs[i] in groove_sigs and _musical(src_bars[i])]

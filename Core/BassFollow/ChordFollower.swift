@@ -90,6 +90,13 @@ final class ChordFollower: @unchecked Sendable {
     private var pendingReady = false
     /// Pending is a chord the song plays a lot (may commit on any beat under Strong Beats).
     private var pendingInSong = false
+    // Prediction: after the bass changed on a predicted beat, the chord before it still sounds in the
+    // detector for a moment (ignored for `graceBeats`), and a correction may commit on any beat.
+    private var predictedFrom: LiveChord?
+    private var graceBeats = 0
+    private var correctionBeats = 0
+    /// The chord the MIDI notes held make (nil = none).
+    private(set) var midiChord: LiveChord?
     /// UI / tests: last applied chord name code (root + (minor?12:0)), or -1.
     private let published = Atomic<Int>(-1)
 
@@ -118,6 +125,10 @@ final class ChordFollower: @unchecked Sendable {
         pending = nil
         applied = nil
         pendingInSong = false
+        predictedFrom = nil
+        graceBeats = 0
+        correctionBeats = 0
+        midiChord = nil
         slowCandidate = nil
         slowCount = 0
         pendingReady = false
@@ -127,6 +138,7 @@ final class ChordFollower: @unchecked Sendable {
     /// Audio path: fast observations feed a slow accumulator; only the slow path updates
     /// `pending`, so brief detector flickers never reach the bass commit stage.
     func setLiveChord(_ chord: LiveChord, inSong: Bool = false) {
+        if graceBeats > 0, let f = predictedFrom, f.root == chord.root, f.minor == chord.minor { return }
         // Refresh confidence while the pending chord is confirmed again.
         if let p = pending, p.root == chord.root, p.minor == chord.minor {
             pending = chord
@@ -177,6 +189,8 @@ final class ChordFollower: @unchecked Sendable {
     ///   - beatsPerBar: usually 3 or 4 from `barTicks / beatTicks`.
     ///   - force: apply immediately (playback start / first lock), ignoring the grid.
     func applyQuantized(beatInBar: Int = 0, beatsPerBar: Int = 4, force: Bool = false) {
+        if graceBeats > 0 { graceBeats -= 1 }
+        if correctionBeats > 0 { correctionBeats -= 1 }
         guard enabled, let p = pending else { return }
         if applied == p {
             publish(p)
@@ -188,7 +202,7 @@ final class ChordFollower: @unchecked Sendable {
         }
         guard pendingReady else { return }
         guard allowsCommit(beatInBar: beatInBar, beatsPerBar: max(1, beatsPerBar))
-                || (commitGrid == .strongBeats && pendingInSong) else { return }
+                || (commitGrid == .strongBeats && pendingInSong) || correctionBeats > 0 else { return }
         commit(p)
     }
 
@@ -206,6 +220,19 @@ final class ChordFollower: @unchecked Sendable {
         }
     }
 
+    /// The prediction is sure the chart changes to `chord` on this beat: the bass changes now.
+    func commitPredicted(_ chord: LiveChord) {
+        guard enabled else { return }
+        if let a = applied, a.root == chord.root, a.minor == chord.minor { return }
+        predictedFrom = applied
+        graceBeats = 2
+        correctionBeats = 4
+        pending = chord
+        pendingReady = true
+        pendingInSong = true
+        commit(chord)
+    }
+
     private func commit(_ chord: LiveChord) {
         applied = chord
         pendingReady = true
@@ -218,7 +245,8 @@ final class ChordFollower: @unchecked Sendable {
 
     private func recompute() {
         // MIDI is authoritative: promote immediately (no slow confirm).
-        if let chord = Self.detect(pcCount: pcCount) {
+        midiChord = Self.detect(pcCount: pcCount)
+        if let chord = midiChord {
             pending = chord
             pendingReady = true
             pendingInSong = false   // MIDI keeps the commit grid as set

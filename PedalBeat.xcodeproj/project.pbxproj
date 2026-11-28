@@ -27,8 +27,10 @@
 		2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		2E5898513134D1C375D5A78A /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
 		2FBA431935B6F464CB6B1646 /* Percussion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D497A303A2E1B3E1D2C8736 /* Percussion.swift */; };
+		32594F81F58F5870F39BECB6 /* ChordPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */; };
 		3263FBA7F273EB52C393BE33 /* DrumEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */; };
 		3314E54A7204F5E9E80E8AD7 /* MIDIFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B5FEB2793433C7B0BBE8C4 /* MIDIFile.swift */; };
+		3458DC11052EB3ED479E1BD9 /* ChordPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */; };
 		36ABF2F4B59A56B8923A162B /* SampleKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D96DB03A8626D986BC7989 /* SampleKit.swift */; };
 		3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE1CC96F51187EDDC4608FD /* ContentPack.swift */; };
 		3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
@@ -185,6 +187,7 @@
 		CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
 		CCE1CC96F51187EDDC4608FD /* ContentPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentPack.swift; sourceTree = "<group>"; };
 		D3B84A81CB1402E12D709690 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordPredictor.swift; sourceTree = "<group>"; };
 		D7901E6746E98660472C07D7 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		D99974787381F977C2522907 /* BBSImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BBSImport.swift; sourceTree = "<group>"; };
 		DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongIndexData.swift; sourceTree = "<group>"; };
@@ -295,6 +298,7 @@
 				F92CEB9958EF12221731D711 /* ChordFollower.swift */,
 				3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */,
 				B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */,
+				D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */,
 				7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */,
 				F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */,
 				C586B48632CE31E70A88E2A5 /* SolititoORT.h */,
@@ -637,6 +641,7 @@
 				0EB395E67695A3CD42ADBFC8 /* ChordFollower.swift in Sources */,
 				9DD6BC9D99F46CD2AB3B70AF /* ChordML.swift in Sources */,
 				16ACD24FBFFA185A666793BF /* ChordMLWeights+Trained.swift in Sources */,
+				3458DC11052EB3ED479E1BD9 /* ChordPredictor.swift in Sources */,
 				3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */,
 				DFBC84A6E7C97593102174FC /* Drum.swift in Sources */,
 				4183F12EBE465F8FDD501B8B /* DrumEngine.swift in Sources */,
@@ -681,6 +686,7 @@
 				BD186C81F002E343E6485F91 /* ChordFollower.swift in Sources */,
 				EF10AEBDADC80FD159FD3B5C /* ChordML.swift in Sources */,
 				A4300E5BEDDDA9290522CE3C /* ChordMLWeights+Trained.swift in Sources */,
+				32594F81F58F5870F39BECB6 /* ChordPredictor.swift in Sources */,
 				E683267D23FAA154F506DD53 /* ContentPack.swift in Sources */,
 				D00A9BDD18DD3EDEF39300A4 /* Drum.swift in Sources */,
 				3263FBA7F273EB52C393BE33 /* DrumEngine.swift in Sources */,
