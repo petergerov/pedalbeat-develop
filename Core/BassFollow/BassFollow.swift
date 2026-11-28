@@ -12,6 +12,13 @@ final class BassFollow: @unchecked Sendable {
     let follower = ChordFollower()
     let detector = ChordDetector()
     private let on = AtomicInt(0)
+    // Root learning: the UI arms it, the next note (MIDI) or ~¼ s of steady sound (audio) gives the root.
+    private let learnArmed = AtomicInt(0)
+    private let learnedRoot = AtomicInt(-1)
+    private var learnFrames = 0
+    private var learnSampleRate: Double = 44100
+    /// A song was loaded (its chords reset the detector): the engine applies the player's root again.
+    private let songLoaded = AtomicInt(0)
 
     // MARK: Settings (any thread)
 
@@ -36,7 +43,48 @@ final class BassFollow: @unchecked Sendable {
         set { follower.commitGrid = newValue }
     }
 
-    func setSampleRate(_ rate: Double) { detector.setSampleRate(rate) }
+    func setSampleRate(_ rate: Double) {
+        learnSampleRate = rate
+        detector.setSampleRate(rate)
+    }
+
+    // MARK: Player's root
+
+    /// UI: the next note or chord played sets the player's root (cancelled by calling it again).
+    func armRootLearn(_ on: Bool = true) {
+        learnFrames = 0
+        learnArmed.value = on ? 1 : 0
+    }
+    /// UI: waiting for the root to be played.
+    var isLearningRoot: Bool { learnArmed.value != 0 }
+
+    /// Engine (audio thread): the root just learned, once.
+    func takeLearnedRoot() -> Int? {
+        let r = learnedRoot.value
+        guard r >= 0 else { return nil }
+        learnedRoot.value = -1
+        return r
+    }
+
+    /// Engine (audio thread): true once after a song was loaded.
+    func takeSongLoaded() -> Bool {
+        guard songLoaded.value != 0 else { return false }
+        songLoaded.value = 0
+        return true
+    }
+
+    /// The root the player plays the song in (pitch class), nil = learned from the chords played.
+    func setPlayedRoot(_ pc: Int?) {
+        detector.setFixedShift(pc.map { $0 - follower.songRoot })
+    }
+
+    /// Semitones the player is above the song's written key (set, or learned), for the UI.
+    var playedShift: Int { detector.publishedSongShift }
+
+    private func learn(_ pc: Int) {
+        learnedRoot.value = ((pc % 12) + 12) % 12
+        learnArmed.value = 0
+    }
 
     // MARK: Input (audio thread)
 
@@ -44,6 +92,15 @@ final class BassFollow: @unchecked Sendable {
     func feedAudio(left: UnsafePointer<Float>, right: UnsafePointer<Float>?, frames: Int) {
         detector.songRoot = follower.songRoot
         let chord = detector.process(left: left, right: right, frames: frames)
+        if learnArmed.value != 0 {
+            // ~¼ s of steady sound, then the root it plays.
+            if detector.inputLevel > 0.03, let pc = detector.currentRootEstimate {
+                learnFrames += frames
+                if Double(learnFrames) >= 0.25 * learnSampleRate { learn(pc) }
+            } else {
+                learnFrames = 0
+            }
+        }
         guard isOn, let chord else { return }
         // Solitito reports ~once per 0.1 s; chroma path ~once per 23 ms hop. With the song's chord
         // profile, a chord the song plays a lot needs one confirmation less (and may change on any
@@ -59,6 +116,7 @@ final class BassFollow: @unchecked Sendable {
     /// taken as a chord note, i.e. Bass Follow is on and it is not on the drum channel.
     func takeMIDINote(command: UInt8, channel: UInt8, note: UInt8, velocity: UInt8) -> Bool {
         guard isOn, channel != 9 else { return false }
+        if command == 0x90 && velocity > 0 && learnArmed.value != 0 { learn(Int(note)); return true }
         if command == 0x90 && velocity > 0 { follower.noteOn(note); return true }
         if command == 0x80 || (command == 0x90 && velocity == 0) { follower.noteOff(note); return true }
         return false
@@ -80,7 +138,10 @@ final class BassFollow: @unchecked Sendable {
     }
 
     /// The song's chord profile (`SongData.chordProfile`; empty = none). Audio thread, no allocation.
-    func setSongChords(_ profile: UnsafeBufferPointer<Float>) { detector.setSongChords(profile) }
+    func setSongChords(_ profile: UnsafeBufferPointer<Float>) {
+        detector.setSongChords(profile)
+        songLoaded.value = 1
+    }
 
     /// True while chords should be applied on beat lines.
     var followsBeats: Bool { follower.enabled }

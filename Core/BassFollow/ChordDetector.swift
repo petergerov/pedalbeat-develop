@@ -137,7 +137,12 @@ final class ChordDetector: @unchecked Sendable {
     private var songChords = [Float](repeating: 0, count: 24)
     private var hasSongChords = false
     /// Semitones the player is above the song's written key.
-    private(set) var songShift = 0
+    private(set) var songShift = 0 { didSet { shiftPub.value = songShift } }
+    private let shiftPub = AtomicInt(0)
+    /// `songShift` for the UI (any thread).
+    var publishedSongShift: Int { shiftPub.value }
+    /// A shift the player set (their root), nil = learned from the locked chords.
+    private var fixedShift: Int?
     private var shiftScore = [Float](repeating: 0, count: 12)
     private var songLocks = 0
     /// How well the recent locked chords fit the song (0…1, smoothed).
@@ -262,9 +267,33 @@ final class ChordDetector: @unchecked Sendable {
             keyTonic = -1
         }
         songShift = 0
+        fixedShift = nil
         songLocks = 0
         songFit = 0.5
         for k in 0..<12 { shiftScore[k] = 0 }
+    }
+
+    /// The player's key shift (0…11 semitones above the written key), nil = learn it from the chords.
+    func setFixedShift(_ k: Int?) {
+        fixedShift = k.map { (($0 % 12) + 12) % 12 }
+        if let k = fixedShift, k != songShift {
+            songShift = k
+            keyTonic = -1   // the key prior moves along
+        }
+        if fixedShift != nil { songFit = max(songFit, 0.67) }   // trusted: full prior strength
+    }
+
+    /// The pitch class sounding most as a root right now: the strongest low pitch class, else the
+    /// strongest of all (a single note or a chord played to set the root). Nil while silent.
+    var currentRootEstimate: Int? {
+        guard silenceHops == 0 else { return nil }
+        var b = 0, c = 0
+        for i in 1..<12 {
+            if hangBass[i] > hangBass[b] { b = i }
+            if hangChroma[i] > hangChroma[c] { c = i }
+        }
+        if hangBass[b] > 0.15 { return b }
+        return hangChroma[c] > 0.12 ? c : nil
     }
 
     /// Share of the song that `c` takes (0…1 relative to its most played chord), at the learned
@@ -297,7 +326,7 @@ final class ChordDetector: @unchecked Sendable {
             let w = songChords[(((c.root - k) % 12) + 12) % 12 + (c.minor ? 12 : 0)]
             shiftScore[k] = shiftScore[k] * 0.8 + logf(0.03 + w)
         }
-        if songLocks >= 4 {
+        if songLocks >= 4 && fixedShift == nil {
             var best = songShift
             for k in 0..<12 where shiftScore[k] > shiftScore[best] { best = k }
             if best != songShift && shiftScore[best] > shiftScore[songShift] + 1.5 {

@@ -74,7 +74,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          shakerPocket, shakerFeel, shakerWidth,
          shakerLane1Source, shakerLane1Level, shakerLane1Pan,
          shakerLane2Source, shakerLane2Level, shakerLane2Pan,
-         shakerLane3Source, shakerLane3Level, shakerLane3Pan
+         shakerLane3Source, shakerLane3Level, shakerLane3Pan,
+         /// Bass Follow: the root the player plays the song in (0 = Auto, learned from the chords;
+         /// 1…12 = C…B). Back to Auto when another song is selected.
+         followKey
 }
 
 /// A sample kit handed to the audio thread: the published kit and the one it has picked up.
@@ -166,6 +169,9 @@ public final class DrumEngine: @unchecked Sendable {
     public let shakerLaneLevel = ShakerStack.defaultLevels.map { AtomicFloat($0) }
     public let shakerLanePan = ShakerStack.defaultPans.map { AtomicFloat($0) }
     let shakerLaneKits = (0..<ShakerStack.laneCount).map { _ in KitSlot() }
+    /// Bass Follow player's root (`ParamAddress.followKey`), and the value the detector has.
+    public let followKey = AtomicInt(0)
+    private var appliedFollowKey = 0
     /// Bass Follow (beta): transposes the bass line to live chords (MIDI and/or guitar audio).
     let bassFollow = BassFollow()
 
@@ -372,7 +378,10 @@ public final class DrumEngine: @unchecked Sendable {
         case .kit: kit.value = min(max(Int(value.rounded()), 0), KitManager.maxKits - 1)
         case .swing: swing.value = min(max(value, 0), 100)
         case .humanize: humanize.value = min(max(value, 0), 100)
-        case .song: songParam.value = max(Int(value.rounded()), 0)
+        case .song:
+            let s = max(Int(value.rounded()), 0)
+            if s != songParam.value { followKey.value = 0 }   // another song, another key
+            songParam.value = s
         case .followTransport: followTransport.value = value >= 0.5 ? 1 : 0
         case .fillVolume: break
         case .fillOrder: fillOrder.value = value >= 0.5 ? 1 : 0
@@ -426,6 +435,7 @@ public final class DrumEngine: @unchecked Sendable {
             case .level: shakerLaneLevel[lane].value = min(max(value, 0), 1.5)
             case .pan: shakerLanePan[lane].value = min(max(value, -1), 1)
             }
+        case .followKey: followKey.value = min(max(Int(value.rounded()), 0), 12)
         }
     }
 
@@ -468,8 +478,16 @@ public final class DrumEngine: @unchecked Sendable {
                 case .pan: shakerLanePan[lane].value
                 }
             } ?? 0
+        case .followKey: Float(followKey.value)
         }
     }
+
+    /// UI: Bass Follow listens for the root of the next note or chord played (sets `followKey`).
+    public func learnFollowKey(_ on: Bool = true) { bassFollow.armRootLearn(on) }
+    /// UI: waiting for the root to be played.
+    public var isLearningFollowKey: Bool { bassFollow.isLearningRoot }
+    /// UI: semitones the player is above the song's written key (set, or learned in Auto).
+    public var followKeyShift: Int { bassFollow.playedShift }
 
     /// Hands a loaded sample kit to the audio thread (see KitManager).
     func publishSampleKit(bits: Int) { sampleKitSlot.store(bits, ordering: .releasing) }
@@ -608,6 +626,13 @@ public final class DrumEngine: @unchecked Sendable {
             synth.sampler.lanePan[lane] = shakerLanePan[lane].value
         }
         synth.sampler.shakerWidth = shakerWidth.value
+        // Bass Follow player's root: a root just played, or the one set (again after a song load).
+        if bassFollow.takeSongLoaded() { appliedFollowKey = -1 }
+        if let pc = bassFollow.takeLearnedRoot() { followKey.value = pc + 1 }
+        if followKey.value != appliedFollowKey {
+            appliedFollowKey = followKey.value
+            bassFollow.setPlayedRoot(appliedFollowKey == 0 ? nil : appliedFollowKey - 1)
+        }
         sequencer.shakerPocketMs = Double(shakerPocket.value)
         sequencer.shakerFeel = ShakerFeel(rawValue: shakerFeel.value) ?? .grid
         let kitIndex = kit.value

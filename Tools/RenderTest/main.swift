@@ -1636,7 +1636,43 @@ do {
     engine.send(.stop)
     check(engine.bassFollow.detector.songWeight(LiveChord(name: "G")!) == 0.5 && engine.bassFollow.detector.songRoot == 11,
           "the playing song's chords and key reach Bass Follow: G \(String(describing: engine.bassFollow.detector.songWeight(LiveChord(name: "G")!))) root \(engine.bassFollow.detector.songRoot) shift \(engine.bassFollow.detector.songShift)")
-    print("Song chord prior: weights, key shift, follower grid, sequencer hand-off checked")
+
+    // The player's root: set (Follow Root), played once after Learn (MIDI or guitar), back to Auto
+    // for another song; the song's chords as the UI lists them.
+    engine.setParameter(.bassOn, 1)
+    engine.setParameter(.bassFollow, 1)
+    func tick() { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    engine.setParameter(.followKey, 10)            // A (pitch class 9): song in Bm → two semitones down
+    tick()
+    check(engine.followKeyShift == 10 && engine.bassFollow.detector.songWeight(LiveChord(name: "Am")!) == 1,
+          "root A for a song in Bm: shift −2, the prior listens for Am: \(engine.followKeyShift)")
+    let chords = SongChords(store: store, song: pid, shift: engine.followKeyShift)
+    check(chords?.chords == ["Am", "F"] && chords?.songKey == "Bm" && chords?.playedKey == "Am",
+          "the song's chords in the player's key: \(chords?.chords ?? [])")
+    engine.send(.start); tick(); tick(); engine.send(.stop); tick()
+    check(Int(engine.parameter(.followKey)) == 10 && engine.followKeyShift == 10, "starting the song keeps the root set before")
+    engine.learnFollowKey()
+    check(engine.isLearningFollowKey, "learning the root")
+    engine.handleMIDI(0x90, 62, 100, offset: 0)    // D
+    tick()
+    check(Int(engine.parameter(.followKey)) == 3 && !engine.isLearningFollowKey && engine.followKeyShift == 3,
+          "a MIDI note sets the root (D: +3)")
+    engine.handleMIDI(0x80, 62, 0, offset: 0)
+    engine.learnFollowKey()
+    let gbuf = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+    defer { gbuf.deallocate() }
+    var ph = 0.0
+    for _ in 0..<Int(0.8 * sr / Double(frames)) {   // a low E played on the guitar
+        for i in 0..<frames { gbuf[i] = Float(0.4 * sin(ph)); ph += 2 * Double.pi * 82.41 / sr }
+        engine.feedGuitarInput(left: UnsafePointer(gbuf), right: nil, frames: frames)
+        tick()
+    }
+    check(Int(engine.parameter(.followKey)) == 5 && engine.followKeyShift == 5, "a played note sets the root (E: +5): \(engine.parameter(.followKey))")
+    engine.setParameter(.song, 0)
+    check(engine.parameter(.followKey) == 0, "another song: Auto again")
+    engine.setParameter(.followKey, 0)
+    engine.setParameter(.bassFollow, 0)
+    print("Song chord prior: weights, key shift, follower grid, sequencer hand-off, player's root checked")
 } catch { check(false, "song chord prior tests threw \(error)") }
 
 // 12. Percussion layers: a song's shaker / tambourine / clap play along with its drums, follow its

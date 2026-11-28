@@ -85,6 +85,7 @@ final class BassControls {
 /// Master bass switch and, unfolded, the controls that apply when the bass is on.
 struct BassSection: View {
     let bass: BassControls
+    @ObservedObject var model: PedalViewModel
     @AppStorage("bassSectionExpanded") private var expanded = true
 
     var body: some View {
@@ -93,6 +94,11 @@ struct BassSection: View {
             if bass.isOn && expanded {
                 BassLevelRow(bass: bass)
                 BassFollowRow(bass: bass)
+                if bass.follow {
+                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                        SongChordsView(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
+                    }
+                }
             }
         }
         .font(.caption)
@@ -196,6 +202,116 @@ struct BetaBadge: View {
             .foregroundStyle(Theme.accent)
             .overlay(Capsule().stroke(Theme.accent.opacity(0.7), lineWidth: 1))
             .help("Experimental: chord detection can be wrong or late, especially with distorted guitar.")
+    }
+}
+
+// MARK: - Song chords
+
+/// The song's chords in the player's key (the one heard now lit), and the root the player plays in:
+/// Auto (learned from the chords), set from the menu, or played once after "Learn".
+private struct SongChordsView: View {
+    let engine: DrumEngine
+    let bass: BassControls
+    let selectedSong: Int
+
+    var body: some View {
+        let status = engine.status
+        let song = status.state != .stopped && status.song >= 0 ? status.song : selectedSong
+        let key = Int(engine.parameter(.followKey))          // 0 = Auto, 1…12 = C…B
+        let base = SongChords(store: engine.store, song: song, shift: 0)
+        let shift = key > 0 ? (key - 1) - (base?.tonic ?? 0) : engine.followKeyShift
+        let info = SongChords(store: engine.store, song: song, shift: shift)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Song chords").foregroundStyle(Theme.dim)
+                if let info, !info.chords.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(info.chords, id: \.self) { name in
+                                ChordChip(name: name, lit: status.bassFollow && status.followChord == name)
+                            }
+                        }
+                    }
+                } else {
+                    Text("None for this song: Bass Follow listens for any chord")
+                        .font(.caption2).foregroundStyle(Theme.dim)
+                }
+                Spacer(minLength: 0)
+            }
+            .help("The chords of the song (from its original MIDI, most played first), in the key you play. Bass Follow prefers them; the one it hears now is lit.")
+            HStack(spacing: 10) {
+                Text("Root").foregroundStyle(Theme.dim)
+                FollowRootMenu(engine: engine, bass: bass, key: key, info: info)
+                Button {
+                    engine.learnFollowKey(!engine.isLearningFollowKey)
+                } label: {
+                    Label(engine.isLearningFollowKey ? "Play the root…" : "Learn", systemImage: "ear")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(engine.isLearningFollowKey ? Theme.accent : Theme.lcdText)
+                .help("Play the song's root once (a note or the chord, guitar or MIDI): Bass Follow takes the key from it. Click again to cancel.")
+                if let info {
+                    Text("Song key \(info.songKey)").font(.caption2).foregroundStyle(Theme.dim)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+private struct ChordChip: View {
+    let name: String
+    let lit: Bool
+    var body: some View {
+        Text(name)
+            .font(.caption.monospaced().weight(lit ? .bold : .regular))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(lit ? Theme.lcd : Theme.lcdText)
+            .background(lit ? Theme.lcdText : Theme.lcdText.opacity(0.12), in: Capsule())
+    }
+}
+
+/// The root the player plays the song in: Auto (learned from the chords) or C…B.
+private struct FollowRootMenu: View {
+    let engine: DrumEngine
+    let bass: BassControls
+    let key: Int
+    let info: SongChords?
+
+    var body: some View {
+        Menu {
+            Button { set(0) } label: { item("Auto (from the chords you play)", selected: key == 0) }
+            Divider()
+            ForEach(0..<12, id: \.self) { pc in
+                Button { set(pc + 1) } label: { item(name(pc), selected: key == pc + 1) }
+            }
+        } label: {
+            Text(key == 0 ? "Auto · \(info?.playedKey ?? "—")" : info?.playedKey ?? LiveChord(root: key - 1).name)
+                .lineLimit(1)
+                .frame(minWidth: 70, alignment: .leading)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("The root you play the song in. Auto learns it from your chords (capo, other key); set it if you know it.")
+    }
+
+    /// "A" plus the key and the semitones from the song's key, e.g. "A · Am (−2)".
+    private func name(_ pc: Int) -> String {
+        guard let info else { return LiveChord(root: pc).name }
+        let d = ((pc - info.tonic) % 12 + 12) % 12
+        let signed = d > 6 ? d - 12 : d
+        let key = LiveChord(root: pc, minor: info.minorKey).name
+        return signed == 0 ? "\(key) (song key)" : "\(key) (\(signed > 0 ? "+" : "−")\(abs(signed)))"
+    }
+
+    @ViewBuilder private func item(_ title: String, selected: Bool) -> some View {
+        if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+
+    private func set(_ value: Int) {
+        engine.learnFollowKey(false)
+        bass.send(.followKey, Double(value))   // through the AU parameter: the host and the project see it
     }
 }
 

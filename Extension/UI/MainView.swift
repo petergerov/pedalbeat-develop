@@ -534,7 +534,7 @@ struct PedalPanel: View {
             }
             .frame(maxHeight: .infinity)
             MixRow(model: model, showHelp: $showHelp)
-            BassSection(bass: model.bass)
+            BassSection(bass: model.bass, model: model)
             PercussionSection(model: model)
         }
         .padding(12)

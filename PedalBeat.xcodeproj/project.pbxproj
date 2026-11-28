@@ -21,6 +21,7 @@
 		1E25C2A5C5A80CC625594557 /* SongStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A217A417F5D7E23F5F8F514 /* SongStore.swift */; };
 		1F5257A0B6A59D850F6C9E13 /* MIDIWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */; };
 		2011417F4A326F2FBF23DBE0 /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
+		23CF6E99BAC3F3081FB5F463 /* SongChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E25748B16910C49DAC3541 /* SongChords.swift */; };
 		2A353C21CFE0FA1056156ECB /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		2A584311B4362D58540B9BD8 /* HostModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24F25298BB0AF37923AEF31 /* HostModel.swift */; };
 		2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
@@ -39,6 +40,7 @@
 		47408BEF51B32E36C1FB37FC /* MIDIFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B5FEB2793433C7B0BBE8C4 /* MIDIFile.swift */; };
 		4BE4CD1F11D1667C56A42A96 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */; };
 		4F28CE4D5F9332A7E090BC1A /* SongIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8DAC52DCDBF415A6C1C32A /* SongIndex.swift */; };
+		50DFBCB47DAF6159B0E9ECCA /* SongChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E25748B16910C49DAC3541 /* SongChords.swift */; };
 		527975B572BAD050567E0FA8 /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		5387DB600088B2BC697DB6FC /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
 		5453FB642C0350283814CCD2 /* BassSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6B3BC3B58821D01C8A859C /* BassSection.swift */; };
@@ -179,6 +181,7 @@
 		C24F25298BB0AF37923AEF31 /* HostModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostModel.swift; sourceTree = "<group>"; };
 		C35E5263DA0BB305AE86308A /* PedalBeatAU-iOS.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "PedalBeatAU-iOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C586B48632CE31E70A88E2A5 /* SolititoORT.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SolititoORT.h; sourceTree = "<group>"; };
+		C8E25748B16910C49DAC3541 /* SongChords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongChords.swift; sourceTree = "<group>"; };
 		CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
 		CCE1CC96F51187EDDC4608FD /* ContentPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentPack.swift; sourceTree = "<group>"; };
 		D3B84A81CB1402E12D709690 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -295,6 +298,7 @@
 				7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */,
 				F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */,
 				C586B48632CE31E70A88E2A5 /* SolititoORT.h */,
+				C8E25748B16910C49DAC3541 /* SongChords.swift */,
 			);
 			path = BassFollow;
 			sourceTree = "<group>";
@@ -653,6 +657,7 @@
 				D1B4825BEDC688C44DB160D8 /* ShakerStack.swift in Sources */,
 				3CA031F6BD568C8A79EA0545 /* SolititoChord.swift in Sources */,
 				2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */,
+				50DFBCB47DAF6159B0E9ECCA /* SongChords.swift in Sources */,
 				FAF652F9F495FFDE8134A1D4 /* SongEditorView.swift in Sources */,
 				4F28CE4D5F9332A7E090BC1A /* SongIndex.swift in Sources */,
 				527975B572BAD050567E0FA8 /* SongIndexData.swift in Sources */,
@@ -696,6 +701,7 @@
 				A36D45E43B8D9DD8855F10B0 /* ShakerStack.swift in Sources */,
 				C06596EB61A9E0169F6E85F6 /* SolititoChord.swift in Sources */,
 				3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */,
+				23CF6E99BAC3F3081FB5F463 /* SongChords.swift in Sources */,
 				BD9EDB09F626C866FD762335 /* SongEditorView.swift in Sources */,
 				E8405E85FCF1D1B61C89DF12 /* SongIndex.swift in Sources */,
 				2A353C21CFE0FA1056156ECB /* SongIndexData.swift in Sources */,

@@ -220,6 +220,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
+            p("followKey", "Follow Root", .followKey, 0, 12, .indexed,
+              strings: ["Auto"] + (0..<12).map { LiveChord(root: $0).name }),
             p("percOn", "Percussion", .percOn, 0, 1, .boolean),
             p("percVolume", "Percussion Volume", .percVolume, 0, 1.5, .linearGain),
             p("percShaker", "Shaker", .percShaker, 0, 1, .boolean),
@@ -468,6 +470,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let importsKey = "pedalbeat.imports"
     private let kitKey = "pedalbeat.kitID"
     private let percKitKey = "pedalbeat.percKitID"
+    private let followKeyKey = "pedalbeat.followKey"
 
     public override var fullState: [String: Any]? {
         get {
@@ -484,6 +487,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             if let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) {
                 state[percKitKey] = choice.sampleKitID ?? "drum"
             }
+            state[followKeyKey] = Int(engine.parameter(.followKey))
             return state
         }
         set {
@@ -506,6 +510,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 parameter(.percKit)?.value = Float(choice.rawValue)
             }
             loadShakerLanes()
+            // After the song: selecting it set the root back to Auto.
+            if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
         }
     }
 
