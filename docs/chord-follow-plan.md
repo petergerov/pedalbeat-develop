@@ -1,5 +1,7 @@
 # Chord Follow (guitar → bass) — plan
 
+> Superseded: the current state, measurements and next steps are in [`bass-follow.md`](bass-follow.md).
+
 Branch: `feature/bass-guitar` (extends bass v1)
 
 ## Goal
