@@ -180,7 +180,7 @@ public final class DrumEngine: @unchecked Sendable {
     private let songRootCount: Int
     private var rootSong = -1
     /// Bass Follow (beta): transposes the bass line to live chords (MIDI and/or guitar audio).
-    let bassFollow = BassFollow()
+    let bassFollow: BassFollow
 
     // Status (audio thread -> UI)
     private let sState = AtomicInt(0), sSong = AtomicInt(-1), sPart = AtomicInt(0), sPartCount = AtomicInt(0)
@@ -226,7 +226,9 @@ public final class DrumEngine: @unchecked Sendable {
     private var lastBusRenderTime: Float64 = .nan
     private var lastBusRenderFrames = 0
 
-    public init() {
+    /// `offlineModels`: Bass Follow's model front ends run on the render thread (tools, tests).
+    public init(offlineModels: Bool = false) {
+        bassFollow = BassFollow(offlineModels: offlineModels)
         sequencer = Sequencer(store: store, synth: synth, bass: bass, bassFollow: bassFollow)
         bassFollow.store = store
         scratchL = .allocate(capacity: maxFrames)

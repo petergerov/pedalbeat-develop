@@ -10,7 +10,12 @@ final class BassFollow: @unchecked Sendable {
     /// Internal parts. Only the engine tests and tools (RenderTest, ChordProbe) reach in here;
     /// everything else goes through the methods below.
     let follower = ChordFollower()
-    let detector = ChordDetector()
+    let detector: ChordDetector
+    /// Tests and tools: false skips the prediction (no chart following, no expectations).
+    var predictionEnabled = true
+
+    /// `offlineModels`: the model front ends run on the caller's thread (tools, tests).
+    init(offlineModels: Bool = false) { detector = ChordDetector(offline: offlineModels) }
     private let on = AtomicInt(0)
     // Root learning: the UI arms it, the next note (MIDI) or ~¼ s of steady sound (audio) gives the root.
     private let learnArmed = AtomicInt(0)
@@ -148,7 +153,7 @@ final class BassFollow: @unchecked Sendable {
     /// the whole song (counted in song beats); else the part's progression (counted from the part's start).
     func onPartBeat(song: Int, part: Int, beat partBeat: Int, songBeat: Int, beatsPerBar: Int,
                     chords: UnsafeBufferPointer<ChordStep>) {
-        guard isOn else { return }
+        guard isOn, predictionEnabled else { return }
         let sections = store?.formCount(song: song) ?? 0
         let beat: Int
         if sections > 0, let store {
@@ -157,7 +162,8 @@ final class BassFollow: @unchecked Sendable {
                 predSong = song; predPart = -2          // -2: following the song's form
                 predictor.loadForm(sections: sections, beatsPerBar: beatsPerBar) { store.formSection(song: song, $0) }
             }
-            if partBeat == 0 { predictor.partStarted(part, at: songBeat) } else { predictor.setPart(part) }
+            // A part started with the pedal points at its sections; the song's own start is its start.
+            if partBeat == 0 && songBeat > 0 { predictor.partStarted(part, at: songBeat) } else { predictor.setPart(part) }
         } else {
             beat = partBeat
             if song != predSong || part != predPart {
