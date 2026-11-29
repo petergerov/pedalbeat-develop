@@ -207,7 +207,8 @@ final class ChordDetector: @unchecked Sendable {
         var novelty: Float = 0.4
     }
     nonisolated(unsafe) static var basicPitchTuning = BasicPitchTuning()
-    private let timbreCode = AtomicInt(ChordTimbre.mixed.rawValue)
+    /// Default Basic Pitch: the best on every measurement (docs/bass-follow.md, 7).
+    private let timbreCode = AtomicInt(ChordTimbre.basicPitch.rawValue)
     private var appliedTimbre = ChordTimbre.mixed.rawValue
     /// Whether `applyTimbre` saw Solitito ready (it loads on first use, in the background).
     private var appliedSolititoReady = false

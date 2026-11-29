@@ -35,7 +35,7 @@ Selectable in the bass section (AU parameter "Follow Source", `ChordTimbre`):
 |---|---|---|
 | Mixed / Guitar / Keys / Voice | Goertzel chroma + small MLP/CNN ensemble + HMM | trained almost only on synthetic chroma vectors and `BeatBudyTest.wav`; weak on real guitar |
 | Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow |
-| **Guitar (Basic Pitch)** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **recommended**; chords from the notes heard instead of filter-bank chroma |
+| **Guitar (Basic Pitch)** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **default and recommended** (first in the menu; the others under "Older models"); chords from the notes heard instead of filter-bank chroma |
 
 Basic Pitch in detail (`BasicPitchEngine`, `ChordDetector.processBasicPitch`):
 - Runs on its own thread (the audio thread only writes into a ring), resamples to 22.05 kHz, runs every
@@ -106,13 +106,16 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 
 ## 6. UI (bass section, Bass Follow on)
 
-- Model menu, Follow Timing, **Predict**.
+- Model menu (Basic Pitch first), **Predict**. The Follow Timing choice (Every Beat / Strong Beats / Bar:
+  when a heard chord may take over) is no longer shown: Strong Beats, AU parameter "Follow Timing" only.
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
 - **Root**: Auto / C … B / Learn; the song's key next to it.
-- **Song map**: sections as blocks (width = bars, tinted by part), the current one lit with a position
-  marker; below it the bars of that section with their chords, the current bar and the sounding chord lit.
-  Without a form: the part's loop. Nothing lit while the position is unknown.
+- **Song map**: the kinds of sections the song has, each once in the order they first come (Intro ·
+  Verse · Chorus · Bridge · Outro, no numbers or repeats), the one being played lit. Below it only that
+  section's chord progression, one round of it ("Verse ×4 · bar 2 of 4"), the current bar outlined and the
+  sounding chord lit. While the position is not known yet: the progression of the part being played, the
+  sounding chord lit wherever it is.
 - **Bass Line**: Simple / Song Bass Line (auto).
 
 ## 7. Measurements

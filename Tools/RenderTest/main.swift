@@ -1476,6 +1476,7 @@ do {
 do {
     let sr = 48000.0
     engine.prepare(sampleRate: sr, maxFrames: frames)
+    engine.bassFollow.timbre = .mixed              // the chroma path (Basic Pitch: 11a, inline)
     engine.bassFollow.detector.reset()
     engine.bassFollow.detector.useTemplateClassifierOnly()
     engine.bassFollow.detector.gate = 0.001
@@ -1555,6 +1556,31 @@ do {
     engine.send(.stop)
     print("Audio Chord Follow: A major chroma + bass transpose checked")
 } catch { check(false, "audio follow tests threw \(error)") }
+
+// Basic Pitch is the default model, and a low E played after Learn sets the root with it too.
+do {
+    check(ChordDetector().chordTimbre == .basicPitch, "Basic Pitch is the default chord model")
+    let bf = BassFollow(offlineModels: true)
+    bf.setSampleRate(44100)
+    bf.detector.setSampleRate(44100)
+    bf.timbre = .basicPitch
+    bf.armRootLearn()
+    let n = 1024
+    let buf = UnsafeMutablePointer<Float>.allocate(capacity: n)
+    defer { buf.deallocate() }
+    let f = 440 * pow(2, (40 - 69) / 12.0)          // E2
+    var t = 0.0, learned: Int?
+    for _ in 0..<Int(2.0 * 44100 / Double(n)) where learned == nil {
+        for i in 0..<n {
+            let env = exp(-0.8 * t)
+            buf[i] = Float(env * (0.35 * sin(2 * .pi * f * t) + 0.15 * sin(4 * .pi * f * t) + 0.08 * sin(6 * .pi * f * t)))
+            t += 1 / 44100
+        }
+        bf.feedAudio(left: UnsafePointer(buf), right: nil, frames: n)
+        learned = bf.takeLearnedRoot()
+    }
+    check(learned == 4, "Basic Pitch: a played low E sets the root: \(String(describing: learned))")
+}
 
 // 11a. Basic Pitch front end (note transcription → chroma and bass): an A major chord played as notes.
 do {

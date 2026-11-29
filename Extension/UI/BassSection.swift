@@ -12,8 +12,7 @@ final class BassControls {
     private(set) var muted = false
     private(set) var kit: BassKit = .electricJazz
     private(set) var follow = false
-    private(set) var timbre: ChordTimbre = .mixed
-    private(set) var commitGrid: ChordCommitGrid = .strongBeats
+    private(set) var timbre: ChordTimbre = .basicPitch
     /// Bass Follow player's root: 0 = Auto, 1…12 = C…B (`ParamAddress.followKey`).
     private(set) var followKey = 0
     /// Bass Follow changes the bass on the beats the song's chord chart predicts.
@@ -30,8 +29,7 @@ final class BassControls {
         muted = engine.parameter(.bassMute) >= 0.5
         kit = BassKit(rawValue: Int(engine.parameter(.bassKit).rounded())) ?? .electricJazz
         follow = engine.parameter(.bassFollow) >= 0.5
-        timbre = ChordTimbre(rawValue: Int(engine.parameter(.chordTimbre).rounded())) ?? .mixed
-        commitGrid = ChordCommitGrid(rawValue: Int(engine.parameter(.chordCommitGrid).rounded())) ?? .strongBeats
+        timbre = ChordTimbre(rawValue: Int(engine.parameter(.chordTimbre).rounded())) ?? .basicPitch
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
         bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
@@ -95,11 +93,6 @@ final class BassControls {
     func selectTimbre(_ t: ChordTimbre) {
         timbre = t
         send(.chordTimbre, Double(t.rawValue))
-    }
-
-    func selectCommitGrid(_ g: ChordCommitGrid) {
-        commitGrid = g
-        send(.chordCommitGrid, Double(g.rawValue))
     }
 
     /// One line for the folded section.
@@ -220,9 +213,6 @@ private struct BassFollowRow: View {
             .fixedSize()
             .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. MIDI chords (any channel except 10) also work.")
             ChordTimbreMenu(bass: bass)
-                .opacity(bass.follow ? 1 : 0.45)
-                .disabled(!bass.follow)
-            ChordCommitGridMenu(bass: bass)
                 .opacity(bass.follow ? 1 : 0.45)
                 .disabled(!bass.follow)
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
@@ -421,10 +411,25 @@ private func barChords(_ steps: [ChordStep], beatsPerBar: Int, shift: Int) -> [[
     }
 }
 
-/// Bass Follow's map of the song: its sections as blocks (width by length, tinted by the part whose
-/// groove plays there), the one being played lit with a marker where the playing is; below, the bars of
-/// that section (or of the part's progression, for a song without a form) with their chords, the bar
-/// being played and the chord sounding lit. While the position is not known yet nothing is lit.
+/// The kind of a section: "Verse 2" → "Verse", "Chorus" → "Chorus".
+private func sectionKind(_ name: String) -> String {
+    String(name.split(separator: " ").first ?? Substring(name))
+}
+
+/// The shortest run of bars that repeats through all of them (4 bars of a 16-bar verse that plays its
+/// progression four times), and how often it plays.
+private func progressionCycle(_ bars: [[String]]) -> (bars: [[String]], times: Int) {
+    guard !bars.isEmpty else { return (bars, 1) }
+    for p in 1...bars.count where bars.indices.allSatisfy({ bars[$0] == bars[$0 % p] }) {
+        return (Array(bars[0..<p]), (bars.count + p - 1) / p)
+    }
+    return (bars, 1)
+}
+
+/// Bass Follow's map of the song: the kinds of sections it has (Intro, Verse, Chorus …, each once, in the
+/// order they first come), the one being played lit; below, the chord progression of that section (one
+/// round of it), the bar being played and the chord sounding lit. While the position is not known yet:
+/// the progression of the part being played, the chord sounding lit wherever it is.
 private struct SongMapView: View {
     let engine: DrumEngine
     let selectedSong: Int
@@ -434,129 +439,106 @@ private struct SongMapView: View {
         let song = shownSong(engine, selected: selectedSong)
         let pos = engine.followChartPosition
         let known = status.state != .stopped && status.bassFollow && pos.beat >= 0
+        let sounding = status.bassFollow ? status.followChord : ""
         let shift = playerShift(engine, song: song)
         let bpb = max(1, pos.beatsPerBar)
         let form = engine.songForm(song)
-        if !form.isEmpty {
+        let part = status.state != .stopped ? max(status.part, 0) : 0
+        VStack(alignment: .leading, spacing: 6) {
             let starts = form.reduce(into: [0]) { $0.append($0.last! + $1.beats) }
             let current = known && pos.songForm ? form.indices.last { starts[$0] <= pos.beat } : nil
-            VStack(alignment: .leading, spacing: 6) {
-                SectionStrip(form: form, starts: starts, current: current, beat: known ? pos.beat : nil)
-                if let i = current {
-                    let bar = (pos.beat - starts[i]) / bpb
-                    BarGrid(title: form[i].name, bars: barChords(form[i].chords, beatsPerBar: bpb, shift: shift),
-                            current: bar, sounding: status.followChord)
-                }
+            if !form.isEmpty {
+                SectionKindStrip(form: form, current: current.map { sectionKind(form[$0].name) })
             }
-        } else {
-            let part = status.state != .stopped ? max(status.part, 0) : 0
-            let steps = Array(engine.store.partChords(song: song, part: part))
-            if !steps.isEmpty {
-                let bars = barChords(steps, beatsPerBar: bpb, shift: shift)
-                BarGrid(title: "Part \(Character(UnicodeScalar(65 + part)!))", bars: bars,
-                        current: known && !pos.songForm ? pos.beat / bpb : nil, sounding: status.followChord)
+            if let i = current {
+                let cycle = progressionCycle(barChords(form[i].chords, beatsPerBar: bpb, shift: shift))
+                let bar = (pos.beat - starts[i]) / bpb
+                BarGrid(title: sectionKind(form[i].name), bars: cycle.bars, times: cycle.times,
+                        current: bar % max(cycle.bars.count, 1), sounding: sounding)
+            } else {
+                let steps = Array(engine.store.partChords(song: song, part: part))
+                if !steps.isEmpty {
+                    let cycle = progressionCycle(barChords(steps, beatsPerBar: bpb, shift: shift))
+                    let bar = known && !pos.songForm ? (pos.beat / bpb) % max(cycle.bars.count, 1) : nil
+                    BarGrid(title: "Part \(Character(UnicodeScalar(65 + part)!))", bars: cycle.bars,
+                            times: cycle.times, current: bar, sounding: sounding)
+                }
             }
         }
     }
 }
 
-/// The song's sections side by side.
-private struct SectionStrip: View {
-    let form: [SongSection]
-    let starts: [Int]
-    let current: Int?
-    let beat: Int?
+/// The kinds of sections of the song, each once: Intro · Verse · Chorus · Bridge · Outro.
+private struct SectionKindStrip: View {
+    let kinds: [(name: String, part: Int, count: Int)]
+    let current: String?
+
+    init(form: [SongSection], current: String?) {
+        var kinds: [(name: String, part: Int, count: Int)] = []
+        for s in form {
+            let k = sectionKind(s.name)
+            if let i = kinds.firstIndex(where: { $0.name == k }) { kinds[i].count += 1 }
+            else { kinds.append((k, s.part, 1)) }
+        }
+        self.kinds = kinds
+        self.current = current
+    }
 
     var body: some View {
-        let total = max(starts.last ?? 1, 1)
-        GeometryReader { geo in
-            let gap: CGFloat = 2
-            let unit = max(0, geo.size.width - gap * CGFloat(form.count - 1)) / CGFloat(total)
-            HStack(spacing: gap) {
-                ForEach(form.indices, id: \.self) { i in
-                    let lit = i == current
-                    let w = unit * CGFloat(form[i].beats)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(lit ? Theme.accent : tint(form[i].part))
-                        .frame(width: w)
-                        .overlay(alignment: .leading) {
-                            if lit, let beat {
-                                Rectangle().fill(Theme.lcd).frame(width: 2)
-                                    .offset(x: unit * CGFloat(beat - starts[i]))
-                            }
-                        }
-                        .overlay {
-                            if w > 14 {
-                                Text(short(form[i].name))
-                                    .font(.system(size: 9, weight: lit ? .bold : .regular))
-                                    .foregroundStyle(lit ? Theme.lcd : Theme.lcdText.opacity(0.85))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.6)
-                                    .padding(.horizontal, 2)
-                            }
-                        }
-                        .help("\(form[i].name): \(form[i].beats / 4) bars\(form[i].part >= 0 ? ", groove \(Character(UnicodeScalar(65 + form[i].part)!))" : "")")
-                }
+        HStack(spacing: 3) {
+            ForEach(kinds.indices, id: \.self) { i in
+                let lit = kinds[i].name == current
+                Text(kinds[i].name)
+                    .font(.caption2.weight(lit ? .bold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(lit ? Theme.lcd : Theme.lcdText.opacity(0.85))
+                    .background(lit ? Theme.accent : Theme.lcdText.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                    .help("\(kinds[i].name): \(kinds[i].count)× in the song")
             }
         }
-        .frame(height: 18)
-    }
-
-    /// Sections where a part's groove plays are tinted by part (A, B, …); others are plain.
-    private func tint(_ part: Int) -> Color {
-        guard part >= 0 else { return Theme.lcdText.opacity(0.10) }
-        return [Theme.lcdText.opacity(0.28), Theme.lcdText.opacity(0.20), Theme.lcdText.opacity(0.34)][part % 3]
-    }
-
-    /// "Verse 2" → "V2", "Chorus 1" → "C1", "Intro" → "In", "Bridge" → "Br".
-    private func short(_ name: String) -> String {
-        let parts = name.split(separator: " ")
-        guard let first = parts.first else { return name }
-        let abbr: String
-        switch first {
-        case "Verse": abbr = "V"
-        case "Chorus": abbr = "C"
-        case "Intro": abbr = "In"
-        case "Outro": abbr = "Out"
-        case "Bridge": abbr = "Br"
-        case "Solo": abbr = "S"
-        default: abbr = "P"
-        }
-        return abbr + (parts.count > 1 ? String(parts[1]) : "")
     }
 }
 
-/// The bars of a section or progression with their chords; the bar being played and the chord sounding lit.
+/// One round of a progression in bars with their chords; the bar being played lit, the chord sounding
+/// marked (in the bar being played, or anywhere while the position is not known).
 private struct BarGrid: View {
     let title: String
     let bars: [[String]]
+    let times: Int
     let current: Int?
     let sounding: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(current.map { "\(title) · bar \($0 + 1) of \(bars.count)" } ?? title)
+            Text(title + (times > 1 ? " ×\(times)" : "") + (current.map { " · bar \($0 + 1) of \(bars.count)" } ?? ""))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(Theme.dim)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 4)], alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 4)], alignment: .leading, spacing: 4) {
                 ForEach(bars.indices, id: \.self) { i in
                     let lit = i == current
-                    HStack(spacing: 3) {
+                    HStack(spacing: 2) {
                         ForEach(bars[i].indices, id: \.self) { k in
                             let name = bars[i][k]
+                            let playing = !sounding.isEmpty && name == sounding && (current == nil || lit)
                             Text(name)
-                                .font(.caption.monospaced().weight(lit && name == sounding ? .bold : .regular))
-                                .foregroundStyle(lit ? Theme.lcd : Theme.lcdText.opacity(name == "–" ? 0.4 : 0.9))
+                                .font(.caption.monospaced().weight(playing ? .bold : .regular))
+                                .padding(.horizontal, 3)
+                                .foregroundStyle(playing ? Theme.lcd : Theme.lcdText.opacity(name == "–" ? 0.4 : 0.9))
+                                .background(playing ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 3))
                         }
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, minHeight: 20)
-                    .background(lit ? Theme.lcdText : Theme.lcdText.opacity(0.08), in: RoundedRectangle(cornerRadius: 3))
+                    .background(Theme.lcdText.opacity(lit ? 0.30 : 0.08), in: RoundedRectangle(cornerRadius: 3))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.lcdText, lineWidth: lit ? 1 : 0))
                 }
             }
         }
-        .help("The bars of the section (or the part's progression) with their chords, in the key you play; the bar being played and the chord sounding are lit.")
+        .help("The chord progression of the section being played (one round of it), in the key you play; the bar being played is outlined and the chord sounding is lit.")
     }
 }
 
@@ -624,10 +606,9 @@ private struct ChordTimbreMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(ChordTimbre.allCases, id: \.rawValue) { t in
-                Button { bass.selectTimbre(t) } label: {
-                    if t == bass.timbre { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
-                }
+            item(.basicPitch, "Recommended")
+            Section("Older models") {
+                ForEach(ChordTimbre.allCases.filter { $0 != .basicPitch }, id: \.rawValue) { item($0) }
             }
         } label: {
             HStack(spacing: 4) {
@@ -637,28 +618,13 @@ private struct ChordTimbreMenu: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .help("Chord model for audio Bass Follow: Mixed, Guitar, Keys, Voice, or Solitito Guitar (MIT ONNX)")
+        .help("How PedalBeat hears your chords. Guitar (Basic Pitch) is the best by far; the older models are kept for comparison.")
     }
-}
 
-private struct ChordCommitGridMenu: View {
-    let bass: BassControls
-
-    var body: some View {
-        Menu {
-            ForEach(ChordCommitGrid.allCases, id: \.rawValue) { g in
-                Button { bass.selectCommitGrid(g) } label: {
-                    if g == bass.commitGrid { Label(g.name, systemImage: "checkmark") } else { Text(g.name) }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "metronome")
-                Text(bass.commitGrid.name).lineLimit(1)
-            }
+    @ViewBuilder private func item(_ t: ChordTimbre, _ note: String? = nil) -> some View {
+        let title = t.name + (note.map { " — \($0)" } ?? "")
+        Button { bass.selectTimbre(t) } label: {
+            if t == bass.timbre { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .help("When Bass Follow may change the bass chord: every beat, strong beats (1+3; a chord the song plays a lot also on 2 and 4), or only on the bar")
     }
 }
