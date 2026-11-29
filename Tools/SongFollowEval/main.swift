@@ -154,7 +154,9 @@ let midiOf = Dictionary(try JSONDecoder().decode(MapFile.self, from: mapData).so
     e.midi_file.map { ("\(e.artist)|\(e.title)".lowercased(), $0) }
 }, uniquingKeysWith: { a, _ in a })
 
-let engine = DrumEngine(offlineModels: true)
+// --live: Basic Pitch on its own thread and the audio fed in real time, as in the plug-in.
+let live = CommandLine.arguments.contains("--live")
+let engine = DrumEngine(offlineModels: !live)
 engine.prepare(sampleRate: sr, maxFrames: 512)
 let library = SongLibrary(store: engine.store)
 guard library.loadContentPack(at: URL(fileURLWithPath: "Extension/Resources/Content/SongPack.pbcp")) > 0 else {
@@ -241,8 +243,21 @@ for (info, midi) in picked {
     var timeline: [(t: Double, root: Int, minor: Bool)?] = []
     var source: [Int] = []          // 0 heard (prediction unsure), 1 heard (prediction sure), 2 predicted
     var i = 0
+    let startedAt = Date()
     while i + n <= audio.count {
         audio.withUnsafeBufferPointer { tick($0.baseAddress! + i) }
+        if live {
+            let due = Double(i + n) / sr - Date().timeIntervalSince(startedAt)
+            if due > 0 { usleep(useconds_t(due * 1e6)) }
+            if (i / n) % Int(sr / Double(n) * 5) == 0 {
+                fputs(String(format: "  %5.1f s  bass %@  heard-chord %@  model runs %d  sure %@  section %@\n",
+                             Double(i) / sr, engine.bassFollow.chordName,
+                             engine.bassFollow.follower.appliedChord?.name ?? "-",
+                             engine.bassFollow.detector.basicPitchRuns,
+                             engine.bassFollow.predictor.confident ? "yes" : "no",
+                             engine.bassFollow.currentSection.map { "\($0.index) bar \($0.bar)" } ?? "-"), stderr)
+            }
+        }
         let a = engine.bassFollow.follower.appliedChord
         timeline.append(a.map { (Double(i + n) / sr, $0.root, $0.minor) })
         source.append(engine.bassFollow.follower.appliedByPrediction ? 2 : engine.bassFollow.predictor.confident ? 1 : 0)

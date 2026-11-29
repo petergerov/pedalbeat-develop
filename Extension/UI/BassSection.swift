@@ -118,12 +118,14 @@ struct BassSection: View {
                 BassLevelRow(bass: bass, engine: model.engine)
                 BassFollowRow(bass: bass)
                 if bass.follow {
-                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                        SongChordsView(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
+                    // `now` makes each tick a new input: with only the (same) engine and song, SwiftUI would
+                    // skip the body and the view would stand still.
+                    TimelineView(.periodic(from: .now, by: 0.25)) { t in
+                        SongChordsView(engine: model.engine, bass: bass, selectedSong: model.selectedSong, now: t.date)
                     }
                     FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
-                    TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                        SongMapView(engine: model.engine, selectedSong: model.selectedSong)
+                    TimelineView(.periodic(from: .now, by: 0.2)) { t in
+                        SongMapView(engine: model.engine, selectedSong: model.selectedSong, now: t.date)
                     }
                 }
             }
@@ -288,6 +290,8 @@ private struct SongChordsView: View {
     let engine: DrumEngine
     let bass: BassControls
     let selectedSong: Int
+    /// The timeline's tick: refreshes the view.
+    let now: Date
 
     var body: some View {
         let status = engine.status
@@ -433,6 +437,8 @@ private func progressionCycle(_ bars: [[String]]) -> (bars: [[String]], times: I
 private struct SongMapView: View {
     let engine: DrumEngine
     let selectedSong: Int
+    /// The timeline's tick: refreshes the view.
+    let now: Date
 
     var body: some View {
         let status = engine.status

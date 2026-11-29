@@ -183,6 +183,8 @@ final class ChordDetector: @unchecked Sendable {
     private let ensemble = ChordEnsemble()
     private let solitito: SolititoChordEngine
     private let basicPitch: BasicPitchEngine
+    /// Model runs published so far (tools: is the worker alive?).
+    var basicPitchRuns: Int { basicPitch.predictionCount }
     private var basicPitchSeq = 0
     private let basicPitchNotes = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
     /// P(chord) of the newest Basic Pitch frame (as for Solitito), index root + (minor ? 12 : 0).
