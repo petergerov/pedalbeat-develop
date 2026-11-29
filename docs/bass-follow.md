@@ -97,8 +97,12 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
   of any other): the bass changes **on the predicted
   beat**, without waiting for the detector — but only when every nearly as likely reading of the chart
   agrees on the coming chord (two identical choruses that continue differently: no guess).
-- While sure: a detected chord that does not fit the chart needs +5 confirmations; the position only
-  moves when about three bars support another place (`stickyMargin` 6).
+- **Memory**: each reading's score keeps 99 % per beat (≈ 25 bars); a reading that is not sure yet moves
+  when another fits 12 points better (≈ 3 bars), a sure one at 6 × that scale. Thresholds that count
+  evidence (pedal hint +3, sure after one change, sticky) scale with the memory (× 0.06 / (1 − decay)).
+- While sure: a detected chord that does not fit the chart needs +5 confirmations. Two beats in a row of
+  a chord the chart does not have there (allowing for the lag) and it is not sure any more until changes
+  come true again.
 - Display: the next chord ("→ G in 2 · sure/likely/listening") and the song map (section strip + bar
   grid, see 6).
 
@@ -199,13 +203,30 @@ played there; then only the detector listens. Default now: F3 (`fastMargin` 3, `
 slightly ahead on all three counts. Next lever: the chart itself (see 10.2, 10.4) and how much of the
 time the prediction is sure (worth measuring).
 
+### 7.4 Memory of the alignment (song map jumping)
+
+Symptom: the song map jumped between sections with the same chords (Intro, Verse, Bridge …). Measured
+with SongFollowEval's song map check (the section kind shown against the one played, from 10 s on). Cause:
+verses, an intro and a solo over verse chords differ in a bar or two; with a memory of ≈ 4 bars (decay
+0.94) and 0.5 points to move, one misheard bar flipped the reading. Same 12 songs; `--start=60`: the
+player comes in 60 s into the song (on a bar line), the drums start from the top:
+
+| Memory / move margin | Bass right | Latency | Section right | Section changes/min (played 2.3) | from 60 s: bass / section |
+|---|---|---|---|---|---|
+| 0.94 / 0.5 (before) | 56.3 % | 0.95 s | 65.7 % | 8.0 | 54.0 % / 65.4 % |
+| 0.98 / 6 | 61.6 % | 0.81 s | 77.7 % | 3.1 | 58.6 % / 75.5 % |
+| **0.99 / 12 (default)** | **62.9 %** | **0.77 s** | **81.4 %** | **3.1** | **58.7 % / 75.6 %** |
+
+Wrong jumps stay at ≈ 2.4/min, none from the prediction. (A first `--start` run cut the audio off the bar
+grid, which no player does: the predicted changes then fell between beats.)
+
 ## 8. Tools
 
 | Tool | Purpose |
 |---|---|
 | `Tools/ChordEval` | recognition on labeled recordings: single file or `--batch=list.txt`; models inline (reproducible); `--bp=…` Basic Pitch tuning, `--prior-only`, `--shift`, `--profile` |
 | `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
-| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=` |
+| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time); also scores the song map's section kind |
 | `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
 | `Tools/laneextract` (`songpack`) | produces `chords`, `bassScales`, part `chords`, `form` |
 

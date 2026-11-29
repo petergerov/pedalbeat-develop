@@ -29,6 +29,8 @@ let program = UInt8(option("program").flatMap(Int.init) ?? 25)
 let sr = 44100.0
 if let m = option("fast").flatMap(Float.init) { ChordPredictor.fastMargin = m }
 if let c = option("cautious").flatMap(Int.init) { BassFollow.unsureExtraConfirm = c }
+if let d = option("decay").flatMap(Float.init) { ChordPredictor.decay = d }
+if let m = option("move").flatMap(Float.init) { ChordPredictor.moveMargin = m }
 let dataDir = URL(fileURLWithPath: "../pedalbeat-data/midi-songs")
 
 // MARK: - MIDI file
@@ -192,13 +194,19 @@ struct FollowResult {
     var right = 0.0, total = 0.0; var latencies: [Double] = []; var wrong = 0; var seconds = 0.0
     /// Wrong changes by where they came from: [heard, prediction unsure] [heard, prediction sure] [predicted].
     var wrongBy = [0, 0, 0]
+    /// Song map: seconds the section kind shown (Verse, Chorus …) was the one played, seconds measured,
+    /// changes of the kind shown and of the kind played.
+    var kindRight = 0.0, kindTotal = 0.0, kindChanges = 0, trueKindChanges = 0
 }
 var sum = FollowResult()
 for (info, midi) in picked {
-    let audio = try render(midi)
+    var audio = try render(midi)
     guard !audio.isEmpty else { continue }
     // Labels: the form's chords on the song's beats (written key; the audio is in it too).
     var labels: [(start: Double, end: Double, root: Int, quality: ChordStep.Quality)] = []
+    let form = engine.store.form(song: info.id)
+    let kindOf = { (name: String) in String(name.split(separator: " ").first ?? "") }
+    var sectionEnds: [(end: Double, kind: String)] = []
     var beat = 0
     for sec in engine.store.form(song: info.id) {
         for st in sec.chords {
@@ -206,6 +214,16 @@ for (info, midi) in picked {
             if st.root >= 0 { labels.append((a, b, Int(st.root), st.quality)) }
             beat += Int(st.beats)
         }
+        sectionEnds.append((seconds(beat * midi.division, midi), kindOf(sec.name)))
+    }
+    // --start=S: the player comes in S seconds into the song (the drums start from the top).
+    // On a bar line, as a player coming in with the drums would (4/4 at the MIDI's tempo).
+    let barSeconds = 4 * Double(midi.tempos[0].usPerQuarter) / 1e6
+    if let want = option("start").flatMap(Double.init), want > 0,
+       case let st = (want / barSeconds).rounded(.down) * barSeconds, Int(st * sr) < audio.count {
+        audio = Array(audio[Int(st * sr)...])
+        labels = labels.compactMap { $0.end > st ? (max(0, $0.start - st), $0.end - st, $0.root, $0.quality) : nil }
+        sectionEnds = sectionEnds.compactMap { $0.end > st ? ($0.end - st, $0.kind) : nil }
     }
     let timbre: ChordTimbre = config == "old" ? .guitar : .basicPitch
     engine.send(.stop)
@@ -242,6 +260,7 @@ for (info, midi) in picked {
     // The song: its audio into the guitar input, the bass's chord read every block.
     var timeline: [(t: Double, root: Int, minor: Bool)?] = []
     var source: [Int] = []          // 0 heard (prediction unsure), 1 heard (prediction sure), 2 predicted
+    var shownKind: [String] = []
     var i = 0
     let startedAt = Date()
     while i + n <= audio.count {
@@ -261,6 +280,7 @@ for (info, midi) in picked {
         let a = engine.bassFollow.follower.appliedChord
         timeline.append(a.map { (Double(i + n) / sr, $0.root, $0.minor) })
         source.append(engine.bassFollow.follower.appliedByPrediction ? 2 : engine.bassFollow.predictor.confident ? 1 : 0)
+        shownKind.append(engine.bassFollow.currentSection.map { form.indices.contains($0.index) ? kindOf(form[$0.index].name) : "" } ?? "")
         i += n
     }
     engine.send(.stop)
@@ -287,9 +307,21 @@ for (info, midi) in picked {
         r.latencies.append(first ?? (lab.end - lab.start))
     }
     r.seconds = Double(audio.count) / sr
-    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  wrong %4.1f/min  (%.0f s)", String(info.name.prefix(34)),
+    // The song map's section kind against the one played (from 10 s on: it has to hear some first).
+    var lastShown = "", lastTrue = ""
+    for k in shownKind.indices {
+        let t = Double(k) * dt
+        guard t >= 10, let truth = sectionEnds.first(where: { t < $0.end })?.kind else { continue }
+        r.kindTotal += dt
+        if shownKind[k] == truth { r.kindRight += dt }
+        if !lastShown.isEmpty && shownKind[k] != lastShown { r.kindChanges += 1 }
+        if !lastTrue.isEmpty && truth != lastTrue { r.trueKindChanges += 1 }
+        lastShown = shownKind[k]; lastTrue = truth
+    }
+    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  wrong %4.1f/min  section %5.1f%% right, %d changes (%d played)  (%.0f s)", String(info.name.prefix(34)),
                  100 * r.right / max(r.total, 1e-9), r.latencies.reduce(0, +) / Double(max(r.latencies.count, 1)),
-                 Double(r.wrong) / (r.seconds / 60), r.seconds))
+                 Double(r.wrong) / (r.seconds / 60), 100 * r.kindRight / max(r.kindTotal, 1e-9), r.kindChanges, r.trueKindChanges, r.seconds))
+    sum.kindRight += r.kindRight; sum.kindTotal += r.kindTotal; sum.kindChanges += r.kindChanges; sum.trueKindChanges += r.trueKindChanges
     sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.wrong += r.wrong; sum.seconds += r.seconds
     for j in 0..<3 { sum.wrongBy[j] += r.wrongBy[j] }
 }
@@ -297,5 +329,7 @@ print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%,
              config, picked.count, sum.seconds / 60, 100 * sum.right / max(sum.total, 1e-9),
              sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60)))
 let perMin = { (x: Int) in Double(x) / (sum.seconds / 60) }
+print(String(format: "   song map: section kind right %.1f%% of the time, %.1f changes/min shown (%.1f played)",
+             100 * sum.kindRight / max(sum.kindTotal, 1e-9), perMin(sum.kindChanges), perMin(sum.trueKindChanges)))
 print(String(format: "   wrong changes by source: heard while the prediction was unsure %.1f/min, heard while it was sure %.1f/min, predicted %.1f/min",
              perMin(sum.wrongBy[0]), perMin(sum.wrongBy[1]), perMin(sum.wrongBy[2])))

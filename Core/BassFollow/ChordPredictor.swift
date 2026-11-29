@@ -40,6 +40,15 @@ final class ChordPredictor {
     /// other (`.infinity` = never). 3: on 12 songs (Tools/SongFollowEval) marginally better on all
     /// counts (56.9 % vs 56.4 % right, 0.94 vs 0.95 s, 2.4 vs 2.5 wrong changes/min).
     nonisolated(unsafe) static var fastMargin: Float = 3
+    /// How much of a reading's score is kept from one beat to the next (its memory: ≈ 1 / (1 − decay)
+    /// beats), and how much better another reading must fit to move an alignment that is not sure yet.
+    /// 0.99 / 12 (≈ 25 bars of memory, ≈ 3 bars of evidence to move): on 12 songs (Tools/SongFollowEval)
+    /// the section shown right 81 % of the time instead of 66 %, 3.1 changes/min instead of 8 (2.3
+    /// played), the bass right 63 % instead of 56 %, 0.77 s instead of 0.95 s; coming in 60 s into the
+    /// song: 59 % / 76 % instead of 54 % / 65 %. Repeated sections (verses, a solo over verse chords)
+    /// fit equally well except for a bar or two, and a short memory let one misheard bar flip them.
+    nonisolated(unsafe) static var decay: Float = 0.99
+    nonisolated(unsafe) static var moveMargin: Float = 12
     /// Alignment score per offset (beats added to the beat counter).
     private var score = [Float](repeating: 0, count: maxBeats)
     private(set) var offset = 0
@@ -49,6 +58,10 @@ final class ChordPredictor {
     private var beatsHeard = 0
     private var silentBeats = 0
     private var lastHeard: Int16 = -1
+    /// Beats in a row the chord heard was not the chart's (as aligned, allowing for the lag).
+    private var contradicted = 0
+    /// Scores grow with the memory: thresholds in "beats of evidence" scale with it (1 at decay 0.94).
+    private var scale: Float { 0.06 / max(1 - Self.decay, 0.001) }
 
     // Song form: the section of each chart beat, each section's first beat and part (-1 none).
     private(set) var songMode = false
@@ -113,6 +126,7 @@ final class ChordPredictor {
         beatsHeard = 0
         silentBeats = 0
         lastHeard = -1
+        contradicted = 0
     }
 
     private func wrap(_ b: Int) -> Int { ((b % length) + length) % length }
@@ -148,7 +162,8 @@ final class ChordPredictor {
     /// Enough right changes heard: two, or one when the reading is far ahead of any other.
     private var proven: Bool {
         guard length > 0, silentBeats < 4 else { return false }
-        return (hits >= 2 && beatsHeard >= 8) || (hits >= 1 && beatsHeard >= 4 && margin >= Self.fastMargin)
+        guard contradicted < 2 else { return false }
+        return (hits >= 2 && beatsHeard >= 8) || (hits >= 1 && beatsHeard >= 4 && margin >= Self.fastMargin * scale)
     }
 
     /// The bass may change on the predicted beat.
@@ -164,7 +179,7 @@ final class ChordPredictor {
             let pos = wrap(beat + o)
             let s = Int(sectionOfBeat[pos])
             if Int(sectionStart[s]) == pos && Int(sectionPart[s]) == part {
-                score[o] += 3
+                score[o] += 3 * scale
                 boosted = true
             }
         }
@@ -204,6 +219,18 @@ final class ChordPredictor {
                 hits = predicted ? hits + 1 : 0
             }
             lastHeard = heardCode
+            // The chord heard against the chart as aligned (now or up to `maxLag` beats before): two
+            // beats of something else and the prediction is not trusted until changes come true again
+            // (the player is elsewhere, or the chart is wrong here).
+            var agrees = false
+            for d in 0...Self.maxLag {
+                let c = code(at: prev - d)
+                if c < 0 || c % 12 == Int16(h.root) { agrees = true }
+            }
+            if agrees { contradicted = 0 } else {
+                contradicted += 1
+                if contradicted >= 2 { hits = 0 }
+            }
             // Alignment: every whole-bar offset scored by how well its chart fits what was heard,
             // allowing for the lag (the chord heard may still be the chart's chord of a beat or two
             // before); in song mode, sections where the drums' part plays are likelier.
@@ -224,14 +251,14 @@ final class ChordPredictor {
                     let p = Int(sectionPart[Int(sectionOfBeat[pos])])
                     if p == currentPart { s += 0.15 } else if p >= 0 { s -= 0.1 }
                 }
-                score[o] = score[o] * 0.94 + s
+                score[o] = score[o] * Self.decay + s
                 if score[o] > score[best] { best = o }
             }
             for o in stride(from: 0, to: length, by: barBeats) where o != best { second = max(second, score[o]) }
             margin = second.isFinite ? score[best] - second : score[best]
             // Once it is sure where the player is, it stays there unless bars of playing say otherwise
             // (a few chords that fit elsewhere too must not move it); unsure, it moves easily.
-            let needed: Float = confident ? Self.stickyMargin : 0.5
+            let needed: Float = confident ? Self.stickyMargin * scale : Self.moveMargin
             if best != offset && score[best] > score[offset] + needed {
                 offset = best
                 hits = 0          // a new reading of the chart has to prove itself
