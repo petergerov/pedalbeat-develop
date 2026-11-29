@@ -33,6 +33,9 @@ final class ChordPredictor {
     private var barBeats = 4
     /// How many beats late the detector may hear a change.
     static let maxLag = 2
+    /// How much better another reading of the chart must fit before a sure alignment moves (≈ three bars
+    /// of chords that fit it and not the current one).
+    static let stickyMargin: Float = 6
     /// Alignment score per offset (beats added to the beat counter).
     private var score = [Float](repeating: 0, count: maxBeats)
     private(set) var offset = 0
@@ -216,7 +219,10 @@ final class ChordPredictor {
             }
             for o in stride(from: 0, to: length, by: barBeats) where o != best { second = max(second, score[o]) }
             margin = second.isFinite ? score[best] - second : score[best]
-            if best != offset && score[best] > score[offset] + 0.5 {
+            // Once it is sure where the player is, it stays there unless bars of playing say otherwise
+            // (a few chords that fit elsewhere too must not move it); unsure, it moves easily.
+            let needed: Float = confident ? Self.stickyMargin : 0.5
+            if best != offset && score[best] > score[offset] + needed {
                 offset = best
                 hits = 0          // a new reading of the chart has to prove itself
             }

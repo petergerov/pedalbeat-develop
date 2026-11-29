@@ -184,7 +184,11 @@ if CommandLine.arguments.contains("--list") { for p in picked { print(p.info.nam
 
 // MARK: - Run
 
-struct FollowResult { var right = 0.0, total = 0.0; var latencies: [Double] = []; var wrong = 0; var seconds = 0.0 }
+struct FollowResult {
+    var right = 0.0, total = 0.0; var latencies: [Double] = []; var wrong = 0; var seconds = 0.0
+    /// Wrong changes by where they came from: [heard, prediction unsure] [heard, prediction sure] [predicted].
+    var wrongBy = [0, 0, 0]
+}
 var sum = FollowResult()
 for (info, midi) in picked {
     let audio = try render(midi)
@@ -233,11 +237,13 @@ for (info, midi) in picked {
     }
     // The song: its audio into the guitar input, the bass's chord read every block.
     var timeline: [(t: Double, root: Int, minor: Bool)?] = []
+    var source: [Int] = []          // 0 heard (prediction unsure), 1 heard (prediction sure), 2 predicted
     var i = 0
     while i + n <= audio.count {
         audio.withUnsafeBufferPointer { tick($0.baseAddress! + i) }
         let a = engine.bassFollow.follower.appliedChord
         timeline.append(a.map { (Double(i + n) / sr, $0.root, $0.minor) })
+        source.append(engine.bassFollow.follower.appliedByPrediction ? 2 : engine.bassFollow.predictor.confident ? 1 : 0)
         i += n
     }
     engine.send(.stop)
@@ -257,7 +263,7 @@ for (info, midi) in picked {
             // A change away from the right chord is wrong, unless it is the next chord's change within
             // 150 ms of the label's end (on the change, as heard).
             if let p = prev, let c, (p.root != c.root || p.minor != c.minor), first != nil, !right,
-               lab.end - Double(k) * dt > 0.15 { r.wrong += 1 }
+               lab.end - Double(k) * dt > 0.15 { r.wrong += 1; r.wrongBy[source[k]] += 1 }
             prev = c.map { ($0.root, $0.minor) }
             k += 1
         }
@@ -268,7 +274,11 @@ for (info, midi) in picked {
                  100 * r.right / max(r.total, 1e-9), r.latencies.reduce(0, +) / Double(max(r.latencies.count, 1)),
                  Double(r.wrong) / (r.seconds / 60), r.seconds))
     sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.wrong += r.wrong; sum.seconds += r.seconds
+    for j in 0..<3 { sum.wrongBy[j] += r.wrongBy[j] }
 }
 print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%, latency %.2f s, wrong changes %.1f/min",
              config, picked.count, sum.seconds / 60, 100 * sum.right / max(sum.total, 1e-9),
              sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60)))
+let perMin = { (x: Int) in Double(x) / (sum.seconds / 60) }
+print(String(format: "   wrong changes by source: heard while the prediction was unsure %.1f/min, heard while it was sure %.1f/min, predicted %.1f/min",
+             perMin(sum.wrongBy[0]), perMin(sum.wrongBy[1]), perMin(sum.wrongBy[2])))

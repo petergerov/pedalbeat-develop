@@ -97,6 +97,8 @@ final class ChordFollower: @unchecked Sendable {
     private var correctionBeats = 0
     /// The chord the MIDI notes held make (nil = none).
     private(set) var midiChord: LiveChord?
+    /// The applied chord came from the prediction (true) or from what was heard (tools: where changes come from).
+    private(set) var appliedByPrediction = false
     /// UI / tests: last applied chord name code (root + (minor?12:0)), or -1.
     private let published = Atomic<Int>(-1)
 
@@ -231,10 +233,12 @@ final class ChordFollower: @unchecked Sendable {
         pendingReady = true
         pendingInSong = true
         commit(chord)
+        appliedByPrediction = true
     }
 
     private func commit(_ chord: LiveChord) {
         applied = chord
+        appliedByPrediction = false
         pendingReady = true
         publish(chord)
     }
