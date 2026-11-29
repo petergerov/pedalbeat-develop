@@ -27,6 +27,10 @@ final class BassFollow: @unchecked Sendable {
     // Prediction (`ChordPredictor`): the part being followed, whether the bass may change on predicted
     // beats, and what the UI shows (next chord in the player's key, beats until it, trust in %).
     let predictor = ChordPredictor()
+    /// The chord the chart expects now (player's key; root + 12 × quality, -1 none) and whether the
+    /// prediction is sure of the chart (it changes the bass on its own): set on every beat.
+    private var expectedNowCode = -1
+    private var predictionSure = false
     /// The songs (their forms); set by the engine, which owns both (no reference counting on the audio thread).
     unowned(unsafe) var store: SongStore?
     private var predSong = -1, predPart = -1
@@ -126,8 +130,17 @@ final class BassFollow: @unchecked Sendable {
         var confirm = detector.isFrameModelActive ? 2 : 4
         let weight = detector.songWeight(chord)
         if let w = weight { if w >= 0.25 { confirm -= 1 } else if w < 0.02 { confirm += 1 } }
+        // While the prediction is sure of the chart, a chord the chart does not have now needs far more
+        // confirmation (a detection slip must not undo a right prediction); a player who really leaves the
+        // chart soon makes the prediction unsure, and the detector counts as usual again.
+        var offChart = false
+        if predictionSure, expectedNowCode >= 0 {
+            let q = expectedNowCode / 12
+            offChart = expectedNowCode % 12 != chord.root || (q != 2 && (q == 1) != chord.minor)
+            if offChart { confirm += 5 }
+        }
         follower.slowConfirmCount = max(1, confirm)
-        follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25)
+        follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25 && !offChart)
     }
 
     /// A MIDI note message (status without channel, note, velocity). Returns true when it was
@@ -174,6 +187,7 @@ final class BassFollow: @unchecked Sendable {
             }
         }
         guard predictor.length > 0 else {
+            expectedNowCode = -1; predictionSure = false
             detector.setExpectation(now: -1, next: -1, trust: 0)
             nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1; chartBeatPub.value = -1
             return
@@ -190,6 +204,8 @@ final class BassFollow: @unchecked Sendable {
         }
         func played(_ code: Int16) -> Int16 { code < 0 ? -1 : (code / 12) * 12 + Int16((Int(code % 12) + shift) % 12) }
         let now = predictor.code(at: beat), next = predictor.code(at: beat + 1)
+        expectedNowCode = Int(played(now))
+        predictionSure = predictor.confident && predictOn.value != 0
         detector.setExpectation(now: played(now), next: next != now ? played(next) : -1, trust: predictor.trust)
         // The next change for the UI.
         var ahead = 1

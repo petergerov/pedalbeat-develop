@@ -18,6 +18,8 @@ final class BassControls {
     private(set) var followKey = 0
     /// Bass Follow changes the bass on the beats the song's chord chart predicts.
     private(set) var predict = true
+    /// The bass line: Auto, Simple or Advanced (`BassLineChoice`), per song.
+    private(set) var bassLine = BassLineChoice.auto
 
     /// Writes a parameter (set by the view model once it can observe the tree).
     @ObservationIgnored var send: (ParamAddress, Double) -> Void = { _, _ in }
@@ -32,7 +34,16 @@ final class BassControls {
         commitGrid = ChordCommitGrid(rawValue: Int(engine.parameter(.chordCommitGrid).rounded())) ?? .strongBeats
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
+        bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
     }
+
+    func setBassLine(_ c: BassLineChoice) {
+        bassLine = c
+        send(.bassLine, Double(c.rawValue))
+    }
+
+    /// The engine brought back another song's choice.
+    func noteBassLine(_ c: BassLineChoice) { if bassLine != c { bassLine = c } }
 
     func setPredict(_ on: Bool) {
         predict = on
@@ -111,7 +122,7 @@ struct BassSection: View {
         VStack(alignment: .leading, spacing: 8) {
             BassHeader(bass: bass, expanded: $expanded)
             if bass.isOn && expanded {
-                BassLevelRow(bass: bass)
+                BassLevelRow(bass: bass, engine: model.engine)
                 BassFollowRow(bass: bass)
                 if bass.follow {
                     TimelineView(.periodic(from: .now, by: 0.25)) { _ in
@@ -170,6 +181,7 @@ private struct BassHeader: View {
 
 private struct BassLevelRow: View {
     let bass: BassControls
+    let engine: DrumEngine
 
     var body: some View {
         HStack(spacing: 14) {
@@ -187,6 +199,7 @@ private struct BassLevelRow: View {
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")
             BassKitMenu(bass: bass)
+            BassLineMenu(bass: bass, engine: engine)
             Spacer(minLength: 0)
         }
     }
@@ -230,6 +243,45 @@ struct BetaBadge: View {
             .foregroundStyle(Theme.accent)
             .overlay(Capsule().stroke(Theme.accent.opacity(0.7), lineWidth: 1))
             .help("Experimental: chord detection can be wrong or late, especially with distorted guitar.")
+    }
+}
+
+/// The bass line of the song: Auto (Advanced when the song brings its chords and has a line of its
+/// own, else Simple), Simple or Advanced. Kept per song.
+private struct BassLineMenu: View {
+    let bass: BassControls
+    let engine: DrumEngine
+
+    var body: some View {
+        Menu {
+            ForEach(BassLineChoice.allCases, id: \.rawValue) { c in
+                Button { bass.setBassLine(c) } label: {
+                    if c == bass.bassLine { Label(title(c), systemImage: "checkmark") } else { Text(title(c)) }
+                }
+            }
+        } label: {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                let simple = engine.playsSimpleBass
+                let choice = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
+                HStack(spacing: 4) {
+                    Image(systemName: simple ? "minus" : "waveform.path")
+                    Text((simple ? "Simple" : "Song Bass Line") + (choice == .auto ? " (auto)" : "")).lineLimit(1)
+                }
+                .onChange(of: choice, initial: true) { _, c in bass.noteBassLine(c) }
+            }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Song Bass Line: the song's own bass line (from its original MIDI, or your import), following your chords by scale degree, with the prediction. Simple: a plain line from the groove. Auto plays the song's bass line, except with Bass Follow on for a song without its chords: then Simple. Kept per song.")
+    }
+
+    private func title(_ c: BassLineChoice) -> String {
+        switch c {
+        case .auto: "Auto (the song's bass line; Simple when following a song without its chords)"
+        case .simple: "Simple — a plain line from the groove"
+        case .advanced: "Song Bass Line — the song's own line"
+        }
     }
 }
 

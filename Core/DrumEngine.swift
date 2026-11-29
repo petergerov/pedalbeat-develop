@@ -79,7 +79,24 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          /// 1…12 = C…B). Kept per song: selecting a song brings back the root set for it.
          followKey,
          /// Bass Follow: change the bass on the beats the song's chord chart predicts (default on).
-         followPredict
+         followPredict,
+         /// The bass line (`BassLineChoice`): 0 Auto, 1 Simple, 2 Advanced. Kept per song.
+         bassLine
+}
+
+/// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
+/// the prediction) or a simple one generated from the groove. Auto plays the song's own line, except with
+/// Bass Follow on for a song without its chords (its line could not follow them well): then Simple; a
+/// song without a line of its own plays Simple.
+public enum BassLineChoice: Int, CaseIterable, Sendable {
+    case auto = 0, simple, advanced
+    public var name: String {
+        switch self {
+        case .auto: "Auto"
+        case .simple: "Simple"
+        case .advanced: "Song Bass Line"
+        }
+    }
 }
 
 /// A sample kit handed to the audio thread: the published kit and the one it has picked up.
@@ -174,6 +191,11 @@ public final class DrumEngine: @unchecked Sendable {
     /// Bass Follow player's root (`ParamAddress.followKey`), and the value the detector has.
     public let followKey = AtomicInt(0)
     public let followPredict = AtomicInt(1)
+    /// The bass line choice (`BassLineChoice`), kept per song like the root.
+    public let bassLine = AtomicInt(0)
+    private let songBassLines: UnsafeMutablePointer<Int8>
+    /// The line playing now is the simple one (UI).
+    private let simpleBassPub = AtomicInt(0)
     private var appliedFollowKey = 0
     /// The player's root per song (store index; `followKey` values), and the song it was last read for.
     private let songRoots: UnsafeMutablePointer<Int8>
@@ -243,6 +265,8 @@ public final class DrumEngine: @unchecked Sendable {
         songRootCount = store.songCapacity
         songRoots = .allocate(capacity: songRootCount)
         songRoots.initialize(repeating: 0, count: songRootCount)
+        songBassLines = .allocate(capacity: songRootCount)
+        songBassLines.initialize(repeating: 0, count: songRootCount)
         allocateBuses(frames: maxFrames)
     }
 
@@ -255,6 +279,7 @@ public final class DrumEngine: @unchecked Sendable {
 
     deinit {
         songRoots.deallocate()
+        songBassLines.deallocate()
         freeBuses()
         scratchL.deallocate(); scratchR.deallocate()
         channelMeter.deallocate()
@@ -454,6 +479,10 @@ public final class DrumEngine: @unchecked Sendable {
             case .pan: shakerLanePan[lane].value = min(max(value, -1), 1)
             }
         case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
+        case .bassLine:
+            bassLine.value = min(max(Int(value.rounded()), 0), BassLineChoice.allCases.count - 1)
+            let s = songParam.value
+            if s >= 0 && s < songRootCount { songBassLines[s] = Int8(bassLine.value) }
         case .followKey:
             followKey.value = min(max(Int(value.rounded()), 0), 12)
             setFollowRoot(followKey.value, forSong: songParam.value)
@@ -501,6 +530,7 @@ public final class DrumEngine: @unchecked Sendable {
             } ?? 0
         case .followKey: Float(followKey.value)
         case .followPredict: Float(followPredict.value)
+        case .bassLine: Float(bassLine.value)
         }
     }
 
@@ -508,6 +538,22 @@ public final class DrumEngine: @unchecked Sendable {
     public func learnFollowKey(_ on: Bool = true) { bassFollow.armRootLearn(on) }
     /// UI: waiting for the root to be played.
     public var isLearningFollowKey: Bool { bassFollow.isLearningRoot }
+    /// Whether song `song` plays its simple bass line under the current choice.
+    private func isSimpleBass(song s: Int) -> Bool {
+        guard s >= 0, s < store.count else { return false }
+        let rec = store.songs[s]
+        var own = false
+        for p in 0..<Int(rec.partCount) where store.bass(song: s, part: p) >= 0 { own = true; break }
+        switch BassLineChoice(rawValue: bassLine.value) ?? .auto {
+        case .simple: return true
+        case .advanced: return !own
+        case .auto: return !own || (bassFollow.isOn && !store.hasSongChords(s))
+        }
+    }
+
+    /// UI: whether the selected (or playing) song plays the simple bass line now.
+    public var playsSimpleBass: Bool { simpleBassPub.value != 0 }
+
     /// UI: semitones the player is above the song's written key (set, or learned in Auto).
     public var followKeyShift: Int { bassFollow.playedShift }
     /// UI: the next chord the song's chart expects (name, beats until it) and the trust (0…100; 100 =
@@ -676,13 +722,21 @@ public final class DrumEngine: @unchecked Sendable {
         // Change), a root just played, or the one set (applied again after a song load).
         if songParam.value != rootSong {
             rootSong = songParam.value
-            if rootSong >= 0 && rootSong < songRootCount { followKey.value = Int(songRoots[rootSong]) }
+            if rootSong >= 0 && rootSong < songRootCount {
+                followKey.value = Int(songRoots[rootSong])
+                bassLine.value = Int(songBassLines[rootSong])
+            }
         }
         if bassFollow.takeSongLoaded() { appliedFollowKey = -1 }
         if let pc = bassFollow.takeLearnedRoot() {
             followKey.value = pc + 1
             setFollowRoot(pc + 1, forSong: songParam.value)
         }
+        // Simple or the song's own bass line (after the song's choice was brought back).
+        let playing = sequencer.state != .stopped && sequencer.song >= 0 ? sequencer.song : songParam.value
+        let simple = isSimpleBass(song: playing)
+        simpleBassPub.value = simple ? 1 : 0
+        sequencer.setSimpleBass(simple)
         if followKey.value != appliedFollowKey {
             appliedFollowKey = followKey.value
             bassFollow.setPlayedRoot(appliedFollowKey == 0 ? nil : appliedFollowKey - 1)

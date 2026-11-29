@@ -226,7 +226,7 @@ final class ChordFollower: @unchecked Sendable {
         if let a = applied, a.root == chord.root, a.minor == chord.minor { return }
         predictedFrom = applied
         graceBeats = 2
-        correctionBeats = 4
+        correctionBeats = 2
         pending = chord
         pendingReady = true
         pendingInSong = true

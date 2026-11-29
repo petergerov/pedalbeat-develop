@@ -210,8 +210,32 @@ final class Sequencer {
         store.partMain[song * SongStore.maxParts + min(max(p, 0), max(partCount - 1, 0))]
     }
 
+    /// "Simple" bass: each part plays its simple line (generated from its groove), the intro none, the
+    /// ending its simple line; fills and transitions keep the part's. Else the song's own lines.
+    private(set) var simpleBass = false
+
     private func partBass(_ p: Int) -> Int32 {
-        store.bass(song: song, part: min(max(p, 0), max(partCount - 1, 0)))
+        let part = min(max(p, 0), max(partCount - 1, 0))
+        if simpleBass {
+            let s = store.simpleBass(song: song, part: part)
+            if s >= 0 { return s }
+        }
+        return store.bass(song: song, part: part)
+    }
+    private var introBassLine: Int32 { simpleBass ? -1 : rec.introBass }
+    private var transitionBassLine: Int32 { simpleBass ? -1 : rec.transitionBass }
+    private var outroBassLine: Int32 {
+        guard simpleBass, song >= 0 else { return rec.outroBass }
+        return store.simpleOutro(song: song)
+    }
+
+    /// Engine (audio thread): Simple or the song's own bass; a change takes over at once, in step.
+    func setSimpleBass(_ on: Bool) {
+        guard on != simpleBass else { return }
+        simpleBass = on
+        bassInFill = false
+        guard globalBassEnabled, song >= 0, state != .stopped else { return }
+        refreshBassForState()
     }
 
     /// Starts a bass line `position` ticks in (wrapped to its length); -1 = no bass.
@@ -224,6 +248,7 @@ final class Sequencer {
     /// The fill that just started (`currentFill`) plays its own bass line if it has one; otherwise
     /// the groove's keeps going under it.
     private func startFillBass(at position: Double) {
+        guard !simpleBass else { bassInFill = false; return }
         let idx = store.fillBass(song: song, part: min(max(part, 0), max(partCount - 1, 0)), currentFill - 1)
         guard globalBassEnabled, rec.bassEnabled, idx >= 0, Int(idx) < store.bassPatternCountPublished else { bassInFill = false; return }
         bassInFill = true
@@ -242,14 +267,19 @@ final class Sequencer {
             return
         }
         guard song >= 0, state != .stopped else { return }
+        refreshBassForState()
+    }
+
+    /// The bass line the current section plays.
+    private func refreshBassForState() {
         switch state {
-        case .intro: setBass(rec.introBass, at: pos)
+        case .intro: setBass(introBassLine, at: pos)
         case .main, .paused: setBass(partBass(part), at: pos)
         case .fill:
             let idx = bassInFill ? store.fillBass(song: song, part: min(max(part, 0), max(partCount - 1, 0)), currentFill - 1) : -1
             setBass(idx >= 0 ? idx : partBass(part), at: pos)
-        case .transition: setBass(rec.transitionBass >= 0 ? rec.transitionBass : partBass(part), at: pos)
-        case .outro: setBass(rec.outroBass >= 0 ? rec.outroBass : partBass(part), at: pos)
+        case .transition: setBass(transitionBassLine >= 0 ? transitionBassLine : partBass(part), at: pos)
+        case .outro: setBass(outroBassLine >= 0 ? outroBassLine : partBass(part), at: pos)
         case .stopped: break
         }
     }
@@ -450,7 +480,7 @@ final class Sequencer {
         if rec.intro >= 0 {
             state = .intro
             pattern = rec.intro
-            setBass(rec.introBass, at: 0)
+            setBass(introBassLine, at: 0)
         } else {
             state = .main
             pattern = mainPattern(0)
@@ -519,7 +549,7 @@ final class Sequencer {
             if !transition || rec.transition < 0 { consumeFill(part) }
             pattern = fillPat
             pos = inBar
-            if transition { pendingTransition = false; sectionBass(rec.transitionBass) } else { pendingFill = false; startFillBass(at: inBar) }
+            if transition { pendingTransition = false; sectionBass(transitionBassLine) } else { pendingFill = false; startFillBass(at: inBar) }
             setPercussion(at: inBar)
         } else {
             if transition { pendingTransition = true } else { pendingFill = true }
@@ -907,7 +937,7 @@ final class Sequencer {
                 state = .outro
                 pattern = rec.outro
                 pos = 0
-                sectionBass(rec.outroBass)
+                sectionBass(outroBassLine)
                 setPercussion(at: 0)
             } else {
                 accentHit(offset: offset)
@@ -921,7 +951,7 @@ final class Sequencer {
                 state = .transition
                 pattern = pat
                 pos = 0
-                sectionBass(rec.transitionBass)
+                sectionBass(transitionBassLine)
                 setPercussion(at: 0)
             } else {
                 let next = pendingPart >= 0 ? pendingPart : (part + 1) % max(partCount, 1)

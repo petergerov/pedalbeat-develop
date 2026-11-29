@@ -160,23 +160,27 @@ guard library.loadContentPack(at: URL(fileURLWithPath: "Extension/Resources/Cont
 }
 let names = option("names").map { Set($0.split(separator: ",").map { $0.lowercased() }) }
 var candidates: [(info: SongInfo, midi: MIDISong)] = []
-var seenTitles = Set<String>()
-for info in library.songs where info.genre.hasPrefix("drum songs › ") {
+for info in library.songs.sorted(by: { $0.id < $1.id }) where info.genre.hasPrefix("drum songs › ") {
     if let names, !names.contains(info.name.lowercased()) { continue }
-    guard seenTitles.insert(info.name.lowercased()).inserted else { continue }   // a title once
     let rec = engine.store.songs[info.id]
     guard rec.barTicks == 1920, rec.beatTicks == 480, engine.store.formCount(song: info.id) > 0 else { continue }
     let artist = String(info.genre.dropFirst("drum songs › ".count))
     guard let file = midiOf["\(artist)|\(info.name)".lowercased()],
           let midi = parseMIDI((try? Data(contentsOf: dataDir.appendingPathComponent(file))) ?? Data()) else { continue }
     // One tempo (within 3 %) that the drums play too.
-    let bpms = Set(midi.tempos.map { Int((60e6 / Double($0.usPerQuarter)).rounded()) })
-    guard let bpm = bpms.first, bpms.allSatisfy({ abs($0 - bpm) <= max(1, bpm * 3 / 100) }), abs(Double(bpm) - Double(rec.tempo)) < 2 else { continue }
+    let bpms = midi.tempos.map { 60e6 / Double($0.usPerQuarter) }
+    guard let lo = bpms.min(), let hi = bpms.max(), hi - lo <= max(1, lo * 0.03),
+          abs(bpms[0] - Double(rec.tempo)) < 2 else { continue }
     candidates.append((info, midi))
 }
+// The same songs in every run: each title once (its first fitting version), by name.
+var seenTitles = Set<String>()
+candidates = candidates.filter { seenTitles.insert($0.info.name.lowercased()).inserted }
+candidates.sort { $0.info.name.lowercased() < $1.info.name.lowercased() }
 let step = names == nil ? max(1, candidates.count / songLimit) : 1
 let picked = stride(from: 0, to: candidates.count, by: step).map { candidates[$0] }.prefix(songLimit)
 fputs("\(candidates.count) songs fit (4/4, one tempo, form, MIDI); measuring \(picked.count)\n", stderr)
+if CommandLine.arguments.contains("--list") { for p in picked { print(p.info.name) }; exit(0) }
 
 // MARK: - Run
 
@@ -199,7 +203,8 @@ for (info, midi) in picked {
     engine.send(.stop)
     engine.setParameter(.song, Float(info.id))
     engine.setParameter(.hostSync, 0)
-    engine.setParameter(.tempo, engine.store.songs[info.id].tempo)
+    // The drums at the MIDI's exact tempo: the player plays along with them (no drift between the two).
+    engine.setParameter(.tempo, Float(60e6 / Double(midi.tempos[0].usPerQuarter)))
     engine.setParameter(.humanize, 0)
     engine.setParameter(.bassOn, 1)
     engine.setParameter(.bassFollow, 1)
@@ -249,7 +254,10 @@ for (info, midi) in picked {
             let right = c.map { $0.root == lab.root && (lab.quality == .power || $0.minor == (lab.quality == .minor)) } ?? false
             r.total += dt
             if right { r.right += dt; if first == nil { first = Double(k) * dt - lab.start } }
-            if let p = prev, let c, (p.root != c.root || p.minor != c.minor), first != nil, !right { r.wrong += 1 }
+            // A change away from the right chord is wrong, unless it is the next chord's change within
+            // 150 ms of the label's end (on the change, as heard).
+            if let p = prev, let c, (p.root != c.root || p.minor != c.minor), first != nil, !right,
+               lab.end - Double(k) * dt > 0.15 { r.wrong += 1 }
             prev = c.map { ($0.root, $0.minor) }
             k += 1
         }

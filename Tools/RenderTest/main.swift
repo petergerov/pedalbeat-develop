@@ -1059,15 +1059,15 @@ do {
     check(pr.states.first { $0.t >= 0.85 }?.voices == 0, "pause releases the bass synth")
     check(!notes(pr, from: 1.2, to: 2.6).isEmpty && notes(pr, from: 2.65, to: 4).isEmpty && balanced(pr), "resume and stop: \(pr.bass.count) events")
 
-    // Bass turned off for a song, and songs without a bass pattern: no bass at all.
+    // Bass turned off for a song: no bass at all. A song without a bass pattern plays the simple line
+    // from its groove (Bass Line Auto).
     var offSong = testSong("Bass Off", [PartData(main: groove, fill: fillBar, bass: twoBars)])
     offSong.bassEnabled = false
     let off = run(try store.add(offSong), seconds: 3)
     check(off.bass.isEmpty && off.states.allSatisfy { $0.voices == 0 }, "bass turned off for the song")
     let bare = try store.add(testSong("No Bass Pattern", [PartData(main: groove, fill: fillBar)]))
     let bareRun = run(bare, seconds: 3)
-    check(bareRun.bass.isEmpty && bareRun.states.allSatisfy { $0.voices == 0 } && bareRun.peak > 0.05,
-          "song without a bass pattern unchanged")
+    check(!bareRun.bass.isEmpty && bareRun.peak > 0.05, "song without a bass pattern: the simple line plays")
 
     // Bass switched off (Bass toggle, AU parameter "Bass"): drums only. No bass audio, synth voices
     // or MIDI in any section, and Bass Follow can't be turned on.
@@ -1838,6 +1838,49 @@ do {
     engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.strongBeats.rawValue))
     engine.setParameter(.followPredict, 1)
     print("Prediction: chart reading, other start, losing trust, bass on the predicted beat checked")
+
+    // Bass line per song: Advanced (the song's own line) by default for a song with its chords and a
+    // line of its own, Simple (from the groove: here the root on the one kick) on request; a song
+    // without chords plays Simple; each song keeps its choice.
+    check(store.simpleBass(song: cid, part: 0) >= 0, "a simple line is made for each part")
+    func bassNotes(bars: Int) -> Set<UInt8> {
+        var notes = Set<UInt8>()
+        engine.send(.stop)
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        engine.send(.start)
+        for _ in 0..<Int(Double(bars) * 2 * csr / Double(frames)) {
+            engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachBassOutputEvent { _, n, v in if v > 0 { notes.insert(n) } }
+        }
+        engine.send(.stop)
+        return notes
+    }
+    engine.setParameter(.song, Float(cid))
+    engine.setParameter(.bassLine, Float(BassLineChoice.auto.rawValue))
+    let advanced = bassNotes(bars: 2)
+    check(!engine.playsSimpleBass && advanced == [45], "Auto with the song's chords: its own line (\(advanced.sorted()))")
+    engine.setParameter(.bassLine, Float(BassLineChoice.simple.rawValue))
+    let simple = bassNotes(bars: 2)
+    check(engine.playsSimpleBass && simple == [BassGenerator.root(pitchClass: 9)], "Simple: the plain line from the groove (\(simple.sorted()))")
+    var plain = sd
+    plain.name = "No Chords"
+    plain.chordProfile = []
+    plain.form = []
+    plain.parts[0].chords = []
+    let nid = try store.add(plain)
+    engine.setParameter(.song, Float(nid))
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.parameter(.bassLine) == 0 && !engine.playsSimpleBass, "a song without chords, Bass Follow off: Auto plays its own line")
+    engine.setParameter(.bassFollow, 1)
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.playsSimpleBass, "…with Bass Follow on: Simple (its line could not follow chords it does not know)")
+    engine.setParameter(.bassFollow, 0)
+    engine.setParameter(.song, Float(cid))
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.parameter(.bassLine) == Float(BassLineChoice.simple.rawValue) && engine.playsSimpleBass,
+          "back to the first song: its Simple choice again")
+    engine.setParameter(.bassLine, 0)
+    print("Bass line: Auto, Simple, Advanced per song checked")
 } catch { check(false, "prediction tests threw \(error)") }
 
 // 12. Percussion layers: a song's shaker / tambourine / clap play along with its drums, follow its
@@ -1991,6 +2034,7 @@ do {
                                        barTicks: 1920, beatTicks: 480, intro: nil,
                                        parts: [PartData(main: PatternData(events: [], length: 1920), fill: nil)], transition: nil, outro: nil))
     store.setPercussion(shaker, song: quiet, instrument: .shaker)
+    engine.setParameter(.bassOn, 0)          // the layers alone (no simple bass line under them)
     let loud = play(quiet, seconds: 2)
     engine.setParameter(.percVolume, 0.5)
     let half = play(quiet, seconds: 2)
@@ -2000,6 +2044,7 @@ do {
     let drumsAlone = play(sid, seconds: 2)
     engine.setParameter(.percOn, 1)
     engine.setParameter(.percVolume, 1)
+    engine.setParameter(.bassOn, 1)
     check(rms(loud) > 0.001 && abs(rms(half) / rms(loud) - 0.5) < 0.08 && perc(half, from: 0, to: 2) == [8, 0, 0, 0],
           "percussion level scales the layer (\(rms(half) / rms(loud))), MIDI unchanged")
     check(abs(rms(silentLayers) / rms(drumsAlone) - 1) < 0.05 && perc(silentLayers, from: 0, to: 2) == [8, 2, 0, 0],

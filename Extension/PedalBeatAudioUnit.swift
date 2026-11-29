@@ -221,6 +221,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
             p("followPredict", "Follow Predict", .followPredict, 0, 1, .boolean),
+            p("bassLine", "Bass Line", .bassLine, 0, Float(BassLineChoice.allCases.count - 1), .indexed,
+              strings: BassLineChoice.allCases.map(\.name)),
             p("followKey", "Follow Root", .followKey, 0, 12, .indexed,
               strings: ["Auto"] + (0..<12).map { LiveChord(root: $0).name }),
             p("percOn", "Percussion", .percOn, 0, 1, .boolean),
@@ -478,6 +480,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let kitKey = "pedalbeat.kitID"
     private let percKitKey = "pedalbeat.percKitID"
     private let followKeyKey = "pedalbeat.followKey"
+    private let bassLineKey = "pedalbeat.bassLine"
 
     public override var fullState: [String: Any]? {
         get {
@@ -495,6 +498,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 state[percKitKey] = choice.sampleKitID ?? "drum"
             }
             state[followKeyKey] = Int(engine.parameter(.followKey))
+            state[bassLineKey] = Int(engine.parameter(.bassLine))
             return state
         }
         set {
@@ -519,6 +523,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             loadShakerLanes()
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
+            if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }
         }
     }
 
