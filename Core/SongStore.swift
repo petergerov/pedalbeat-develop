@@ -150,6 +150,9 @@ public struct SongData: Sendable {
     /// How much of the song (its original recording or MIDI) each chord takes, index root + (minor ? 12 : 0),
     /// any scale; empty = unknown. Bass Follow prefers these chords when it detects the player's.
     public var chordProfile: [Float] = []
+    /// The song's form in order (intro, verses, choruses, …) with each section's chords: Bass Follow
+    /// follows the player through the whole song with it. Empty = unknown.
+    public var form: [SongSection] = []
     public var hasBass: Bool {
         bassEnabled && (introBass != nil || transitionBass != nil || outroBass != nil || parts.contains { $0.bass != nil })
     }
@@ -237,11 +240,20 @@ public final class SongStore: @unchecked Sendable {
     /// `SongData.chordProfile` per song: song * 24 + chord, all zero = none.
     let songChords: UnsafeMutablePointer<Float>
     /// `PartData.chords` of every part: steps, and per song * maxParts + part where they start and how many.
-    static let chordStepCapacity = 262_144
+    static let chordStepCapacity = 1_048_576
     let chordSteps: UnsafeMutablePointer<ChordStep>
     let partChordStart: UnsafeMutablePointer<Int32>
     let partChordCount: UnsafeMutablePointer<Int16>
     private var chordStepCount = 0
+    /// `SongData.form`: sections (steps in `chordSteps`, the part playing there), per song where they start.
+    struct FormSectionRecord { var stepStart: Int32; var stepCount: Int32; var part: Int8 }
+    static let formSectionCapacity = 131_072
+    let formSections: UnsafeMutablePointer<FormSectionRecord>
+    let songFormStart: UnsafeMutablePointer<Int32>
+    let songFormCount: UnsafeMutablePointer<Int16>
+    private var formSectionCount = 0
+    /// Section names per song, for the UI (not the audio thread).
+    private var formNames: [Int: [String]] = [:]
     let partFillBass: UnsafeMutablePointer<Int32>   // (song * maxParts + part) * maxFills + k, -1 = none
     // Percussion layers (shaker, tambourine, clap): patterns in the drum pools, one record per layer.
     let percCapacity: Int
@@ -308,6 +320,38 @@ public final class SongStore: @unchecked Sendable {
         partChordStart.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
         partChordCount = .allocate(capacity: songCapacity * SongStore.maxParts)
         partChordCount.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
+        formSections = .allocate(capacity: SongStore.formSectionCapacity)
+        formSections.initialize(repeating: FormSectionRecord(stepStart: 0, stepCount: 0, part: -1), count: SongStore.formSectionCapacity)
+        songFormStart = .allocate(capacity: songCapacity)
+        songFormStart.initialize(repeating: 0, count: songCapacity)
+        songFormCount = .allocate(capacity: songCapacity)
+        songFormCount.initialize(repeating: 0, count: songCapacity)
+    }
+
+    /// How many sections song `song`'s form has (0 = none). Audio thread safe.
+    func formCount(song: Int) -> Int {
+        song >= 0 && song < songCapacity ? Int(songFormCount[song]) : 0
+    }
+
+    /// Section `i` of song `song`'s form: its chords and the part playing there (-1 none). Audio thread safe.
+    func formSection(song: Int, _ i: Int) -> (chords: UnsafeBufferPointer<ChordStep>, part: Int) {
+        let r = formSections[Int(songFormStart[song]) + i]
+        return (UnsafeBufferPointer(start: chordSteps + Int(r.stepStart), count: Int(r.stepCount)), Int(r.part))
+    }
+
+    /// The names of song `song`'s sections (UI).
+    public func formNames(song: Int) -> [String] {
+        writeLock.lock(); defer { writeLock.unlock() }
+        return formNames[song] ?? []
+    }
+
+    /// Song `song`'s form as `SongData.form` (export, layering).
+    func form(song: Int) -> [SongSection] {
+        let names = formNames(song: song)
+        return (0..<formCount(song: song)).map { i in
+            let s = formSection(song: song, i)
+            return SongSection(name: i < names.count ? names[i] : "Part", part: s.part, chords: Array(s.chords))
+        }
     }
 
     /// The chord progression of a song's part (empty = unknown). Audio thread safe.
@@ -328,6 +372,7 @@ public final class SongStore: @unchecked Sendable {
         bassEvents.deallocate(); bassPatterns.deallocate(); partBass.deallocate(); partFillBass.deallocate()
         songChords.deallocate()
         chordSteps.deallocate(); partChordStart.deallocate(); partChordCount.deallocate()
+        formSections.deallocate(); songFormStart.deallocate(); songFormCount.deallocate()
         percTracks.deallocate(); percPartMain.deallocate(); percPartFill.deallocate(); percPartFillCount.deallocate()
         songPerc.deinitialize(count: songCapacity * PercussionInstrument.count)
         songPerc.deallocate()
@@ -541,6 +586,22 @@ public final class SongStore: @unchecked Sendable {
             }
         }
         for i in 0..<24 { songChords[songCount * 24 + i] = i < song.chordProfile.count ? max(song.chordProfile[i], 0) : 0 }
+        // The form: its sections' chords after the parts' ones (when they fit).
+        let form = Array(song.form.prefix(Int(Int16.max)))
+        let formSteps = form.reduce(0) { $0 + $1.chords.count }
+        songFormStart[songCount] = Int32(formSectionCount)
+        songFormCount[songCount] = 0
+        if !form.isEmpty, formSectionCount + form.count <= SongStore.formSectionCapacity,
+           chordStepCount + formSteps <= SongStore.chordStepCapacity {
+            for sec in form {
+                formSections[formSectionCount] = FormSectionRecord(stepStart: Int32(chordStepCount), stepCount: Int32(sec.chords.count),
+                                                                   part: Int8(clamping: sec.part))
+                formSectionCount += 1
+                for st in sec.chords { chordSteps[chordStepCount] = st; chordStepCount += 1 }
+            }
+            songFormCount[songCount] = Int16(form.count)
+            formNames[songCount] = form.map(\.name)
+        }
         songs[songCount] = rec
         songCount += 1
         publishedPatterns.store(patternCount, ordering: .releasing)

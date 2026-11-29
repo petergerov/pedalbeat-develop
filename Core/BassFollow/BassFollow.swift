@@ -22,7 +22,11 @@ final class BassFollow: @unchecked Sendable {
     // Prediction (`ChordPredictor`): the part being followed, whether the bass may change on predicted
     // beats, and what the UI shows (next chord in the player's key, beats until it, trust in %).
     let predictor = ChordPredictor()
+    /// The songs (their forms); set by the engine, which owns both (no reference counting on the audio thread).
+    unowned(unsafe) var store: SongStore?
     private var predSong = -1, predPart = -1
+    /// The section shown in the UI (song mode): index, bar in it (1-based), its bars; -1 none.
+    private let sectionPub = AtomicInt(-1), sectionBarPub = AtomicInt(0), sectionBarsPub = AtomicInt(0)
     private let predictOn = AtomicInt(1)
     private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
 
@@ -136,18 +140,33 @@ final class BassFollow: @unchecked Sendable {
         set { predictOn.value = newValue ? 1 : 0 }
     }
 
-    /// Sequencer (audio thread), at the start of part beat `beat` of `part` (0 = the part's first beat).
-    func onPartBeat(song: Int, part: Int, beat: Int, beatsPerBar: Int, chords: UnsafeBufferPointer<ChordStep>) {
+    /// Sequencer (audio thread), at the start of part beat `partBeat` of `part` (0 = the part's first beat);
+    /// `songBeat` counts the song's beats since it started. With the song's form the prediction follows
+    /// the whole song (counted in song beats); else the part's progression (counted from the part's start).
+    func onPartBeat(song: Int, part: Int, beat partBeat: Int, songBeat: Int, beatsPerBar: Int,
+                    chords: UnsafeBufferPointer<ChordStep>) {
         guard isOn else { return }
-        if song != predSong || part != predPart {
-            predSong = song; predPart = part
-            predictor.load(chords, beatsPerBar: beatsPerBar)
-        } else if beat == 0 {
-            predictor.reset()
+        let sections = store?.formCount(song: song) ?? 0
+        let beat: Int
+        if sections > 0, let store {
+            beat = songBeat
+            if song != predSong || predPart != -2 {
+                predSong = song; predPart = -2          // -2: following the song's form
+                predictor.loadForm(sections: sections, beatsPerBar: beatsPerBar) { store.formSection(song: song, $0) }
+            }
+            if partBeat == 0 { predictor.partStarted(part, at: songBeat) } else { predictor.setPart(part) }
+        } else {
+            beat = partBeat
+            if song != predSong || part != predPart {
+                predSong = song; predPart = part
+                predictor.load(chords, beatsPerBar: beatsPerBar)
+            } else if partBeat == 0 {
+                predictor.reset()
+            }
         }
         guard predictor.length > 0 else {
             detector.setExpectation(now: -1, next: -1, trust: 0)
-            nextPub.value = -1; trustPub.value = 0
+            nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1
             return
         }
         let shift = detector.songShift
@@ -167,6 +186,17 @@ final class BassFollow: @unchecked Sendable {
         nextPub.value = upcoming == now ? -1 : Int(played(upcoming))
         nextInPub.value = ahead
         trustPub.value = Int(predictor.trust * 100)
+        if let s = predictor.section(at: beat), predictor.trust > 0 {
+            sectionPub.value = s.index; sectionBarPub.value = s.bar; sectionBarsPub.value = s.bars
+        } else {
+            sectionPub.value = -1
+        }
+    }
+
+    /// UI: the section of the song's form the player is in (index, bar 1-based, bars), nil when unknown.
+    var currentSection: (index: Int, bar: Int, bars: Int)? {
+        let i = sectionPub.value
+        return i >= 0 ? (i, sectionBarPub.value, sectionBarsPub.value) : nil
     }
 
     /// UI: the next chord the chart expects (player's key; root + 12 × quality, -1 none), in how many

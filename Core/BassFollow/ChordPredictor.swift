@@ -1,31 +1,39 @@
 import Foundation
 
-/// Bass Follow's look-ahead: follows the part's chord progression (`PartData.chords`, read from the
-/// original MIDI in order) like a player reading a chart.
+/// Bass Follow's look-ahead: follows a chord chart along with the playing, like a player reading one.
 ///
-/// It counts song beats from the part's start and learns from the chords the detector hears *where* in
-/// the progression the player is (the alignment, in whole bars: the player may start the progression at
-/// another bar). The detector hears a change up to two beats late; that lag is allowed for, not learned
-/// as an offset (which would make every prediction late). How far it trusts the alignment grows only
-/// with chord changes it predicted right:
+/// Two charts:
+/// - the **song's form** (`SongData.form`: intro, verses, choruses … with their chords, read from the
+///   original MIDI in order). The player can be anywhere in the song; the part the drums play hints where
+///   (a section where that part's groove plays is likelier), and a part started with the pedal points at
+///   the starts of its sections. Changes across section ends are predicted too.
+/// - else the **part's progression** (`PartData.chords`: one cycle from the part's start), counted from
+///   the part's start.
+///
+/// It learns *where* in the chart the player is (the alignment, in whole bars) from the chords the
+/// detector hears. The detector hears a change up to two beats late; that lag is allowed for, not learned
+/// as an offset (which would make every prediction late). How far it trusts the alignment grows only with
+/// chord changes it predicted right:
 ///
 /// - trust > 0: the detector prefers the chord expected now (and the next one just before it comes);
-/// - confident (two changes in a row predicted right, a clear alignment, recent playing): the bass
-///   changes on the predicted beat itself, before the new chord could be heard. A change it got wrong
-///   drops the confidence, and the detector's chord takes over again.
+/// - confident (two changes in a row predicted right, recent playing, and every reading of the chart
+///   nearly as likely as the best agreeing on the coming chord): the bass changes on the predicted beat
+///   itself, before the new chord could be heard. A change it got wrong drops the confidence, and the
+///   detector's chord takes over again.
 ///
 /// Chords are compared in the song's written key (the player's key shift taken off), roots first: a
 /// chart's G for a played Gm still counts, only less.
 final class ChordPredictor {
-    static let maxBeats = 256
-    /// Chart, one code per beat of the cycle: root + 12 × quality (0 major, 1 minor, 2 power), -1 none.
+    static let maxBeats = 4096
+    static let maxSections = 512
+    /// Chart, one code per beat: root + 12 × quality (0 major, 1 minor, 2 power), -1 none.
     private var chart = [Int16](repeating: -1, count: maxBeats)
     private(set) var length = 0
     /// Offsets are whole bars of this many beats (any beat when the chart is no whole number of bars).
     private var barBeats = 4
     /// How many beats late the detector may hear a change.
     static let maxLag = 2
-    /// Alignment score per offset (beats added to the part beat).
+    /// Alignment score per offset (beats added to the beat counter).
     private var score = [Float](repeating: 0, count: maxBeats)
     private(set) var offset = 0
     private var margin: Float = 0
@@ -35,9 +43,44 @@ final class ChordPredictor {
     private var silentBeats = 0
     private var lastHeard: Int16 = -1
 
+    // Song form: the section of each chart beat, each section's first beat and part (-1 none).
+    private(set) var songMode = false
+    private var sectionOfBeat = [Int16](repeating: 0, count: maxBeats)
+    private var sectionStart = [Int32](repeating: 0, count: maxSections)
+    private var sectionPart = [Int8](repeating: -1, count: maxSections)
+    private(set) var sectionCount = 0
+    /// The part the drums play (song mode's hint), -1 = none.
+    private var currentPart = -1
+
+    /// A part's progression (cycle), counted from the part's start.
     func load(_ steps: UnsafeBufferPointer<ChordStep>, beatsPerBar: Int = 4) {
+        songMode = false
+        sectionCount = 0
         barBeats = max(1, beatsPerBar)
         length = 0
+        append(steps)
+        finishLoad()
+    }
+
+    /// The song's form: `section(i)` gives section i's chords and part.
+    func loadForm(sections: Int, beatsPerBar: Int, section: (Int) -> (chords: UnsafeBufferPointer<ChordStep>, part: Int)) {
+        songMode = true
+        barBeats = max(1, beatsPerBar)
+        length = 0
+        sectionCount = 0
+        for i in 0..<min(sections, Self.maxSections) where length < Self.maxBeats {
+            let s = section(i)
+            sectionStart[sectionCount] = Int32(length)
+            sectionPart[sectionCount] = Int8(clamping: s.part)
+            let from = length
+            append(s.chords)
+            for b in from..<length { sectionOfBeat[b] = Int16(sectionCount) }
+            sectionCount += 1
+        }
+        finishLoad()
+    }
+
+    private func append(_ steps: UnsafeBufferPointer<ChordStep>) {
         for st in steps {
             let code: Int16 = st.root < 0 ? -1 : Int16(st.root) + 12 * Int16(st.quality.rawValue)
             for _ in 0..<Int(st.beats) where length < Self.maxBeats {
@@ -45,12 +88,15 @@ final class ChordPredictor {
                 length += 1
             }
         }
-        if !(0..<length).contains(where: { chart[$0] >= 0 }) { length = 0 }
+    }
+
+    private func finishLoad() {
+        if !(0..<length).contains(where: { chart[$0] >= 0 }) { length = 0; songMode = false; sectionCount = 0 }
         if length % barBeats != 0 { barBeats = 1 }
         reset()
     }
 
-    /// A new start of the part: aligned to its first beat until the playing says otherwise.
+    /// A new start: aligned to the chart's first beat until the playing says otherwise.
     func reset() {
         for i in 0..<Self.maxBeats { score[i] = 0 }
         if length > 0 { score[0] = 1.5 }
@@ -62,10 +108,22 @@ final class ChordPredictor {
         lastHeard = -1
     }
 
-    /// The chart's chord on part beat `beat` (written key), -1 none.
+    private func wrap(_ b: Int) -> Int { ((b % length) + length) % length }
+
+    /// The chart's chord on beat `beat` of the counter (written key), -1 none.
     func code(at beat: Int) -> Int16 {
         guard length > 0 else { return -1 }
-        return chart[(((beat + offset) % length) + length) % length]
+        return chart[wrap(beat + offset)]
+    }
+
+    /// Song mode: the section at counter beat `beat`, its bar (1-based) and how many bars it has.
+    func section(at beat: Int) -> (index: Int, bar: Int, bars: Int)? {
+        guard songMode, length > 0, sectionCount > 0 else { return nil }
+        let pos = wrap(beat + offset)
+        let s = Int(sectionOfBeat[pos])
+        let start = Int(sectionStart[s])
+        let end = s + 1 < sectionCount ? Int(sectionStart[s + 1]) : length
+        return (s, (pos - start) / barBeats + 1, max(1, (end - start) / barBeats))
     }
 
     /// 0…1: how much the alignment is to be believed (0 = not at all).
@@ -78,9 +136,38 @@ final class ChordPredictor {
     /// The bass may change on the predicted beat.
     var confident: Bool { length > 0 && hits >= 2 && margin >= 1 && beatsHeard >= 8 && silentBeats < 4 }
 
-    /// At the start of part beat `beat`: learns from `heard` (the chord held through the beat before, in
-    /// the written key; nil = nothing heard). Returns the chord to change to now when it is confident and
-    /// the chart changes on this beat.
+    /// Song mode: the drums started part `part` at counter beat `beat` (the pedal): the starts of the
+    /// sections where that part plays get likelier.
+    func partStarted(_ part: Int, at beat: Int) {
+        currentPart = part
+        guard songMode, length > 0 else { return }
+        var boosted = false
+        for o in stride(from: 0, to: length, by: barBeats) {
+            let pos = wrap(beat + o)
+            let s = Int(sectionOfBeat[pos])
+            if Int(sectionStart[s]) == pos && Int(sectionPart[s]) == part {
+                score[o] += 3
+                boosted = true
+            }
+        }
+        if boosted { realign() }
+    }
+
+    /// The part the drums play (song mode's hint while following).
+    func setPart(_ part: Int) { currentPart = part }
+
+    private func realign() {
+        var best = offset
+        for o in stride(from: 0, to: length, by: barBeats) where score[o] > score[best] { best = o }
+        if best != offset && score[best] > score[offset] + 0.5 {
+            offset = best
+            hits = 0          // a new reading of the chart has to prove itself
+        }
+    }
+
+    /// At the start of counter beat `beat`: learns from `heard` (the chord held through the beat before,
+    /// in the written key; nil = nothing heard). Returns the chord to change to now when it is confident
+    /// and the chart changes on this beat.
     func beat(_ beat: Int, heard: LiveChord?) -> LiveChord? {
         guard length > 0 else { return nil }
         let prev = beat - 1
@@ -100,7 +187,8 @@ final class ChordPredictor {
             }
             lastHeard = heardCode
             // Alignment: every whole-bar offset scored by how well its chart fits what was heard,
-            // allowing for the lag (the chord heard may still be the chart's chord of a beat or two before).
+            // allowing for the lag (the chord heard may still be the chart's chord of a beat or two
+            // before); in song mode, sections where the drums' part plays are likelier.
             var best = 0, second: Float = -.infinity
             for o in stride(from: 0, to: length, by: barBeats) {
                 func fit(_ e: Int16) -> Float {
@@ -109,9 +197,14 @@ final class ChordPredictor {
                     let q = e / 12
                     return q == 2 || (q == 1) == h.minor ? 1 : 0.6
                 }
-                var s = fit(chart[(((prev + o) % length) + length) % length])
+                let pos = wrap(prev + o)
+                var s = fit(chart[pos])
                 if s < 1 {
-                    for lag in 1...Self.maxLag { s = max(s, fit(chart[(((prev + o - lag) % length) + length) % length])) }
+                    for lag in 1...Self.maxLag { s = max(s, fit(chart[wrap(prev + o - lag)])) }
+                }
+                if songMode && currentPart >= 0 {
+                    let p = Int(sectionPart[Int(sectionOfBeat[pos])])
+                    if p == currentPart { s += 0.15 } else if p >= 0 { s -= 0.1 }
                 }
                 score[o] = score[o] * 0.94 + s
                 if score[o] > score[best] { best = o }
@@ -125,9 +218,15 @@ final class ChordPredictor {
         } else {
             silentBeats += 1
         }
-        guard confident else { return nil }
+        // Changes on its own only when every reading of the chart nearly as likely as the best expects
+        // the same chord now (two identical choruses: fine if both lead into the same chord).
+        guard hits >= 2, beatsHeard >= 8, silentBeats < 4 else { return nil }
         let now = code(at: beat), before = code(at: prev)
         guard now >= 0, now != before else { return nil }
+        let best = score[offset]
+        for o in stride(from: 0, to: length, by: barBeats) where score[o] >= best - 1 {
+            if chart[wrap(beat + o)] != now { return nil }
+        }
         return LiveChord(root: Int(now % 12), minor: now / 12 == 1, confidence: 0.9)
     }
 }

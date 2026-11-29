@@ -164,6 +164,23 @@ func evaluate(_ clip: Clip, _ timbre: ChordTimbre, prior: Bool, trace: Bool = fa
 func timbre(named n: String) -> ChordTimbre? { ChordTimbre.allCases.first { "\($0)" == n } }
 if let n = option("lag").flatMap(Int.init) { BasicPitchEngine.lagFrames = n }
 if let n = option("avg").flatMap(Int.init) { BasicPitchEngine.averageFrames = n }
+// --bp=onset=0.8,sustain=0.5,confirmOnset=2,confirmSustain=3,margin=0.35,temp=10: Basic Pitch tuning.
+for item in (option("bp") ?? "").split(separator: ",") {
+    let kv = item.split(separator: "=")
+    guard kv.count == 2, let v = Double(kv[1]) else { continue }
+    switch kv[0] {
+    case "onset": ChordDetector.basicPitchTuning.onsetBlend = Float(v)
+    case "sustain": ChordDetector.basicPitchTuning.sustainBlend = Float(v)
+    case "confirmOnset": ChordDetector.basicPitchTuning.confirmOnset = Int(v)
+    case "confirmSustain": ChordDetector.basicPitchTuning.confirmSustain = Int(v)
+    case "margin": ChordDetector.basicPitchTuning.sustainMargin = Float(v)
+    case "temp": ChordDetector.basicPitchTuning.temperature = Float(v)
+    case "novelty": ChordDetector.basicPitchTuning.novelty = Float(v)
+    default: fputs("unknown --bp setting \(kv[0])\n", stderr)
+    }
+}
+// --prior-only: only the runs with the song prior (the setting Bass Follow plays with).
+let priors: [Bool] = CommandLine.arguments.contains("--prior-only") ? [true] : [false, true]
 
 if let list = option("batch") {
     // Batch: every recording of the list, results summed per model and prior.
@@ -181,13 +198,13 @@ if let list = option("batch") {
         seconds += Double(audio.count) / sr
         let clip = Clip(audio: audio, segments: segs)
         for t in timbres {
-            for prior in [false, true] { sums["\(t) \(prior ? "prior" : "     ")", default: EvalResult()].add(evaluate(clip, t, prior: prior)) }
+            for prior in priors { sums["\(t) \(prior ? "prior" : "     ")", default: EvalResult()].add(evaluate(clip, t, prior: prior)) }
         }
         if (k + 1) % 20 == 0 { fputs("  \(k + 1) of \(picked.count)\n", stderr) }
     }
     print(String(format: "%d recordings, %.1f min", picked.count, seconds / 60))
     for t in timbres {
-        for prior in [false, true] {
+        for prior in priors {
             let r = sums["\(t) \(prior ? "prior" : "     ")"] ?? EvalResult()
             print(String(format: "%-16@ %@  accuracy %5.1f%%  mean latency %.2f s  wrong jumps %4.1f/min  changes %5.1f/min",
                          "\(t)", prior ? "prior" : "     ", r.accuracy * 100, r.meanLatency,

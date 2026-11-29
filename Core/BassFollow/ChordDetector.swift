@@ -188,6 +188,25 @@ final class ChordDetector: @unchecked Sendable {
     /// P(chord) of the newest Basic Pitch frame (as for Solitito), index root + (minor ? 12 : 0).
     private var basicPitchProb = [Float](repeating: 0, count: 24)
     private var basicPitchScore = [Float](repeating: 0, count: 24)
+
+    /// Basic Pitch path settings (tuned with Tools/ChordEval on GuitarSet; see `BasicPitchTuning`).
+    struct BasicPitchTuning {
+        /// Share of a new frame in the smoothed chroma / bass near an onset and while a chord is held.
+        var onsetBlend: Float = 0.8
+        var sustainBlend: Float = 0.5
+        /// Model runs a change must hold for, near an onset / while held.
+        var confirmOnset = 2
+        var confirmSustain = 3
+        /// Extra score margin a change needs while a chord is held (no onset).
+        var sustainMargin: Float = 0.35
+        /// Sharpness of the chord probabilities (softer = steadier: 10 → 6 cut wrong changes by a third).
+        var temperature: Float = 6
+        /// How much the notes must change (L1 between the new and the smoothed chroma, 0…2) for an
+        /// energy onset to count as a harmonic one: re-strumming the same chord is no onset.
+        /// 0.4 (with temperature 6): wrong changes −76 % on a GuitarSet tuning set, ~0.2 s slower.
+        var novelty: Float = 0.4
+    }
+    nonisolated(unsafe) static var basicPitchTuning = BasicPitchTuning()
     private let timbreCode = AtomicInt(ChordTimbre.mixed.rawValue)
     private var appliedTimbre = ChordTimbre.mixed.rawValue
     /// Whether `applyTimbre` saw Solitito ready (it loads on first use, in the background).
@@ -613,7 +632,7 @@ final class ChordDetector: @unchecked Sendable {
     private func processBasicPitch() -> LiveChord? {
         guard let seq = basicPitch.latestNotes(after: basicPitchSeq, into: basicPitchNotes) else { return nil }
         basicPitchSeq = seq
-        let nearOnset = hopsSinceOnset <= Self.solititoOnsetHops
+        var nearOnset = hopsSinceOnset <= Self.solititoOnsetHops
         for i in 0..<12 { chroma[i] = 0; bassPC[i] = 0 }
         var lowest = -1
         var peak: Float = 0
@@ -632,7 +651,12 @@ final class ChordDetector: @unchecked Sendable {
         guard silenceHops < Self.holdSilenceHops, peak > 0.25 else { return locked }
         normalize(&chroma)
         normalize(&bassPC)
-        let a: Float = nearOnset ? 0.8 : 0.5
+        // An onset only opens the window for quick changes when the notes changed too.
+        var change: Float = 0
+        var hangSum: Float = 0
+        for i in 0..<12 { change += abs(chroma[i] - hangChroma[i]); hangSum += hangChroma[i] }
+        if hangSum > 1e-6 && change < Self.basicPitchTuning.novelty && locked != nil { nearOnset = false }
+        let a: Float = nearOnset ? Self.basicPitchTuning.onsetBlend : Self.basicPitchTuning.sustainBlend
         for i in 0..<12 {
             hangChroma[i] = hangChroma[i] * (1 - a) + chroma[i] * a
             hangBass[i] = hangBass[i] * (1 - a) + bassPC[i] * a
@@ -651,7 +675,8 @@ final class ChordDetector: @unchecked Sendable {
             maxS = max(maxS, s)
         }
         var sum: Float = 0
-        for c in 0..<24 { basicPitchProb[c] = expf((basicPitchScore[c] - maxS) * 10); sum += basicPitchProb[c] }
+        let temp = Self.basicPitchTuning.temperature
+        for c in 0..<24 { basicPitchProb[c] = expf((basicPitchScore[c] - maxS) * temp); sum += basicPitchProb[c] }
         for c in 0..<24 { basicPitchProb[c] /= sum }
         var ranked = [ChordScore]()
         ranked.reserveCapacity(24)
@@ -895,7 +920,7 @@ final class ChordDetector: @unchecked Sendable {
             return locked
         }
 
-        let margin = Self.switchMargin + (nearOnset ? 0 : Self.sustainSwitchExtra)
+        let margin = Self.switchMargin + (nearOnset ? 0 : isBasicPitchActive ? Self.basicPitchTuning.sustainMargin : Self.sustainSwitchExtra)
         // Like-for-like with `applyPriors`: include progression stay boost (not a weaker ad-hoc factor).
         let lockedScore = Self.weighted(modelScore(locked!)
             * diatonicBoost(locked!)
@@ -912,6 +937,9 @@ final class ChordDetector: @unchecked Sendable {
         var needHops = nearOnset ? Self.confirmHops : Self.confirmHops + 2
         if isFrameModelActive {
             needHops = nearOnset ? Self.solititoConfirm : Self.solititoConfirm + 1
+            if isBasicPitchActive {
+                needHops = nearOnset ? Self.basicPitchTuning.confirmOnset : Self.basicPitchTuning.confirmSustain
+            }
         } else if nearOnset, hangBass[incoming.chord.root] > 0.14,
                   hangBass[incoming.chord.root] > hangBass[locked!.root] * 1.15 {
             needHops = max(2, Self.confirmHops - 1)

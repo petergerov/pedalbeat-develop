@@ -405,6 +405,10 @@ public final class SongLibrary: @unchecked Sendable {
         let chords = LiveChord.names(Array(store.chordProfile(song: song.id)))
         if !chords.isEmpty { layout.chords = chords }
         if !bassScales.isEmpty { layout.bassScales = bassScales }
+        let form = store.form(song: song.id)
+        if !form.isEmpty {
+            layout.form = form.map { .init(name: $0.name, part: $0.part >= 0 ? $0.part : nil, chords: ChordStep.encode($0.chords)) }
+        }
         return ImportRecord(name: song.name, files: files, key: song.key, genre: song.genre, layout: layout)
     }
 
@@ -480,6 +484,7 @@ public final class SongLibrary: @unchecked Sendable {
         let chords = Array(store.chordProfile(song: song.id))
         data.chordProfile = chords.contains { $0 > 0 } ? chords : []
         for i in data.parts.indices { data.parts[i].chords = Array(store.partChords(song: song.id, part: min(i, songParts - 1))) }
+        data.form = store.form(song: song.id)
         data.name = song.name
         data.isUser = true                   // not an import: hidden from the lists
         data.key = key
@@ -554,6 +559,7 @@ public final class SongLibrary: @unchecked Sendable {
         s.bassEnabled = rec.bassEnabled
         let profile = Array(store.chordProfile(song: info.id))
         if profile.contains(where: { $0 > 0 }) { s.chordProfile = profile }
+        s.form = store.form(song: info.id)
         return s
     }
 

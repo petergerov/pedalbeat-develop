@@ -265,6 +265,13 @@ private struct SongChordsView: View {
                         if let next {
                             PredictionBadge(next: next.next, inBeats: next.inBeats, trust: next.trust)
                         }
+                        if status.state != .stopped, let sec = engine.followSection {
+                            Text("\(sec.name) · \(sec.bar)/\(sec.bars)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(Theme.dim)
+                                .padding(.leading, 6)
+                                .help("Where in the song (its form from the original MIDI) you are, and the bar in that section")
+                        }
                     }
                 }
             } else {

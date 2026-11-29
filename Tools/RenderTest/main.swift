@@ -1743,6 +1743,44 @@ do {
     chart.withUnsafeBufferPointer { other.load($0) }
     let shifted = play(other, beats: 0..<48, startAt: 8)
     check(other.offset == 8 && other.confident && shifted[44]?.name == "G", "a different start in the chart is found (offset \(other.offset))")
+    // Song mode: the whole form (intro, verse, chorus, verse, chorus); the player comes in at a chorus
+    // while the drums play the chorus part; the prediction finds it and crosses into the verse on time.
+    let formSteps: [(String, Int, String)] = [("Intro", -1, "Dm:8"), ("Verse 1", 0, "Am:4 G:4 F:4 E:4"), ("Chorus 1", 1, "C:4 G:4 Am:4 F:4"),
+                                              ("Verse 2", 0, "Am:4 G:4 F:4 E:4"), ("Chorus 2", 1, "C:4 G:4 Am:4 F:4")]
+    let sections = formSteps.map { SongSection(name: $0.0, part: $0.1, chords: ChordStep.parse($0.2)) }
+    let sp = ChordPredictor()
+    sp.loadForm(sections: sections.count, beatsPerBar: 4) { i in
+        (sections[i].chords.withUnsafeBufferPointer { UnsafeBufferPointer(start: $0.baseAddress, count: $0.count) }, sections[i].part)
+    }
+    let songChart: [Int16] = sections.flatMap { sec in sec.chords.flatMap { st in Array(repeating: Int16(st.root) + 12 * Int16(st.quality.rawValue), count: Int(st.beats)) } }
+    // The player comes in at a verse (the drums on the verse part), heard a beat late. Verse 1 and 2 are
+    // the same, but both lead into a chorus: the change into it is predicted on its beat.
+    sp.partStarted(0, at: 0)
+    check(sp.section(at: 0).map { sections[$0.index].name } == "Verse 1", "a part started with the pedal: the start of its first section")
+    var songCommits: [Int: String] = [:]
+    for b in 0..<20 {
+        let heardBeat = b - 2
+        let heard = heardBeat >= 0 ? chord(songChart[8 + heardBeat]) : nil
+        if let c = sp.beat(b, heard: heard) { songCommits[b] = c.name }
+    }
+    check(songCommits[16] == "C" && sp.section(at: 16).map { sections[$0.index].name.hasPrefix("Chorus") } == true,
+          "mid-song: from a verse into the chorus, predicted on its beat: \(songCommits.keys.sorted().map { "\($0):\(songCommits[$0]!)" })")
+    check(sp.section(at: 18).map { "\($0.bar)/\($0.bars)" } == "1/4", "bar in the section: \(String(describing: sp.section(at: 18)))")
+    // In at a chorus: chorus 1 leads into verse 2, chorus 2 into the song's start; until it is clear
+    // which, no change is predicted at the chorus's end.
+    let amb = ChordPredictor()
+    amb.loadForm(sections: sections.count, beatsPerBar: 4) { i in
+        (sections[i].chords.withUnsafeBufferPointer { UnsafeBufferPointer(start: $0.baseAddress, count: $0.count) }, sections[i].part)
+    }
+    amb.partStarted(1, at: 0)
+    var ambCommits: [Int: String] = [:]
+    for b in 0..<17 {
+        let heardBeat = b - 2
+        let heard = heardBeat >= 0 ? chord(songChart[24 + heardBeat]) : nil
+        if let c = amb.beat(b, heard: heard) { ambCommits[b] = c.name }
+    }
+    check(ambCommits[16] == nil, "two identical choruses lead on differently: no guess at the end: \(ambCommits)")
+
     // Playing something else: the confidence goes.
     for b in 48..<60 { _ = other.beat(b, heard: LiveChord(root: (b / 2) % 12)) }
     check(!other.confident, "chords off the chart: no more predictions")
@@ -2178,6 +2216,7 @@ do {
           "chord steps parse and encode: \(ChordStep.encode(steps))")
     var charted = rooted
     charted.parts[0].chords = "Am:4 G:4 F:4 E:4"
+    charted.form = [.init(name: "Intro", chords: "Am:8"), .init(name: "Verse 1", part: 0, chords: "Am:4 G:4 F:4 E:4")]
     let chartedJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Charted", genre: "Root Test", layout: charted))
     let rp = lib.importFolder([.init(path: ["Root Test", "Charted", "Groove A.mid"], data: smf([(0, 36), (96, 38), (240, 36), (288, 38)])),
                                .init(path: ["Root Test", "Charted", "Groove A Bass.mid"], data: bassOnly),
@@ -2185,10 +2224,21 @@ do {
     if let cs = rp.songs.first {
         check(ChordStep.encode(Array(engine2.store.partChords(song: cs.id, part: 0))) == "Am:4 G:4 F:4 E:4", "a part's chords reach the engine")
         check(lib.beginEditing(cs)?.layout?.parts.first?.chords == "Am:4 G:4 F:4 E:4", "an edited song keeps its parts' chords")
+        let form = engine2.store.form(song: cs.id)
+        check(form.map(\.name) == ["Intro", "Verse 1"] && form.map(\.part) == [-1, 0] && form.map(\.beats) == [8, 16]
+              && engine2.store.formNames(song: cs.id) == ["Intro", "Verse 1"], "the song's form reaches the engine: \(form.map(\.name))")
+        let outDir = FileManager.default.temporaryDirectory.appendingPathComponent("pedalbeat-form-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: outDir) }
+        try lib.exportStoredSong(cs, name: "Charted", genre: "Root Test", to: outDir)
+        let exported = (try? JSONDecoder().decode(SongLibrary.SongFile.self,
+                                                  from: Data(contentsOf: outDir.appendingPathComponent(SongLibrary.songFileName))))?.layout.form
+        check(exported?.map(\.chords) == ["Am:8", "Am:4 G:4 F:4 E:4"] && exported?.last?.part == 0, "the form is exported with the song")
         var packedPart = withChords
         packedPart.parts[0].chords = Array(engine2.store.partChords(song: cs.id, part: 0))
+        packedPart.form = form
         let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packedPart], percussion: [])))
         check(again.songs.first.map { ChordStep.encode($0.parts[0].chords) } == "Am:4 G:4 F:4 E:4", "the pack keeps the parts' chords")
+        check(again.songs.first?.form == form, "the pack keeps the song's form")
     } else { check(false, "song with part chords imports") }
 
     // "bassScales": the scale each bass note was written in, by file, in time / pitch order.

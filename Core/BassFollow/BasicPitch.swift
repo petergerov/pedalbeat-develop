@@ -44,13 +44,13 @@ final class BasicPitchEngine: @unchecked Sendable {
     init(threaded: Bool = true) {
         if threaded {
             inlineWorker = nil
-            let worker = BasicPitchWorker(shared: shared)
+            let worker = BasicPitchWorker(shared: shared, adaptive: true)
             let thread = Thread { worker.run() }
             thread.name = "PedalBeat Basic Pitch"
             thread.qualityOfService = .userInitiated
             thread.start()
         } else {
-            inlineWorker = BasicPitchWorker(shared: shared)
+            inlineWorker = BasicPitchWorker(shared: shared, adaptive: false)
         }
     }
 
@@ -138,7 +138,10 @@ private final class BasicPitchWorker: @unchecked Sendable {
     private var linear = [Float](repeating: 0, count: E.windowSamples)
     private var notes = [Float](repeating: 0, count: E.frames * E.pitches)
 
-    init(shared: BasicPitchShared) { self.shared = shared }
+    /// Live: run less often when the device is slow. Inline (tools, tests): a fixed cadence, so results
+    /// do not depend on the machine's load.
+    private let adaptive: Bool
+    init(shared: BasicPitchShared, adaptive: Bool) { self.shared = shared; self.adaptive = adaptive }
     deinit { if let s = session { basicpitch_ort_destroy(s) } }
 
     func run() {
@@ -249,7 +252,7 @@ private final class BasicPitchWorker: @unchecked Sendable {
             notes.withUnsafeMutableBufferPointer { basicpitch_ort_predict(session, a.baseAddress!, $0.baseAddress!) }
         } == 0
         let took = Date().timeIntervalSince(t0)
-        runEvery = max(Self.minRunEvery, Int(took / Self.maxDuty * E.sampleRate))
+        if adaptive { runEvery = max(Self.minRunEvery, Int(took / Self.maxDuty * E.sampleRate)) }
         guard ok else { return }
         // The frames `lagFrames` before the end, averaged.
         let next = shared.predSeq.load(ordering: .relaxed) + 1

@@ -351,6 +351,15 @@ public enum MIDISongImporter {
         /// The chords of the song with their share of it, e.g. ["Am": 0.4, "G": 0.3] (`SongData.chordProfile`):
         /// Bass Follow prefers these when it detects the player's chords.
         public var chords: [String: Float]?
+        /// One section of the song's form: name, the part whose groove plays there, chords ("Bm:4 F#:4 …").
+        public struct FormSection: Codable, Sendable, Equatable {
+            public var name: String
+            public var part: Int?
+            public var chords: String
+            public init(name: String, part: Int? = nil, chords: String) { self.name = name; self.part = part; self.chords = chords }
+        }
+        /// The song's form in order (`SongData.form`).
+        public var form: [FormSection]?
         /// Per bass file, the scale each note was written in (`BassScale` letters in time / pitch order),
         /// e.g. ["Groove A Bass.mid": "MM-m"]: Bass Follow keeps the notes' degrees in the live chord's scale.
         public var bassScales: [String: String]?
@@ -482,6 +491,8 @@ public enum MIDISongImporter {
         song.bassEnabled = layout.bassEnabled ?? true
         if let r = layout.bassRoot { song.bassRootPitchClass = ((r % 12) + 12) % 12 }
         if let c = layout.chords { song.chordProfile = LiveChord.profile(c) }
+        song.form = (layout.form ?? []).map { SongSection(name: $0.name, part: $0.part ?? -1, chords: ChordStep.parse($0.chords)) }
+            .filter { !$0.chords.isEmpty }
         return song
     }
 }

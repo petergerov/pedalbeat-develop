@@ -228,6 +228,7 @@ public final class DrumEngine: @unchecked Sendable {
 
     public init() {
         sequencer = Sequencer(store: store, synth: synth, bass: bass, bassFollow: bassFollow)
+        bassFollow.store = store
         scratchL = .allocate(capacity: maxFrames)
         scratchR = .allocate(capacity: maxFrames)
         scratchL.initialize(repeating: 0, count: maxFrames)
@@ -509,6 +510,13 @@ public final class DrumEngine: @unchecked Sendable {
     public var followKeyShift: Int { bassFollow.playedShift }
     /// UI: the next chord the song's chart expects (name, beats until it) and the trust (0…100; 100 =
     /// the bass changes on predicted beats). Nil without a chart.
+    /// UI: where in the song's form the player is: section name, bar (1-based), its bars. Nil when unknown.
+    public var followSection: (name: String, bar: Int, bars: Int)? {
+        guard let s = bassFollow.currentSection else { return nil }
+        let status = self.status
+        let names = store.formNames(song: status.song)
+        return (s.index < names.count ? names[s.index] : "Part", s.bar, s.bars)
+    }
     public var followPrediction: (next: String, inBeats: Int, trust: Int)? {
         let p = bassFollow.predictedNext
         guard p.code >= 0 else { return nil }

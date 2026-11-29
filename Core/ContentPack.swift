@@ -85,7 +85,8 @@ public enum ContentPack {
     static let magic: [UInt8] = Array("PBCP".utf8)
     /// 2: one bass line per fill. 3: each song's chord profile (`SongData.chordProfile`).
     /// 4: each bass note's scale (`BassScale`). 5: each part's chord progression (`PartData.chords`).
-    static let version: UInt32 = 5
+    /// 6: each song's form (`SongData.form`).
+    static let version: UInt32 = 6
 
     // MARK: Encoding
 
@@ -121,6 +122,16 @@ public enum ContentPack {
             } : []
             w.u8(UInt8(chords.count))
             for (i, q) in chords { w.u8(UInt8(i)); w.u8(q) }
+            // Form: sections with name, part and chords.
+            let form = s.form.prefix(Int(UInt16.max))
+            w.u8(UInt8(form.count & 0xFF)); w.u8(UInt8(form.count >> 8))
+            for sec in form {
+                w.string(sec.name)
+                w.u8(UInt8(bitPattern: Int8(clamping: sec.part)))
+                let steps = sec.chords.prefix(Int(UInt16.max))
+                w.u8(UInt8(steps.count & 0xFF)); w.u8(UInt8(steps.count >> 8))
+                for st in steps { w.u8(UInt8(bitPattern: st.root)); w.u8(st.quality.rawValue); w.u8(st.beats) }
+            }
         }
         w.u32(UInt32(c.percussion.count))
         for l in c.percussion {
@@ -194,6 +205,22 @@ public enum ContentPack {
                             profile[i] = Float(q) / 255
                         }
                         s.chordProfile = profile
+                    }
+                }
+                if v >= 6 {
+                    let n = Int(try r.u8()) | Int(try r.u8()) << 8
+                    for _ in 0..<n {
+                        let name = try r.string()
+                        let part = Int(Int8(bitPattern: try r.u8()))
+                        let k = Int(try r.u8()) | Int(try r.u8()) << 8
+                        var steps: [ChordStep] = []
+                        steps.reserveCapacity(k)
+                        for _ in 0..<k {
+                            let root = Int8(bitPattern: try r.u8())
+                            guard let q = ChordStep.Quality(rawValue: try r.u8()) else { throw PackError.badValue }
+                            steps.append(ChordStep(root: Int(root), quality: q, beats: Int(try r.u8())))
+                        }
+                        s.form.append(SongSection(name: name, part: part, chords: steps))
                     }
                 }
                 songs.append(s)

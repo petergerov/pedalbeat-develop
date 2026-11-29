@@ -132,6 +132,8 @@ final class Sequencer {
     /// Bass Follow prediction: song beats since the part started (-1 = before its first), and the last
     /// beat line counted (pattern and beat in it), so a beat line met twice counts once.
     private var partBeat = -1
+    /// Song beats since the song started (its intro and ending not counted), for the song form.
+    private var songBeat = -1
     private var lastBeatPattern: Int32 = -1
     private var lastBeatIndex = -1
     /// Shaker stack timing (`ShakerStack`): the layer shaker earlier (< 0) or later in ms, and its feel.
@@ -197,6 +199,7 @@ final class Sequencer {
         part = 0
         for i in 0..<SongStore.maxParts { nextFill[i] = 0 }
         partBeat = -1
+        songBeat = -1
         lastBeatPattern = -1
         bassFollow.setSongRoot(Int(rec.bassRoot))
         bassFollow.setSongChords(store.chordProfile(song: index))
@@ -796,8 +799,9 @@ final class Sequencer {
                         lastBeatPattern = pattern; lastBeatIndex = beatIndex
                         if state != .intro && state != .outro {
                             partBeat += 1
-                            bassFollow.onPartBeat(song: song, part: part, beat: partBeat, beatsPerBar: beatsPerBar,
-                                                  chords: store.partChords(song: song, part: part))
+                            songBeat += 1
+                            bassFollow.onPartBeat(song: song, part: part, beat: partBeat, songBeat: songBeat,
+                                                  beatsPerBar: beatsPerBar, chords: store.partChords(song: song, part: part))
                         }
                     }
                     bassFollow.applyOnBeat(beatInBar: beatInBar, beatsPerBar: beatsPerBar)

@@ -14,7 +14,9 @@ midi_songs_available.json. Writes into <out_dir>:
                       "chords" (each chord of the source with its share of the song, for Bass Follow) and
                       "bassScales" (per bass file, the scale each note was written in: M major, m minor, - chromatic);
                       each part gets "chords": its chord progression in order ("Bm:4 F#:4 …", chord:beats, one
-                      cycle from the start of the sections where its groove plays), for Bass Follow's prediction
+                      cycle from the start of the sections where its groove plays), for Bass Follow's prediction;
+                      and "form": the whole song in order, its sections (intro, verse 1, chorus 1, …) each with its
+                      chords and their lengths in beats and the part whose groove plays there
   shaker_songs/ tambourine_songs/ clap_songs/   copied unchanged
   songpack_report.md, songpack.json
 """
@@ -27,7 +29,7 @@ import shutil
 import statistics
 from collections import Counter
 
-from . import harmony, midiout, parts, quant, roles, smf, timemap
+from . import harmony, midiout, parts, quant, roles, smf, structure, timemap
 from .timemap import U
 
 PPQ = 480
@@ -258,11 +260,37 @@ def _analysis(path: str):
     lanes = roles.split_lanes(s)
     bass = next((l for l in lanes if l.role == "bass"), None)
     if not bass:
-        return s, None, None, None
+        return s, None, None, None, lanes
     tm = timemap.build(s, offset=0)          # extract_drums.py's grid starts at tick 0
     qb = quant.quantise(bass.notes, tm)
     h = harmony.analyse(tm, lanes, qb)
-    return s, tm, qb, h
+    return s, tm, qb, h, lanes
+
+
+SECTION_NAMES = {"intro": "Intro", "verse": "Verse", "chorus": "Chorus", "bridge": "Bridge", "outro": "Outro",
+                 "solo": "Solo", "part": "Part"}
+
+
+def song_form(st, h, part_of_bar, units_per_beat: int, beats_per_bar: int) -> list[dict]:
+    """The song's sections in order: name ("Verse 2"; numbered when the kind comes more than once), the
+    chords with their lengths in beats, and the part whose groove plays there (majority of its bars)."""
+    kinds = Counter(s.label for s in st.sections)
+    seen: Counter = Counter()
+    out = []
+    for sec in st.sections:
+        if sec.bars <= 0:
+            continue
+        name = SECTION_NAMES.get(sec.label, "Part")
+        seen[sec.label] += 1
+        if kinds[sec.label] > 1:
+            name += f" {seen[sec.label]}"
+        bars = list(range(sec.start, sec.end))
+        votes = Counter(p for p in (part_of_bar(b) for b in bars) if p is not None)
+        entry = {"name": name, "chords": encode_steps(beat_chords(h, bars, units_per_beat, beats_per_bar))}
+        if votes:
+            entry["part"] = votes.most_common(1)[0][0]
+        out.append(entry)
+    return out
 
 
 def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
@@ -283,7 +311,7 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
     if not src_path or not os.path.exists(src_path):
         res.reason = "no source MIDI"
         return finish()
-    s, tm, qb, h = _analysis(src_path)
+    s, tm, qb, h, lanes = _analysis(src_path)
     if h is None:
         res.reason = "no bass in the source"
         return finish()
@@ -406,6 +434,30 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
         if cycles:
             best = max(cycles, key=lambda c: (cycles[c], longest[c]))
             p["chords"] = encode_steps(list(best))
+
+    # The whole song: its sections in order with their chords, and the part playing in each.
+    src_of_tm = {}
+    for i in range(len(src_bars)):
+        b = tm_bar(i)
+        if b is not None:
+            src_of_tm[b] = i
+    part_sigs = []
+    for p, m in zip(lay["parts"], mains):
+        sigs = set(m.sigs)
+        for fn in p.get("fills", []):
+            sigs.update(DrumFile(os.path.join(song_dir, fn)).sigs)
+        part_sigs.append(sigs)
+
+    def part_of_bar(b: int):
+        i = src_of_tm.get(b)
+        if i is None:
+            return None
+        return next((k for k, sigs in enumerate(part_sigs) if src_sigs[i] in sigs), None)
+
+    st, _ = structure.analyse(tm, lanes, h)
+    form = song_form(st, h, part_of_bar, units_per_beat, beats_per_bar)
+    if any(any(not step.startswith("N:") for step in sec["chords"].split()) for sec in form):
+        lay["form"] = form
 
     # intro / ending: the bars extract_drums.py took (before the first / after the last groove bar)
     gbars = [i for i in range(len(src_bars)) if src_sigs[i] in groove_sigs and _musical(src_bars[i])]

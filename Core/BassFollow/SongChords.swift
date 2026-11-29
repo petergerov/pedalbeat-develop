@@ -73,3 +73,14 @@ public struct ChordStep: Sendable, Equatable {
         steps.map { "\($0.name):\($0.beats)" }.joined(separator: " ")
     }
 }
+
+/// One section of a song's form (laneextract, from the original MIDI): its name ("Verse 2"), the part
+/// whose groove plays there (-1 = none found) and its chords in order with their lengths in beats.
+public struct SongSection: Sendable, Equatable {
+    public var name: String
+    public var part: Int
+    public var chords: [ChordStep]
+    public init(name: String, part: Int = -1, chords: [ChordStep]) { self.name = name; self.part = part; self.chords = chords }
+    /// Length in beats.
+    public var beats: Int { chords.reduce(0) { $0 + Int($1.beats) } }
+}
