@@ -27,6 +27,8 @@ let config = option("config") ?? "full"
 let songLimit = option("songs").flatMap(Int.init) ?? 12
 let program = UInt8(option("program").flatMap(Int.init) ?? 25)
 let sr = 44100.0
+if let m = option("fast").flatMap(Float.init) { ChordPredictor.fastMargin = m }
+if let c = option("cautious").flatMap(Int.init) { BassFollow.unsureExtraConfirm = c }
 let dataDir = URL(fileURLWithPath: "../pedalbeat-data/midi-songs")
 
 // MARK: - MIDI file

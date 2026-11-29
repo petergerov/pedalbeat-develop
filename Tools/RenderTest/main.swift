@@ -1732,9 +1732,10 @@ do {
         }
         return commits
     }
-    let first = play(pr, beats: 0..<8)
-    check(first.isEmpty && !pr.confident, "no predictions before it heard changes come true")
-    _ = play(pr, beats: 8..<12)
+    // The first change (beat 4) is heard at beat 6: nothing is predicted before a change came true.
+    let first = play(pr, beats: 0..<6)
+    check(first.isEmpty && !pr.confident, "no predictions before a change came true")
+    _ = play(pr, beats: 6..<12)
     let later = play(pr, beats: 12..<40)
     check(pr.confident && pr.offset == 0 && later[16]?.name == "Am" && later[20]?.name == "G" && later[24]?.name == "F",
           "after two right changes it predicts each change on its beat: \(later.keys.sorted().prefix(4).map { "\($0):\(later[$0]!.name)" })")

@@ -83,7 +83,8 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
   (otherwise every prediction would be late).
 - Trust grows only with correctly predicted changes. With trust > 0 the detector prefers the expected
   chord (up to ×1.3, the next one just before it comes ×1.2).
-- **Sure** (today: 2 correct changes in a row, a clear alignment): the bass changes **on the predicted
+- **Sure** (2 correct changes in a row with a clear alignment, or 1 when the position is 3 points ahead
+  of any other): the bass changes **on the predicted
   beat**, without waiting for the detector — but only when every nearly as likely reading of the chart
   agrees on the coming chord (two identical choruses that continue differently: no guess).
 - While sure: a detected chord that does not fit the chart needs +5 confirmations; the position only
@@ -162,12 +163,26 @@ yet** (song start, places that do not fit the chart). Some songs reach 80–84 %
 Bear, Better Things To Do, Take It On the Run, Up Around the Bend); some almost nothing (Pour Some Sugar
 On Me 9 %: arrangement/analysis does not fit).
 
-### 7.3 Tuning in progress
+### 7.3 Tuning the unsure phase
 
-Variants against the unsure phase (same 12 songs): "sure sooner" (one correct change is enough when the
-position is 3 or 5 points ahead of any other: `ChordPredictor.fastMargin`) and "more careful while
-unsure" (+1 confirmation: `BassFollow.unsureExtraConfirm`). The result will be added here; today's
-default: off (∞ and 0).
+Variants against the wrong jumps while the prediction is unsure (same 12 songs as 7.2): "sure sooner"
+(one correct change is enough when the position is 3 or 5 points ahead of any other:
+`ChordPredictor.fastMargin`) and "more careful while unsure" (+1 confirmation:
+`BassFollow.unsureExtraConfirm`):
+
+| Variant | Bass right | Latency | Wrong jumps/min | of them while unsure |
+|---|---|---|---|---|
+| before (∞, 0) | 56.4 % | 0.95 s | 2.5 | 2.2 |
+| **F3: sure sooner (3 points)** | **56.9 %** | **0.94 s** | 2.4 | 2.1 |
+| F5: sure sooner (5 points) | 56.5 % | 0.95 s | 2.5 | 2.2 |
+| C1: more careful (+1) | 55.5 % | 0.97 s | 2.3 | 2.0 |
+| F3 + C1 | 56.0 % | 0.96 s | 2.2 | 1.9 |
+
+All within noise. Conclusion: the remaining wrong jumps do **not** come from the prediction becoming sure
+too slowly, but from places where it **cannot** become sure because the stored chart does not fit what is
+played there; then only the detector listens. Default now: F3 (`fastMargin` 3, `unsureExtraConfirm` 0),
+slightly ahead on all three counts. Next lever: the chart itself (see 10.2, 10.4) and how much of the
+time the prediction is sure (worth measuring).
 
 ## 8. Tools
 
@@ -194,7 +209,8 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 
 ## 10. Open / next steps
 
-1. Finish tuning the unsure phase (7.3) and set the default.
+1. Measure how much of each song the prediction is sure, and find where (and why) the chart does not fit
+   (7.3).
 2. **Real guitar recordings** of pack songs (own recordings) as test material: the most important
    missing piece.
 3. Rendered guitars (clean / distorted / acoustic, Karplus-Strong + amp) as training data, models per

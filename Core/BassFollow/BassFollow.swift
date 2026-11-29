@@ -31,6 +31,9 @@ final class BassFollow: @unchecked Sendable {
     /// prediction is sure of the chart (it changes the bass on its own): set on every beat.
     private var expectedNowCode = -1
     private var predictionSure = false
+    /// Extra confirmations a heard chord needs while the prediction has a chart but is not sure yet
+    /// (tuned with Tools/SongFollowEval).
+    nonisolated(unsafe) static var unsureExtraConfirm = 0
     /// The songs (their forms); set by the engine, which owns both (no reference counting on the audio thread).
     unowned(unsafe) var store: SongStore?
     private var predSong = -1, predPart = -1
@@ -138,6 +141,8 @@ final class BassFollow: @unchecked Sendable {
             let q = expectedNowCode / 12
             offChart = expectedNowCode % 12 != chord.root || (q != 2 && (q == 1) != chord.minor)
             if offChart { confirm += 5 }
+        } else if predictionEnabled, predictor.length > 0 {
+            confirm += Self.unsureExtraConfirm
         }
         follower.slowConfirmCount = max(1, confirm)
         follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25 && !offChart)

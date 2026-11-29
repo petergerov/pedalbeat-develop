@@ -36,6 +36,10 @@ final class ChordPredictor {
     /// How much better another reading of the chart must fit before a sure alignment moves (≈ three bars
     /// of chords that fit it and not the current one).
     static let stickyMargin: Float = 6
+    /// Sure after one right change (instead of two) when the reading fits this much better than any
+    /// other (`.infinity` = never). 3: on 12 songs (Tools/SongFollowEval) marginally better on all
+    /// counts (56.9 % vs 56.4 % right, 0.94 vs 0.95 s, 2.4 vs 2.5 wrong changes/min).
+    nonisolated(unsafe) static var fastMargin: Float = 3
     /// Alignment score per offset (beats added to the beat counter).
     private var score = [Float](repeating: 0, count: maxBeats)
     private(set) var offset = 0
@@ -141,8 +145,14 @@ final class ChordPredictor {
         return margin >= 1 ? 0.5 : 0.25
     }
 
+    /// Enough right changes heard: two, or one when the reading is far ahead of any other.
+    private var proven: Bool {
+        guard length > 0, silentBeats < 4 else { return false }
+        return (hits >= 2 && beatsHeard >= 8) || (hits >= 1 && beatsHeard >= 4 && margin >= Self.fastMargin)
+    }
+
     /// The bass may change on the predicted beat.
-    var confident: Bool { length > 0 && hits >= 2 && margin >= 1 && beatsHeard >= 8 && silentBeats < 4 }
+    var confident: Bool { proven && margin >= 1 }
 
     /// Song mode: the drums started part `part` at counter beat `beat` (the pedal): the starts of the
     /// sections where that part plays get likelier.
@@ -231,7 +241,7 @@ final class ChordPredictor {
         }
         // Changes on its own only when every reading of the chart nearly as likely as the best expects
         // the same chord now (two identical choruses: fine if both lead into the same chord).
-        guard hits >= 2, beatsHeard >= 8, silentBeats < 4 else { return nil }
+        guard proven else { return nil }
         let now = code(at: beat), before = code(at: prev)
         guard now >= 0, now != before else { return nil }
         let best = score[offset]
