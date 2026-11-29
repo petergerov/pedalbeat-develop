@@ -439,7 +439,8 @@ private struct SongMapView: View {
         let song = shownSong(engine, selected: selectedSong)
         let pos = engine.followChartPosition
         let known = status.state != .stopped && status.bassFollow && pos.beat >= 0
-        let sounding = status.bassFollow ? status.followChord : ""
+        let heard = status.bassFollow && status.state != .stopped ? status.followChord : ""
+        let sounding = heard == "—" ? "" : heard
         let shift = playerShift(engine, song: song)
         let bpb = max(1, pos.beatsPerBar)
         let form = engine.songForm(song)
@@ -512,17 +513,25 @@ private struct BarGrid: View {
     let sounding: String
 
     var body: some View {
+        let inCurrentBar = current.map { bars.indices.contains($0) && bars[$0].contains(sounding) } ?? false
         VStack(alignment: .leading, spacing: 4) {
-            Text(title + (times > 1 ? " ×\(times)" : "") + (current.map { " · bar \($0 + 1) of \(bars.count)" } ?? ""))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(Theme.dim)
+            HStack(spacing: 6) {
+                Text(title + (times > 1 ? " ×\(times)" : "") + (current.map { " · bar \($0 + 1) of \(bars.count)" } ?? ""))
+                    .foregroundStyle(Theme.dim)
+                if !sounding.isEmpty {
+                    Text("hearing \(sounding)").fontWeight(.semibold).foregroundStyle(Theme.accent)
+                }
+            }
+            .font(.caption2.monospacedDigit())
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 4)], alignment: .leading, spacing: 4) {
                 ForEach(bars.indices, id: \.self) { i in
                     let lit = i == current
                     HStack(spacing: 2) {
                         ForEach(bars[i].indices, id: \.self) { k in
                             let name = bars[i][k]
-                            let playing = !sounding.isEmpty && name == sounding && (current == nil || lit)
+                            // In the bar being played; if it is not there (position still a guess, or
+                            // the playing is ahead), wherever it is in the progression.
+                            let playing = !sounding.isEmpty && name == sounding && (lit || !inCurrentBar)
                             Text(name)
                                 .font(.caption.monospaced().weight(playing ? .bold : .regular))
                                 .padding(.horizontal, 3)

@@ -481,6 +481,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let percKitKey = "pedalbeat.percKitID"
     private let followKeyKey = "pedalbeat.followKey"
     private let bassLineKey = "pedalbeat.bassLine"
+    /// Written since Basic Pitch is the default chord model: a project without it saved Mixed only
+    /// because that was the default then, and gets Basic Pitch.
+    private let followModelKey = "pedalbeat.followModel"
 
     public override var fullState: [String: Any]? {
         get {
@@ -499,6 +502,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             state[followKeyKey] = Int(engine.parameter(.followKey))
             state[bassLineKey] = Int(engine.parameter(.bassLine))
+            state[followModelKey] = Int(engine.parameter(.chordTimbre).rounded())
             return state
         }
         set {
@@ -524,6 +528,11 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }
+            if let m = s[followModelKey] as? Int {
+                parameter(.chordTimbre)?.value = Float(m)
+            } else if Int(engine.parameter(.chordTimbre).rounded()) == ChordTimbre.mixed.rawValue {
+                parameter(.chordTimbre)?.value = Float(ChordTimbre.basicPitch.rawValue)
+            }
         }
     }
 

@@ -271,20 +271,130 @@ SECTION_NAMES = {"intro": "Intro", "verse": "Verse", "chorus": "Chorus", "bridge
                  "solo": "Solo", "part": "Part"}
 
 
+PHRASE_LENGTHS = (8, 16, 12, 4)   # chord phrase lengths in bars, in order of preference (most verses: 8)
+PHRASE_MATCH = 0.75               # share of equal bars for two phrases to be the same
+PHRASE_COVER = 0.6                # share of the middle bars in repeated phrases for the chords to name the form
+
+
+def _bar_chords(h, bars: list[int], units_per_beat: int, beats_per_bar: int) -> list[tuple]:
+    seq = beat_chords(h, bars, units_per_beat, beats_per_bar)
+    return [tuple(seq[i:i + beats_per_bar]) for i in range(0, len(seq), beats_per_bar)]
+
+
+def _same_phrase(a: list[tuple], b: list[tuple]) -> bool:
+    n = min(len(a), len(b))
+    if n == 0 or n < PHRASE_MATCH * max(len(a), len(b)):
+        return False
+    return sum(a[i] == b[i] for i in range(n)) >= PHRASE_MATCH * n
+
+
+def _phrases(secs, bar_chords, length: int):
+    """The sections cut into `length`-bar phrases (intro and outro whole, a short tail joins the phrase
+    before it), each with its kind (phrases with the same chords, in order of first appearance; None for
+    intro and outro), and the share of the middle bars that are in a kind that comes more than once."""
+    chunks = []
+    for sec in secs:
+        bars = list(range(sec.start, sec.end))
+        if sec.label in ("intro", "outro"):
+            chunks.append([sec.label, bars, None])
+            continue
+        pieces = [bars[k:k + length] for k in range(0, len(bars), length)]
+        if len(pieces) > 1 and len(pieces[-1]) < length // 2:
+            tail = pieces.pop()
+            pieces[-1] += tail
+        chunks += [[sec.label, piece, None] for piece in pieces]
+    kinds: list[list[tuple]] = []
+    for c in chunks:
+        if c[0] in ("intro", "outro"):
+            continue
+        chords = bar_chords(c[1])
+        k = next((i for i, ref in enumerate(kinds) if _same_phrase(chords, ref)), None)
+        if k is None:
+            kinds.append(chords)
+            k = len(kinds) - 1
+        c[2] = k
+    # A kind always followed by the same other kind (and that one always after it) is one longer phrase:
+    # the two halves of a 16-bar verse.
+    changed = True
+    while changed:
+        changed = False
+        for a in range(len(kinds)):
+            idx = [i for i, c in enumerate(chunks) if c[2] == a]
+            if len(idx) < 2 or any(i + 1 >= len(chunks) for i in idx):
+                continue
+            b = chunks[idx[0] + 1][2]
+            if b is None or b == a or any(chunks[i + 1][2] != b or chunks[i + 1][1][0] != chunks[i][1][-1] + 1
+                                          for i in idx):
+                continue
+            if sum(c[2] == b for c in chunks) != len(idx):
+                continue
+            for i in reversed(idx):
+                chunks[i][1] += chunks[i + 1][1]
+                del chunks[i + 1]
+            changed = True
+            break
+    used = sorted({c[2] for c in chunks if c[2] is not None}, key=lambda k: next(i for i, c in enumerate(chunks) if c[2] == k))
+    renum = {k: i for i, k in enumerate(used)}
+    for c in chunks:
+        if c[2] is not None:
+            c[2] = renum[c[2]]
+    kinds = [None] * len(used)
+    count = Counter(c[2] for c in chunks if c[2] is not None)
+    middle = sum(len(c[1]) for c in chunks if c[2] is not None)
+    covered = sum(len(c[1]) for c in chunks if c[2] is not None and count[c[2]] > 1)
+    return chunks, len(kinds), count, covered / middle if middle else 0.0
+
+
 def song_form(st, h, part_of_bar, units_per_beat: int, beats_per_bar: int) -> list[dict]:
     """The song's sections in order: name ("Verse 2"; numbered when the kind comes more than once), the
-    chords with their lengths in beats, and the part whose groove plays there (majority of its bars)."""
-    kinds = Counter(s.label for s in st.sections)
+    chords with their lengths in beats, and the part whose groove plays there (majority of its bars).
+
+    The structure analysis finds where sections start and the intro and outro, but often not which
+    are verses and which choruses (it goes by the arrangement, and lumps a verse and its chorus into one
+    section). So the sections between intro and outro are cut into chord phrases (8 bars, else 16, 12
+    or 4, the first that explains the song; a phrase always followed by the same other one joins it);
+    phrases with the same chords are the same kind: the first kind that comes
+    again is the Verse, the second the Chorus, further repeated ones Part, one-off ones Bridge (the
+    first) or Part; runs of the same kind are one section. When the phrases do not explain the song
+    (fewer than two repeated kinds, or less than 60 % of it in repeated ones) it keeps the analysis' sections."""
+    secs = [sec for sec in st.sections if sec.bars > 0]
+    bar_chords = lambda bars: _bar_chords(h, bars, units_per_beat, beats_per_bar)  # noqa: E731
+    best = None
+    for length in PHRASE_LENGTHS:
+        chunks, n_kinds, count, cover = _phrases(secs, bar_chords, length)
+        repeated = [k for k in range(n_kinds) if count[k] > 1]
+        if len(repeated) < 2 or cover < PHRASE_COVER:
+            continue
+        best = (cover, chunks, n_kinds, repeated)
+        break
+    if best is not None:
+        _, chunks, n_kinds, repeated = best
+        names = {k: (["verse", "chorus"][i] if i < 2 else "part") for i, k in enumerate(repeated)}
+        bridge_used = False
+        for k in range(n_kinds):
+            if k not in names:
+                names[k] = "part" if bridge_used else "bridge"
+                bridge_used = True
+        for c in chunks:
+            if c[2] is not None:
+                c[0] = names[c[2]]
+    else:
+        chunks = [[sec.label, list(range(sec.start, sec.end)), -1 - i] for i, sec in enumerate(secs)]
+    # Runs of one kind (and one phrase kind) become one section.
+    merged = []
+    for label, bars, k in chunks:
+        if merged and merged[-1][0] == label and merged[-1][2] == k and merged[-1][1][-1] + 1 == bars[0]:
+            merged[-1][1] += bars
+        else:
+            merged.append([label, list(bars), k])
+    total = Counter(m[0] for m in merged)
     seen: Counter = Counter()
     out = []
-    for sec in st.sections:
-        if sec.bars <= 0:
-            continue
-        name = SECTION_NAMES.get(sec.label, "Part")
-        seen[sec.label] += 1
-        if kinds[sec.label] > 1:
-            name += f" {seen[sec.label]}"
-        bars = list(range(sec.start, sec.end))
+    for label, bars, _ in merged:
+        name = SECTION_NAMES.get(label, "Part")
+        seen[label] += 1
+        if total[label] > 1:
+            name += f" {seen[label]}"
         votes = Counter(p for p in (part_of_bar(b) for b in bars) if p is not None)
         entry = {"name": name, "chords": encode_steps(beat_chords(h, bars, units_per_beat, beats_per_bar))}
         if votes:

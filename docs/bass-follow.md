@@ -59,9 +59,19 @@ Per song in `song.json` and in the pack (format 3–6):
 | part `chords` | the part's chord progression in order (`"Bm:4 F#:4 …"`) | from 5 | 1490 / 1649 parts |
 | `form` | the whole song: sections (Intro, Verse 1, Chorus 1, Bridge …) with chords + lengths in beats + part | from 6 | 869 / 933 songs, avg. 12 sections, 104 bars |
 
-Limits: section names are guesses of the structure analysis (a solo is not detected and is called
-"Part"/"Bridge"); for the prediction only chords and lengths matter. The chord analysis of the MIDI
-arrangement is not perfect (Hotel California: a few chords off).
+How the sections are named (`songbass.song_form`): the structure analysis gives where sections start
+and the intro and outro, but it goes by the arrangement and often lumps a verse and its chorus into one
+section, or calls verses choruses (Hotel California). So the sections between intro and outro are cut
+into chord phrases: 8 bars, else 16, 12 or 4 (the first length where at least two kinds of phrase repeat
+and repeated phrases cover ≥ 60 % of the middle); a short tail joins the phrase before it; phrases with
+≥ 75 % equal bars are the same kind; a kind always followed by the same other kind joins it (the two
+halves of a 16-bar verse). The first repeated kind is the **Verse**, the second the **Chorus**, further
+repeated ones **Part**, the first one-off **Bridge**, later one-offs Part; runs of one kind are one
+section. Where the phrases do not explain the song, the analysis' sections stay. Examples: Hotel
+California → Intro, Verse (16), Chorus (8), Verse, Chorus, Bridge, Verse (solo); All My Loving → Intro,
+Verse (32), Chorus, Bridge, Verse, Chorus, Outro. Songs with irregular phrases (Can't Buy Me Love) still
+come out fragmented. A solo over verse chords is a Verse. For the prediction only chords and lengths
+matter. The chord analysis of the MIDI arrangement is not perfect (Hotel California: a few chords off).
 
 ## 4. Using the song knowledge
 
@@ -113,9 +123,11 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 - **Root**: Auto / C … B / Learn; the song's key next to it.
 - **Song map**: the kinds of sections the song has, each once in the order they first come (Intro ·
   Verse · Chorus · Bridge · Outro, no numbers or repeats), the one being played lit. Below it only that
-  section's chord progression, one round of it ("Verse ×4 · bar 2 of 4"), the current bar outlined and the
-  sounding chord lit. While the position is not known yet: the progression of the part being played, the
-  sounding chord lit wherever it is.
+  section's chord progression, one round of it ("Verse ×4 · bar 2 of 4 · hearing Am"), the current bar
+  outlined and the sounding chord lit (in the current bar, or wherever it is in the progression when it
+  is not there). While the position is not known yet: the progression of the part being played.
+- Projects saved before Basic Pitch was the default (with the old default Mixed) open with Basic Pitch;
+  the model is saved with the project since (`pedalbeat.followModel`).
 - **Bass Line**: Simple / Song Bass Line (auto).
 
 ## 7. Measurements
