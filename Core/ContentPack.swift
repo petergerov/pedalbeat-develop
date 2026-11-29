@@ -83,7 +83,10 @@ public enum ContentPack {
     public enum PackError: Error { case notAPack, unsupportedVersion(Int), truncated, badValue }
 
     static let magic: [UInt8] = Array("PBCP".utf8)
-    static let version: UInt32 = 2
+    /// 2: one bass line per fill. 3: each song's chord profile (`SongData.chordProfile`).
+    /// 4: each bass note's scale (`BassScale`). 5: each part's chord progression (`PartData.chords`).
+    /// 6: each song's form (`SongData.form`).
+    static let version: UInt32 = 6
 
     // MARK: Encoding
 
@@ -107,6 +110,27 @@ public enum ContentPack {
                 for f in p.fills { w.pattern(f) }
                 w.bass(p.bass)
                 for k in 0..<p.fills.count { w.bass(k < p.fillBass.count ? p.fillBass[k] : nil) }
+                let steps = p.chords.prefix(Int(UInt16.max))
+                w.u8(UInt8(steps.count & 0xFF)); w.u8(UInt8(steps.count >> 8))
+                for st in steps { w.u8(UInt8(bitPattern: st.root)); w.u8(st.quality.rawValue); w.u8(st.beats) }
+            }
+            // Chord profile: the chords it plays, each with its share in 1/255 of the most played one.
+            let peak = s.chordProfile.max() ?? 0
+            let chords = peak > 0 ? s.chordProfile.prefix(24).enumerated().compactMap { i, v -> (Int, UInt8)? in
+                let q = Int((v / peak * 255).rounded())
+                return q > 0 ? (i, UInt8(min(q, 255))) : nil
+            } : []
+            w.u8(UInt8(chords.count))
+            for (i, q) in chords { w.u8(UInt8(i)); w.u8(q) }
+            // Form: sections with name, part and chords.
+            let form = s.form.prefix(Int(UInt16.max))
+            w.u8(UInt8(form.count & 0xFF)); w.u8(UInt8(form.count >> 8))
+            for sec in form {
+                w.string(sec.name)
+                w.u8(UInt8(bitPattern: Int8(clamping: sec.part)))
+                let steps = sec.chords.prefix(Int(UInt16.max))
+                w.u8(UInt8(steps.count & 0xFF)); w.u8(UInt8(steps.count >> 8))
+                for st in steps { w.u8(UInt8(bitPattern: st.root)); w.u8(st.quality.rawValue); w.u8(st.beats) }
             }
         }
         w.u32(UInt32(c.percussion.count))
@@ -131,7 +155,8 @@ public enum ContentPack {
             var r = Reader(raw)
             guard try r.bytes(4) == magic else { throw PackError.notAPack }
             let v = try r.u32()
-            guard v == 1 || v == version else { throw PackError.unsupportedVersion(Int(v)) }
+            guard (1...version).contains(v) else { throw PackError.unsupportedVersion(Int(v)) }
+            r.version = v
             var songs: [SongData] = []
             let songCount = try r.count()
             songs.reserveCapacity(songCount)
@@ -151,7 +176,17 @@ public enum ContentPack {
                     let bass = try r.bass()
                     // Version 2 adds one bass line per fill, after the groove's.
                     let fillBass: [BassPattern?] = v >= 2 ? try fills.map { _ in try r.bass() } : []
-                    parts.append(PartData(main: main, fills: fills, bass: bass, fillBass: fillBass))
+                    var part = PartData(main: main, fills: fills, bass: bass, fillBass: fillBass)
+                    if v >= 5 {
+                        let n = Int(try r.u8()) | Int(try r.u8()) << 8
+                        part.chords.reserveCapacity(n)
+                        for _ in 0..<n {
+                            let root = Int8(bitPattern: try r.u8())
+                            guard let q = ChordStep.Quality(rawValue: try r.u8()) else { throw PackError.badValue }
+                            part.chords.append(ChordStep(root: Int(root), quality: q, beats: Int(try r.u8())))
+                        }
+                    }
+                    parts.append(part)
                 }
                 guard !parts.isEmpty, barTicks > 0, beatTicks > 0 else { throw PackError.badValue }
                 var s = SongData(name: name, genre: genre, tempo: tempo, timeSignature: sig, barTicks: barTicks,
@@ -160,6 +195,34 @@ public enum ContentPack {
                                  isUser: flags & 8 != 0, key: key, bassRootPitchClass: root)
                 s.bassEnabled = flags & 4 != 0
                 s.introBass = introBass; s.transitionBass = transitionBass; s.outroBass = outroBass
+                if v >= 3 {
+                    let n = Int(try r.u8())
+                    if n > 0 {
+                        var profile = [Float](repeating: 0, count: 24)
+                        for _ in 0..<n {
+                            let i = Int(try r.u8()), q = try r.u8()
+                            guard i < 24 else { throw PackError.badValue }
+                            profile[i] = Float(q) / 255
+                        }
+                        s.chordProfile = profile
+                    }
+                }
+                if v >= 6 {
+                    let n = Int(try r.u8()) | Int(try r.u8()) << 8
+                    for _ in 0..<n {
+                        let name = try r.string()
+                        let part = Int(Int8(bitPattern: try r.u8()))
+                        let k = Int(try r.u8()) | Int(try r.u8()) << 8
+                        var steps: [ChordStep] = []
+                        steps.reserveCapacity(k)
+                        for _ in 0..<k {
+                            let root = Int8(bitPattern: try r.u8())
+                            guard let q = ChordStep.Quality(rawValue: try r.u8()) else { throw PackError.badValue }
+                            steps.append(ChordStep(root: Int(root), quality: q, beats: Int(try r.u8())))
+                        }
+                        s.form.append(SongSection(name: name, part: part, chords: steps))
+                    }
+                }
                 songs.append(s)
             }
             var layers: [Layer] = []
@@ -204,13 +267,15 @@ public enum ContentPack {
             guard let b else { i32(0); return }
             i32(Int32(max(b.length, 1)))
             u32(UInt32(b.events.count))
-            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks) }
+            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks); u8(e.scale.rawValue) }
         }
     }
 
     private struct Reader {
         let raw: UnsafeRawBufferPointer
         var pos = 0
+        /// Pack format version (set once read): older packs have fewer fields.
+        var version: UInt32 = 1
         init(_ raw: UnsafeRawBufferPointer) { self.raw = raw }
 
         mutating func take(_ n: Int) throws -> Int {
@@ -256,7 +321,9 @@ public enum ContentPack {
             var events: [BassEvent] = []
             events.reserveCapacity(n)
             for _ in 0..<n {
-                events.append(BassEvent(tick: try i32(), note: try u8(), velocity: try u8(), durationTicks: try i32()))
+                var e = BassEvent(tick: try i32(), note: try u8(), velocity: try u8(), durationTicks: try i32())
+                if version >= 4 { e.scale = BassScale(rawValue: try u8()) ?? .unknown }
+                events.append(e)
             }
             return BassPattern(events: events, length: length)
         }

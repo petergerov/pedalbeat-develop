@@ -130,6 +130,48 @@ final class ChordDetector: @unchecked Sendable {
     /// When nil, mode is inferred from the first stable chords; otherwise forced.
     var preferMinorKey: Bool? = nil
 
+    // Song chord prior: how much of the song (its original MIDI) each chord takes, index root +
+    // (minor ? 12 : 0), max 1; all zero = unknown song, no prior. The player may be in another key
+    // (capo): `songShift` is learned from the locked chords, and the prior only gets its full
+    // strength while the locked chords fit the song (`songFit`).
+    private var songChords = [Float](repeating: 0, count: 24)
+    private var hasSongChords = false
+    /// Semitones the player is above the song's written key.
+    private(set) var songShift = 0 { didSet { shiftPub.value = songShift } }
+    private let shiftPub = AtomicInt(0)
+    /// `songShift` for the UI (any thread).
+    var publishedSongShift: Int { shiftPub.value }
+    /// A shift the player set (their root), nil = learned from the locked chords.
+    private var fixedShift: Int?
+    // Prediction (`ChordPredictor`): the chord the chart expects now and the next one when it comes
+    // within a beat, in the player's key (root + 12 × quality: 0 major, 1 minor, 2 power; -1 none),
+    // and how far to trust them (0…1).
+    private var expectedNow: Int16 = -1
+    private var expectedNext: Int16 = -1
+    private var expectTrust: Float = 0
+
+    /// The chord locked now (nil before the first).
+    var lockedChord: LiveChord? { locked }
+
+    /// The prediction's expectation for the next beat (audio thread).
+    func setExpectation(now: Int16, next: Int16, trust: Float) {
+        expectedNow = now; expectedNext = next; expectTrust = min(max(trust, 0), 1)
+    }
+
+    /// Prior factor from the prediction: the expected chord up to ×1.3, the next one (just before it
+    /// comes) ×1.2, others down to ×0.9, scaled by the trust.
+    private func predictionBoost(_ c: LiveChord) -> Float {
+        guard expectTrust > 0 else { return 1 }
+        func fits(_ e: Int16) -> Bool { e >= 0 && Int(e % 12) == c.root && (e / 12 == 2 || (e / 12 == 1) == c.minor) }
+        if fits(expectedNow) { return 1 + 0.3 * expectTrust }
+        if fits(expectedNext) { return 1 + 0.2 * expectTrust }
+        return 1 - 0.1 * expectTrust
+    }
+    private var shiftScore = [Float](repeating: 0, count: 12)
+    private var songLocks = 0
+    /// How well the recent locked chords fit the song (0…1, smoothed).
+    private(set) var songFit: Float = 0.5
+
     private var locked: LiveChord?
     private var candidate: LiveChord?
     private var candidateCount = 0
@@ -139,8 +181,36 @@ final class ChordDetector: @unchecked Sendable {
     private var keyMinor = true
     private var history = [Int]()
     private let ensemble = ChordEnsemble()
-    private let solitito = SolititoChordEngine()
-    private let timbreCode = AtomicInt(ChordTimbre.mixed.rawValue)
+    private let solitito: SolititoChordEngine
+    private let basicPitch: BasicPitchEngine
+    /// Model runs published so far (tools: is the worker alive?).
+    var basicPitchRuns: Int { basicPitch.predictionCount }
+    private var basicPitchSeq = 0
+    private let basicPitchNotes = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
+    /// P(chord) of the newest Basic Pitch frame (as for Solitito), index root + (minor ? 12 : 0).
+    private var basicPitchProb = [Float](repeating: 0, count: 24)
+    private var basicPitchScore = [Float](repeating: 0, count: 24)
+
+    /// Basic Pitch path settings (tuned with Tools/ChordEval on GuitarSet; see `BasicPitchTuning`).
+    struct BasicPitchTuning {
+        /// Share of a new frame in the smoothed chroma / bass near an onset and while a chord is held.
+        var onsetBlend: Float = 0.8
+        var sustainBlend: Float = 0.5
+        /// Model runs a change must hold for, near an onset / while held.
+        var confirmOnset = 2
+        var confirmSustain = 3
+        /// Extra score margin a change needs while a chord is held (no onset).
+        var sustainMargin: Float = 0.35
+        /// Sharpness of the chord probabilities (softer = steadier: 10 → 6 cut wrong changes by a third).
+        var temperature: Float = 6
+        /// How much the notes must change (L1 between the new and the smoothed chroma, 0…2) for an
+        /// energy onset to count as a harmonic one: re-strumming the same chord is no onset.
+        /// 0.4 (with temperature 6): wrong changes −76 % on a GuitarSet tuning set, ~0.2 s slower.
+        var novelty: Float = 0.4
+    }
+    nonisolated(unsafe) static var basicPitchTuning = BasicPitchTuning()
+    /// Default Basic Pitch: the best on every measurement (docs/bass-follow.md, 7).
+    private let timbreCode = AtomicInt(ChordTimbre.basicPitch.rawValue)
     private var appliedTimbre = ChordTimbre.mixed.rawValue
     /// Whether `applyTimbre` saw Solitito ready (it loads on first use, in the background).
     private var appliedSolititoReady = false
@@ -170,6 +240,12 @@ final class ChordDetector: @unchecked Sendable {
     var isSolititoActive: Bool {
         appliedTimbre == ChordTimbre.solititoGuitar.rawValue && appliedSolititoReady
     }
+    /// True while the Basic Pitch front end is active.
+    var isBasicPitchActive: Bool {
+        appliedTimbre == ChordTimbre.basicPitch.rawValue && appliedSolititoReady
+    }
+    /// A model front end that reports every ~0.1 s (Solitito, Basic Pitch) rather than every hop.
+    var isFrameModelActive: Bool { isSolititoActive || isBasicPitchActive }
 
     var lastChordName: String {
         let c = chordCode.value
@@ -185,7 +261,11 @@ final class ChordDetector: @unchecked Sendable {
         return names[c % 12]
     }
 
-    init() {
+    /// `offline`: the model front ends run on the caller's thread (tools, tests), not a worker.
+    init(offline: Bool = false) {
+        solitito = SolititoChordEngine(threaded: !offline)
+        basicPitch = BasicPitchEngine(threaded: !offline)
+        basicPitchNotes.initialize(repeating: 0, count: BasicPitchEngine.pitches)
         fifo = .allocate(capacity: Self.windowSize)
         frame = .allocate(capacity: Self.windowSize)
         window = .allocate(capacity: Self.windowSize)
@@ -196,7 +276,7 @@ final class ChordDetector: @unchecked Sendable {
     }
 
     deinit {
-        fifo.deallocate(); frame.deallocate(); window.deallocate()
+        fifo.deallocate(); frame.deallocate(); window.deallocate(); basicPitchNotes.deallocate()
     }
 
     func setSampleRate(_ sr: Double) {
@@ -205,6 +285,7 @@ final class ChordDetector: @unchecked Sendable {
         sampleRate = Float(host / Double(decimation))
         rebuildGoertzel(sampleRate: sampleRate)
         solitito.setSampleRate(sr)
+        basicPitch.setSampleRate(sr)
         reset()
     }
 
@@ -230,9 +311,96 @@ final class ChordDetector: @unchecked Sendable {
         blockSumSq = 0
         blockCount = 0
         solititoSeq = solitito.predictionCount
+        basicPitchSeq = basicPitch.predictionCount
+        for i in 0..<24 { basicPitchProb[i] = 0 }
         ensemble.reset()
         solitito.reset()
+        basicPitch.reset()
         fifo.update(repeating: 0, count: Self.windowSize)
+    }
+
+    /// The song's chord profile (24 values, any scale; all zero = none). Allocation-free, so the
+    /// sequencer can call it on the audio thread when a song loads. Starts a new key-shift estimate.
+    func setSongChords(_ profile: UnsafeBufferPointer<Float>) {
+        var peak: Float = 0
+        for i in 0..<min(24, profile.count) { peak = max(peak, profile[i]) }
+        hasSongChords = peak > 1e-6
+        for i in 0..<24 { songChords[i] = hasSongChords && i < profile.count ? max(profile[i], 0) / peak : 0 }
+        if hasSongChords {
+            // The song's mode decides the key prior (its tonic is `songRoot`).
+            let t = ((songRoot % 12) + 12) % 12
+            preferMinorKey = songChords[t + 12] > songChords[t]
+            keyTonic = -1
+        }
+        songShift = 0
+        fixedShift = nil
+        songLocks = 0
+        songFit = 0.5
+        for k in 0..<12 { shiftScore[k] = 0 }
+    }
+
+    /// The player's key shift (0…11 semitones above the written key), nil = learn it from the chords.
+    func setFixedShift(_ k: Int?) {
+        fixedShift = k.map { (($0 % 12) + 12) % 12 }
+        if let k = fixedShift, k != songShift {
+            songShift = k
+            keyTonic = -1   // the key prior moves along
+        }
+        if fixedShift != nil { songFit = max(songFit, 0.67) }   // trusted: full prior strength
+    }
+
+    /// The pitch class sounding most as a root right now: the strongest low pitch class, else the
+    /// strongest of all (a single note or a chord played to set the root). Nil while silent.
+    var currentRootEstimate: Int? {
+        guard silenceHops == 0 else { return nil }
+        var b = 0, c = 0
+        for i in 1..<12 {
+            if hangBass[i] > hangBass[b] { b = i }
+            if hangChroma[i] > hangChroma[c] { c = i }
+        }
+        if hangBass[b] > 0.15 { return b }
+        return hangChroma[c] > 0.12 ? c : nil
+    }
+
+    /// Share of the song that `c` takes (0…1 relative to its most played chord), at the learned
+    /// key shift; nil without a song profile.
+    func songWeight(_ c: LiveChord) -> Float? {
+        guard hasSongChords else { return nil }
+        return songChords[(((c.root - songShift) % 12) + 12) % 12 + (c.minor ? 12 : 0)]
+    }
+
+    /// Prior factor: chords of the song up to ×1.4, chords it never plays ×0.62, at a strength that
+    /// follows how well the playing fits the song.
+    private func songBoost(_ c: LiveChord) -> Float {
+        guard let w = songWeight(c) else { return 1 }
+        let full = 0.62 + 0.78 * w.squareRoot()
+        let strength = min(max(songFit * 1.5, 0.35), 1)
+        return 1 + strength * (full - 1)
+    }
+
+    /// A score weighted by a prior factor: model scores can be negative (logits), and a factor above 1
+    /// must still make a score better, not more negative.
+    private static func weighted(_ score: Float, by factor: Float) -> Float {
+        score >= 0 ? score * factor : score / factor
+    }
+
+    /// After a lock: learn the key shift (the shift under which the recent chords are most the song's).
+    func learnSongShift(_ c: LiveChord) {
+        guard hasSongChords else { return }
+        songLocks += 1
+        for k in 0..<12 {
+            let w = songChords[(((c.root - k) % 12) + 12) % 12 + (c.minor ? 12 : 0)]
+            shiftScore[k] = shiftScore[k] * 0.8 + logf(0.03 + w)
+        }
+        if songLocks >= 4 && fixedShift == nil {
+            var best = songShift
+            for k in 0..<12 where shiftScore[k] > shiftScore[best] { best = k }
+            if best != songShift && shiftScore[best] > shiftScore[songShift] + 1.5 {
+                songShift = best
+                keyTonic = -1   // the key prior moves along
+            }
+        }
+        songFit = songFit * 0.7 + 0.3 * min(1, (songWeight(c) ?? 0) * 2)
     }
 
     /// Tests: drop trained ML and use triad templates only.
@@ -247,14 +415,16 @@ final class ChordDetector: @unchecked Sendable {
         } else if code == ChordTimbre.solititoGuitar.rawValue, solitito.isReady != appliedSolititoReady {
             // Model finished loading: switch the priors over without dropping its context.
             applyTimbre(.solititoGuitar, force: false)
+        } else if code == ChordTimbre.basicPitch.rawValue, basicPitch.isReady != appliedSolititoReady {
+            applyTimbre(.basicPitch, force: false)
         }
     }
 
     private func applyTimbre(_ t: ChordTimbre, force: Bool) {
-        let wasSolitito = isSolititoActive
+        let wasSolitito = isFrameModelActive
         appliedTimbre = t.rawValue
-        appliedSolititoReady = solitito.isReady
-        if t == .solititoGuitar {
+        appliedSolititoReady = t == .basicPitch ? basicPitch.isReady : solitito.isReady
+        if t == .solititoGuitar || t == .basicPitch {
             if appliedSolititoReady {
                 ensemble.useTemplatesOnly() // priors still use templates when Solitito locked
             } else if let m = ChordMLWeights.model(for: .guitar) {
@@ -268,14 +438,17 @@ final class ChordDetector: @unchecked Sendable {
         if force {
             ensemble.reset()
             solitito.reset()
+            basicPitch.reset()
         }
-        if isSolititoActive != wasSolitito {
+        if isFrameModelActive != wasSolitito {
             // Features came from the other front end; keep `locked` so the bass holds.
             for i in 0..<12 { chroma[i] = 0; hangChroma[i] = 0; bassPC[i] = 0; hangBass[i] = 0 }
             for i in 0..<24 { solititoProb[i] = 0 }
             candidate = nil
             candidateCount = 0
             solititoSeq = solitito.predictionCount
+            basicPitchSeq = basicPitch.predictionCount
+            for i in 0..<24 { basicPitchProb[i] = 0 }
         }
     }
 
@@ -305,9 +478,14 @@ final class ChordDetector: @unchecked Sendable {
 
         // Feeding Solitito also asks it to load; the Guitar model covers until it is ready.
         if chordTimbre == .solititoGuitar { solitito.process(left: left, right: right, frames: frames) }
+        if chordTimbre == .basicPitch { basicPitch.process(left: left, right: right, frames: frames) }
         if isSolititoActive {
             trackSolititoOnsets(sumSq: sumSq, frames: frames)
             return processSolitito()
+        }
+        if isBasicPitchActive {
+            trackSolititoOnsets(sumSq: sumSq, frames: frames)
+            return processBasicPitch()
         }
 
         var published: LiveChord?
@@ -451,10 +629,76 @@ final class ChordDetector: @unchecked Sendable {
         return stabilize(adjusted, nearOnset: nearOnset)
     }
 
+    /// Basic Pitch path: one decision per model run. Chroma from the note activations (what sounds, not
+    /// its overtones), bass from the lowest notes that clearly sound; chords scored by their tones against
+    /// the rival third and the notes outside them, then the same priors and stabilizing as the others.
+    private func processBasicPitch() -> LiveChord? {
+        guard let seq = basicPitch.latestNotes(after: basicPitchSeq, into: basicPitchNotes) else { return nil }
+        basicPitchSeq = seq
+        var nearOnset = hopsSinceOnset <= Self.solititoOnsetHops
+        for i in 0..<12 { chroma[i] = 0; bassPC[i] = 0 }
+        var lowest = -1
+        var peak: Float = 0
+        for p in 0..<BasicPitchEngine.pitches {
+            let a = basicPitchNotes[p]
+            peak = max(peak, a)
+            if a > 0.3 && lowest < 0 { lowest = p }
+            chroma[(p + BasicPitchEngine.lowestMIDI) % 12] += max(0, a - 0.08)
+        }
+        if lowest >= 0 {
+            // The lowest sounding note and the ones just above it, fading over an octave.
+            for p in lowest..<min(lowest + 12, BasicPitchEngine.pitches) {
+                bassPC[(p + BasicPitchEngine.lowestMIDI) % 12] += basicPitchNotes[p] * expf(-Float(p - lowest) / 4)
+            }
+        }
+        guard silenceHops < Self.holdSilenceHops, peak > 0.25 else { return locked }
+        normalize(&chroma)
+        normalize(&bassPC)
+        // An onset only opens the window for quick changes when the notes changed too.
+        var change: Float = 0
+        var hangSum: Float = 0
+        for i in 0..<12 { change += abs(chroma[i] - hangChroma[i]); hangSum += hangChroma[i] }
+        if hangSum > 1e-6 && change < Self.basicPitchTuning.novelty && locked != nil { nearOnset = false }
+        let a: Float = nearOnset ? Self.basicPitchTuning.onsetBlend : Self.basicPitchTuning.sustainBlend
+        for i in 0..<12 {
+            hangChroma[i] = hangChroma[i] * (1 - a) + chroma[i] * a
+            hangBass[i] = hangBass[i] * (1 - a) + bassPC[i] * a
+        }
+        var maxS: Float = -.infinity
+        for c in 0..<24 {
+            let r = c % 12, minor = c >= 12
+            let third = (r + (minor ? 3 : 4)) % 12, rival = (r + (minor ? 4 : 3)) % 12, fifth = (r + 7) % 12
+            var outside: Float = 0
+            for i in 0..<12 where i != r && i != third && i != fifth { outside += hangChroma[i] }
+            // Sevenths and sixths are common colour tones: they cost less than other notes.
+            let colour = hangChroma[(r + 10) % 12] + hangChroma[(r + 11) % 12] + hangChroma[(r + 9) % 12]
+            let s = hangChroma[r] + 0.9 * hangChroma[third] + 0.7 * hangChroma[fifth]
+                - 0.8 * hangChroma[rival] - 0.35 * (outside - colour) - 0.15 * colour + 0.4 * hangBass[r]
+            basicPitchScore[c] = s
+            maxS = max(maxS, s)
+        }
+        var sum: Float = 0
+        let temp = Self.basicPitchTuning.temperature
+        for c in 0..<24 { basicPitchProb[c] = expf((basicPitchScore[c] - maxS) * temp); sum += basicPitchProb[c] }
+        for c in 0..<24 { basicPitchProb[c] /= sum }
+        var ranked = [ChordScore]()
+        ranked.reserveCapacity(24)
+        for c in 0..<24 {
+            let p = basicPitchProb[c]
+            ranked.append(ChordScore(chord: LiveChord(root: c % 12, minor: c >= 12, confidence: p), score: 2 * p))
+        }
+        ranked.sort { $0.score > $1.score }
+        guard let adjusted = applyPriors(ranked, nearOnset: nearOnset) else { return locked }
+        return stabilize(adjusted, nearOnset: nearOnset)
+    }
+
     /// Model evidence for `c` on the same scale as candidates given to `applyPriors`.
     private func modelScore(_ c: LiveChord) -> Float {
         if isSolititoActive {
             return 2 * solititoProb[c.root + (c.minor ? 12 : 0)]
+        }
+        if isBasicPitchActive {
+            return 2 * basicPitchProb[c.root + (c.minor ? 12 : 0)]
         }
         return ensemble.score(chroma: hangChroma, chord: c)
     }
@@ -491,6 +735,7 @@ final class ChordDetector: @unchecked Sendable {
             s.score *= progressionBoost(s.chord, nearOnset: nearOnset)
             s.score *= bassRootBoost(s.chord)
             s.score *= negativeEvidence(s.chord)
+            s.score = Self.weighted(s.score, by: songBoost(s.chord) * predictionBoost(s.chord))
             if locked.map({ $0.root == s.chord.root && $0.minor == s.chord.minor }) == true {
                 s.score *= nearOnset ? 1.05 : 1.12
             }
@@ -512,7 +757,8 @@ final class ChordDetector: @unchecked Sendable {
 
     private func ensureKey() {
         if keyTonic < 0 {
-            keyTonic = ((songRoot % 12) + 12) % 12
+            // The written key, moved by the key shift learned from the song's chords.
+            keyTonic = (((songRoot + songShift) % 12) + 12) % 12
             if let forced = preferMinorKey {
                 keyMinor = forced
             } else {
@@ -670,20 +916,20 @@ final class ChordDetector: @unchecked Sendable {
 
         // Mid-sustain: if the locked root is still loud, don't jump to a chord that barely has it
         // (classic F ↔ Am chatter — both contain A and C). Skip on Solitito (pitch probs ≈ 1).
-        if !isSolititoActive, !nearOnset, hangChroma[locked!.root] > 0.1,
+        if !isFrameModelActive, !nearOnset, hangChroma[locked!.root] > 0.1,
            hangChroma[incoming.chord.root] < hangChroma[locked!.root] * 0.85 {
             candidate = nil
             candidateCount = 0
             return locked
         }
 
-        let margin = Self.switchMargin + (nearOnset ? 0 : Self.sustainSwitchExtra)
+        let margin = Self.switchMargin + (nearOnset ? 0 : isBasicPitchActive ? Self.basicPitchTuning.sustainMargin : Self.sustainSwitchExtra)
         // Like-for-like with `applyPriors`: include progression stay boost (not a weaker ad-hoc factor).
-        let lockedScore = modelScore(locked!)
+        let lockedScore = Self.weighted(modelScore(locked!)
             * diatonicBoost(locked!)
             * progressionBoost(locked!, nearOnset: nearOnset)
             * bassRootBoost(locked!)
-            * negativeEvidence(locked!)
+            * negativeEvidence(locked!), by: songBoost(locked!) * predictionBoost(locked!))
         guard incoming.score >= lockedScore * (1 + margin),
               incoming.chord.confidence >= minConfidence else {
             candidate = nil
@@ -692,8 +938,11 @@ final class ChordDetector: @unchecked Sendable {
         }
         // Clear new bass root at a strum → allow faster leave (all styles).
         var needHops = nearOnset ? Self.confirmHops : Self.confirmHops + 2
-        if isSolititoActive {
+        if isFrameModelActive {
             needHops = nearOnset ? Self.solititoConfirm : Self.solititoConfirm + 1
+            if isBasicPitchActive {
+                needHops = nearOnset ? Self.basicPitchTuning.confirmOnset : Self.basicPitchTuning.confirmSustain
+            }
         } else if nearOnset, hangBass[incoming.chord.root] > 0.14,
                   hangBass[incoming.chord.root] > hangBass[locked!.root] * 1.15 {
             needHops = max(2, Self.confirmHops - 1)
@@ -703,6 +952,10 @@ final class ChordDetector: @unchecked Sendable {
         } else {
             candidate = incoming.chord
             candidateCount = 1
+        }
+        // A chord the song plays a lot may switch a hop sooner; one it never plays waits a hop longer.
+        if let w = songWeight(incoming.chord) {
+            if w >= 0.25 { needHops = max(1, needHops - 1) } else if w < 0.02 { needHops += 1 }
         }
         if candidateCount >= needHops { lock(incoming.chord) }
         return locked
@@ -714,6 +967,7 @@ final class ChordDetector: @unchecked Sendable {
         candidateCount = 0
         history.append(chord.root + (chord.minor ? 12 : 0))
         if history.count > 8 { history.removeFirst() }
+        learnSongShift(chord)
         publish(chord)
     }
 
@@ -730,6 +984,9 @@ public enum ChordTimbre: Int, CaseIterable, Sendable {
     case voice = 3
     /// Packaged Solitito ONNX guitar model (MIT), macOS and iOS. Uses `.guitar` while it loads.
     case solititoGuitar = 4
+    /// Spotify Basic Pitch (Apache 2.0) note transcription as the front end (`BasicPitchEngine`).
+    /// Uses `.guitar` while it loads.
+    case basicPitch = 5
 
     public var name: String {
         switch self {
@@ -738,6 +995,7 @@ public enum ChordTimbre: Int, CaseIterable, Sendable {
         case .keys: "Keys"
         case .voice: "Voice"
         case .solititoGuitar: "Guitar (Solitito)"
+        case .basicPitch: "Guitar (Basic Pitch)"
         }
     }
 

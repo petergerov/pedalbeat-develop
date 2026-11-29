@@ -17,13 +17,42 @@ public struct LiveChord: Equatable, Sendable {
         let n = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
         return n[root] + (minor ? "m" : "")
     }
+
+    /// Index in a chord profile: root + (minor ? 12 : 0).
+    public var index: Int { root + (minor ? 12 : 0) }
+
+    /// A chord name like "A", "F#m", "Bbm" (sharps or flats).
+    public init?(name: String) {
+        let roots = ["C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6,
+                     "G": 7, "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11]
+        let minor = name.hasSuffix("m")
+        guard let r = roots[minor ? String(name.dropLast()) : name] else { return nil }
+        self.init(root: r, minor: minor)
+    }
+
+    /// song.json "chords" (chord name → share) as a chord profile; unknown names are left out.
+    public static func profile(_ chords: [String: Float]) -> [Float] {
+        var p = [Float](repeating: 0, count: 24)
+        for (name, share) in chords { if let c = LiveChord(name: name) { p[c.index] += max(share, 0) } }
+        return p.contains { $0 > 0 } ? p : []
+    }
+
+    /// A chord profile as song.json "chords": the chords it plays, by name, shares rounded to 3 places.
+    public static func names(_ profile: [Float]) -> [String: Float] {
+        var out: [String: Float] = [:]
+        for i in 0..<min(profile.count, 24) where profile[i] > 0 {
+            out[LiveChord(root: i % 12, minor: i >= 12).name] = (profile[i] * 1000).rounded() / 1000
+        }
+        return out
+    }
 }
 
 /// When the bass is allowed to adopt a new live chord (anti-flicker grid).
 public enum ChordCommitGrid: Int, CaseIterable, Sendable {
     /// Every beat line (legacy / tight tracking).
     case everyBeat = 0
-    /// Beats 1 and 3 in 4/4 (beat 1 only in 3/4). Default — kills mid-bar chatter.
+    /// Beats 1 and 3 in 4/4 (beat 1 only in 3/4). Default — kills mid-bar chatter. A chord the song
+    /// plays a lot (song chord profile) may change on every beat.
     case strongBeats = 1
     /// Downbeat only.
     case bar = 2
@@ -59,6 +88,17 @@ final class ChordFollower: @unchecked Sendable {
     private var slowCount = 0
     /// True once pending is trusted enough to commit on the next allowed beat.
     private var pendingReady = false
+    /// Pending is a chord the song plays a lot (may commit on any beat under Strong Beats).
+    private var pendingInSong = false
+    // Prediction: after the bass changed on a predicted beat, the chord before it still sounds in the
+    // detector for a moment (ignored for `graceBeats`), and a correction may commit on any beat.
+    private var predictedFrom: LiveChord?
+    private var graceBeats = 0
+    private var correctionBeats = 0
+    /// The chord the MIDI notes held make (nil = none).
+    private(set) var midiChord: LiveChord?
+    /// The applied chord came from the prediction (true) or from what was heard (tools: where changes come from).
+    private(set) var appliedByPrediction = false
     /// UI / tests: last applied chord name code (root + (minor?12:0)), or -1.
     private let published = Atomic<Int>(-1)
 
@@ -86,6 +126,11 @@ final class ChordFollower: @unchecked Sendable {
         for i in 0..<12 { pcCount[i] = 0 }
         pending = nil
         applied = nil
+        pendingInSong = false
+        predictedFrom = nil
+        graceBeats = 0
+        correctionBeats = 0
+        midiChord = nil
         slowCandidate = nil
         slowCount = 0
         pendingReady = false
@@ -94,10 +139,12 @@ final class ChordFollower: @unchecked Sendable {
 
     /// Audio path: fast observations feed a slow accumulator; only the slow path updates
     /// `pending`, so brief detector flickers never reach the bass commit stage.
-    func setLiveChord(_ chord: LiveChord) {
+    func setLiveChord(_ chord: LiveChord, inSong: Bool = false) {
+        if graceBeats > 0, let f = predictedFrom, f.root == chord.root, f.minor == chord.minor { return }
         // Refresh confidence while the pending chord is confirmed again.
         if let p = pending, p.root == chord.root, p.minor == chord.minor {
             pending = chord
+            pendingInSong = inSong
             pendingReady = true
             slowCandidate = chord
             slowCount = max(slowCount, slowConfirmCount)
@@ -121,6 +168,7 @@ final class ChordFollower: @unchecked Sendable {
 
         pending = chord
         pendingReady = true
+        pendingInSong = inSong
     }
 
     func noteOn(_ note: UInt8) {
@@ -143,6 +191,8 @@ final class ChordFollower: @unchecked Sendable {
     ///   - beatsPerBar: usually 3 or 4 from `barTicks / beatTicks`.
     ///   - force: apply immediately (playback start / first lock), ignoring the grid.
     func applyQuantized(beatInBar: Int = 0, beatsPerBar: Int = 4, force: Bool = false) {
+        if graceBeats > 0 { graceBeats -= 1 }
+        if correctionBeats > 0 { correctionBeats -= 1 }
         guard enabled, let p = pending else { return }
         if applied == p {
             publish(p)
@@ -153,7 +203,8 @@ final class ChordFollower: @unchecked Sendable {
             return
         }
         guard pendingReady else { return }
-        guard allowsCommit(beatInBar: beatInBar, beatsPerBar: max(1, beatsPerBar)) else { return }
+        guard allowsCommit(beatInBar: beatInBar, beatsPerBar: max(1, beatsPerBar))
+                || (commitGrid == .strongBeats && pendingInSong) || correctionBeats > 0 else { return }
         commit(p)
     }
 
@@ -171,8 +222,23 @@ final class ChordFollower: @unchecked Sendable {
         }
     }
 
+    /// The prediction is sure the chart changes to `chord` on this beat: the bass changes now.
+    func commitPredicted(_ chord: LiveChord) {
+        guard enabled else { return }
+        if let a = applied, a.root == chord.root, a.minor == chord.minor { return }
+        predictedFrom = applied
+        graceBeats = 2
+        correctionBeats = 2
+        pending = chord
+        pendingReady = true
+        pendingInSong = true
+        commit(chord)
+        appliedByPrediction = true
+    }
+
     private func commit(_ chord: LiveChord) {
         applied = chord
+        appliedByPrediction = false
         pendingReady = true
         publish(chord)
     }
@@ -183,9 +249,11 @@ final class ChordFollower: @unchecked Sendable {
 
     private func recompute() {
         // MIDI is authoritative: promote immediately (no slow confirm).
-        if let chord = Self.detect(pcCount: pcCount) {
+        midiChord = Self.detect(pcCount: pcCount)
+        if let chord = midiChord {
             pending = chord
             pendingReady = true
+            pendingInSong = false   // MIDI keeps the commit grid as set
             slowCandidate = chord
             slowCount = max(slowConfirmCount, 8)
         }
@@ -216,6 +284,26 @@ final class ChordFollower: @unchecked Sendable {
 
     private static func score(_ pc: [Int], root: Int, intervals: [Int]) -> Int {
         intervals.reduce(0) { $0 + (pc[(root + $1) % 12] > 0 ? 1 : 0) }
+    }
+
+    /// A written bass note moved to the applied chord, keeping its scale degree (`BassScale`). Bass lines
+    /// are written chord-relative on the song root (laneextract), so the interval to `songRoot` is the
+    /// note's interval in its own chord.
+    func followed(_ note: UInt8, scale: BassScale = .unknown) -> UInt8 {
+        let n = Int(Self.transpose(note, by: transpose))
+        guard enabled, let c = applied else { return UInt8(n) }
+        let iv = ((Int(note) - songRoot) % 12 + 12) % 12
+        var shift = 0
+        switch scale {
+        case .major where c.minor:       // → Dorian: ♭3 and ♭7, the 6 stays
+            if iv == 4 || iv == 11 { shift = -1 }
+        case .minor where !c.minor:      // → Mixolydian: 3 and 6, the ♭7 stays
+            if iv == 3 || iv == 8 { shift = 1 }
+        case .unknown where c.minor:     // own lines: only the major third (a minor third may be a blue note)
+            if iv == 4 { shift = -1 }
+        default: break                   // same quality, or chromatic: as written
+        }
+        return UInt8(min(max(n + shift, 0), 127))
     }
 
     static func transpose(_ note: UInt8, by semitones: Int) -> UInt8 {

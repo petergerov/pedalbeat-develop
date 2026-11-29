@@ -30,9 +30,67 @@ public struct BassEvent: Sendable, Equatable {
     public var note: UInt8             // MIDI pitch
     public var velocity: UInt8
     public var durationTicks: Int32    // at least 1
+    /// The scale the note was written in (Bass Follow moves it into the live chord's scale).
+    public var scale: BassScale = .unknown
 
-    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32) {
+    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32, scale: BassScale = .unknown) {
         self.tick = tick; self.note = note; self.velocity = velocity; self.durationTicks = max(durationTicks, 1)
+        self.scale = scale
+    }
+}
+
+/// Scale degrees (like iBassist): a bass line is written chord-relative on the song root, and each
+/// note knows the scale of the chord it was written over. Bass Follow keeps its degree and moves it into
+/// the scale of the live chord: over a chord of the same quality nothing changes (a dominant's ♭7 and a
+/// Dorian 6 stay), a major-chord line over a minor chord plays Dorian (♭3, ♭7), a minor-chord line over a
+/// major chord Mixolydian (3, 6). Chromatic notes (passing, approach) keep their interval.
+public enum BassScale: UInt8, Sendable {
+    /// Unknown (own MIDI files, generated lines): only a major third becomes minor over a minor chord.
+    case unknown = 0
+    /// A scale tone of a major chord (Ionian / Mixolydian).
+    case major
+    /// A scale tone of a minor chord (Aeolian / Dorian).
+    case minor
+    /// Not a scale tone: keeps its interval.
+    case chromatic
+
+    /// song.json "bassScales" letters: M major, m minor, - chromatic, ? unknown.
+    public var letter: Character {
+        switch self {
+        case .unknown: "?"
+        case .major: "M"
+        case .minor: "m"
+        case .chromatic: "-"
+        }
+    }
+
+    public init(letter: Character) {
+        switch letter {
+        case "M": self = .major
+        case "m": self = .minor
+        case "-": self = .chromatic
+        default: self = .unknown
+        }
+    }
+
+    /// Order of a bass file's notes for the letters: by time, then pitch.
+    private static func order(_ events: [BassEvent]) -> [Int] {
+        events.indices.sorted { (events[$0].tick, events[$0].note) < (events[$1].tick, events[$1].note) }
+    }
+
+    /// The letters of a bass line ("" when none of its notes knows its scale).
+    public static func letters(of b: BassPattern) -> String {
+        guard b.events.contains(where: { $0.scale != .unknown }) else { return "" }
+        return String(order(b.events).map { b.events[$0].scale.letter })
+    }
+
+    /// `b` with the scales of `letters` (one per note in time / pitch order; another count is ignored).
+    public static func apply(_ letters: String, to b: BassPattern) -> BassPattern {
+        let l = Array(letters)
+        guard l.count == b.events.count else { return b }
+        var out = b
+        for (k, i) in order(b.events).enumerated() { out.events[i].scale = BassScale(letter: l[k]) }
+        return out
     }
 }
 
@@ -54,6 +112,8 @@ public struct PartData: Sendable {
     public var bass: BassPattern?
     /// Optional bass line per fill (same order as `fills`; shorter or `nil` = the groove's bass keeps playing).
     public var fillBass: [BassPattern?] = []
+    /// The part's chord progression in order (one cycle from the part's start; empty = unknown).
+    public var chords: [ChordStep] = []
     public var fill: PatternData? { fills.first }
     public init(main: PatternData, fill: PatternData?, bass: BassPattern? = nil) {
         self.main = main; self.fills = fill.map { [$0] } ?? []; self.bass = bass
@@ -87,6 +147,12 @@ public struct SongData: Sendable {
     public var bassEnabled = true
     /// Pitch class the written bass line is in (0 = C … 11 = B). Bass Follow transposes from this root.
     public var bassRootPitchClass: Int = 4
+    /// How much of the song (its original recording or MIDI) each chord takes, index root + (minor ? 12 : 0),
+    /// any scale; empty = unknown. Bass Follow prefers these chords when it detects the player's.
+    public var chordProfile: [Float] = []
+    /// The song's form in order (intro, verses, choruses, …) with each section's chords: Bass Follow
+    /// follows the player through the whole song with it. Empty = unknown.
+    public var form: [SongSection] = []
     public var hasBass: Bool {
         bassEnabled && (introBass != nil || transitionBass != nil || outroBass != nil || parts.contains { $0.bass != nil })
     }
@@ -171,7 +237,28 @@ public final class SongStore: @unchecked Sendable {
     let bassEvents: UnsafeMutablePointer<BassEvent>
     let bassPatterns: UnsafeMutablePointer<PatternRecord>
     let partBass: UnsafeMutablePointer<Int32>       // song * maxParts + part
+    /// `SongData.chordProfile` per song: song * 24 + chord, all zero = none.
+    let songChords: UnsafeMutablePointer<Float>
+    /// `PartData.chords` of every part: steps, and per song * maxParts + part where they start and how many.
+    static let chordStepCapacity = 1_048_576
+    let chordSteps: UnsafeMutablePointer<ChordStep>
+    let partChordStart: UnsafeMutablePointer<Int32>
+    let partChordCount: UnsafeMutablePointer<Int16>
+    private var chordStepCount = 0
+    /// `SongData.form`: sections (steps in `chordSteps`, the part playing there), per song where they start.
+    struct FormSectionRecord { var stepStart: Int32; var stepCount: Int32; var part: Int8 }
+    static let formSectionCapacity = 131_072
+    let formSections: UnsafeMutablePointer<FormSectionRecord>
+    let songFormStart: UnsafeMutablePointer<Int32>
+    let songFormCount: UnsafeMutablePointer<Int16>
+    private var formSectionCount = 0
+    /// Section names per song, for the UI (not the audio thread).
+    private var formNames: [Int: [String]] = [:]
     let partFillBass: UnsafeMutablePointer<Int32>   // (song * maxParts + part) * maxFills + k, -1 = none
+    /// The simple bass line of each part (generated from its groove in the genre's style, on the song's
+    /// root) and of the ending: "Simple" bass instead of the song's own line. -1 = none.
+    let partSimpleBass: UnsafeMutablePointer<Int32>  // song * maxParts + part
+    let simpleOutroBass: UnsafeMutablePointer<Int32> // song
     // Percussion layers (shaker, tambourine, clap): patterns in the drum pools, one record per layer.
     let percCapacity: Int
     let percTracks: UnsafeMutablePointer<PercRecord>
@@ -229,12 +316,72 @@ public final class SongStore: @unchecked Sendable {
         partBass.initialize(repeating: -1, count: songCapacity * SongStore.maxParts)
         partFillBass = .allocate(capacity: songCapacity * SongStore.maxParts * SongStore.maxFills)
         partFillBass.initialize(repeating: -1, count: songCapacity * SongStore.maxParts * SongStore.maxFills)
+        partSimpleBass = .allocate(capacity: songCapacity * SongStore.maxParts)
+        partSimpleBass.initialize(repeating: -1, count: songCapacity * SongStore.maxParts)
+        simpleOutroBass = .allocate(capacity: songCapacity)
+        simpleOutroBass.initialize(repeating: -1, count: songCapacity)
+        songChords = .allocate(capacity: songCapacity * 24)
+        songChords.initialize(repeating: 0, count: songCapacity * 24)
+        chordSteps = .allocate(capacity: SongStore.chordStepCapacity)
+        chordSteps.initialize(repeating: ChordStep(root: -1, quality: .major, beats: 1), count: SongStore.chordStepCapacity)
+        partChordStart = .allocate(capacity: songCapacity * SongStore.maxParts)
+        partChordStart.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
+        partChordCount = .allocate(capacity: songCapacity * SongStore.maxParts)
+        partChordCount.initialize(repeating: 0, count: songCapacity * SongStore.maxParts)
+        formSections = .allocate(capacity: SongStore.formSectionCapacity)
+        formSections.initialize(repeating: FormSectionRecord(stepStart: 0, stepCount: 0, part: -1), count: SongStore.formSectionCapacity)
+        songFormStart = .allocate(capacity: songCapacity)
+        songFormStart.initialize(repeating: 0, count: songCapacity)
+        songFormCount = .allocate(capacity: songCapacity)
+        songFormCount.initialize(repeating: 0, count: songCapacity)
+    }
+
+    /// How many sections song `song`'s form has (0 = none). Audio thread safe.
+    func formCount(song: Int) -> Int {
+        song >= 0 && song < songCapacity ? Int(songFormCount[song]) : 0
+    }
+
+    /// Section `i` of song `song`'s form: its chords and the part playing there (-1 none). Audio thread safe.
+    func formSection(song: Int, _ i: Int) -> (chords: UnsafeBufferPointer<ChordStep>, part: Int) {
+        let r = formSections[Int(songFormStart[song]) + i]
+        return (UnsafeBufferPointer(start: chordSteps + Int(r.stepStart), count: Int(r.stepCount)), Int(r.part))
+    }
+
+    /// The names of song `song`'s sections (UI).
+    public func formNames(song: Int) -> [String] {
+        writeLock.lock(); defer { writeLock.unlock() }
+        return formNames[song] ?? []
+    }
+
+    /// Song `song`'s form as `SongData.form` (export, layering).
+    func form(song: Int) -> [SongSection] {
+        let names = formNames(song: song)
+        return (0..<formCount(song: song)).map { i in
+            let s = formSection(song: song, i)
+            return SongSection(name: i < names.count ? names[i] : "Part", part: s.part, chords: Array(s.chords))
+        }
+    }
+
+    /// The chord progression of a song's part (empty = unknown). Audio thread safe.
+    func partChords(song: Int, part: Int) -> UnsafeBufferPointer<ChordStep> {
+        guard song >= 0, song < songCapacity, part >= 0, part < SongStore.maxParts else { return UnsafeBufferPointer(start: nil, count: 0) }
+        let i = song * SongStore.maxParts + part
+        return UnsafeBufferPointer(start: chordSteps + Int(partChordStart[i]), count: Int(partChordCount[i]))
+    }
+
+    /// The chord profile of song `song` (24 values, all zero = none). Audio thread safe.
+    func chordProfile(song: Int) -> UnsafeBufferPointer<Float> {
+        UnsafeBufferPointer(start: songChords + song * 24, count: 24)
     }
 
     deinit {
         events.deallocate(); patterns.deallocate(); songs.deallocate()
         partMain.deallocate(); partFill.deallocate(); partFillCount.deallocate()
         bassEvents.deallocate(); bassPatterns.deallocate(); partBass.deallocate(); partFillBass.deallocate()
+        songChords.deallocate()
+        chordSteps.deallocate(); partChordStart.deallocate(); partChordCount.deallocate()
+        formSections.deallocate(); songFormStart.deallocate(); songFormCount.deallocate()
+        partSimpleBass.deallocate(); simpleOutroBass.deallocate()
         percTracks.deallocate(); percPartMain.deallocate(); percPartFill.deallocate(); percPartFillCount.deallocate()
         songPerc.deinitialize(count: songCapacity * PercussionInstrument.count)
         songPerc.deallocate()
@@ -295,6 +442,16 @@ public final class SongStore: @unchecked Sendable {
     func fill(song: Int, part: Int, _ k: Int) -> Int32 { partFill[(song * SongStore.maxParts + part) * SongStore.maxFills + k] }
     /// Bass pattern of a part's groove (-1 = none).
     func bass(song: Int, part: Int) -> Int32 { partBass[song * SongStore.maxParts + part] }
+    /// The simple bass line of a part / of the ending (-1 = none).
+    func simpleBass(song: Int, part: Int) -> Int32 { partSimpleBass[song * SongStore.maxParts + part] }
+    func simpleOutro(song: Int) -> Int32 { simpleOutroBass[song] }
+    /// Whether the song brings its chords (chord profile or form): its own bass line can follow them.
+    func hasSongChords(_ song: Int) -> Bool {
+        guard song >= 0, song < songCapacity else { return false }
+        if songFormCount[song] > 0 { return true }
+        for i in 0..<24 where songChords[song * 24 + i] > 0 { return true }
+        return false
+    }
     /// Bass pattern of fill `k` of a part (-1 = none: the groove's bass keeps playing).
     func fillBass(song: Int, part: Int, _ k: Int) -> Int32 {
         guard k >= 0 && k < SongStore.maxFills else { return -1 }
@@ -437,9 +594,47 @@ public final class SongStore: @unchecked Sendable {
             for (k, f) in fills.enumerated() { partFill[(base + i) * SongStore.maxFills + k] = addPattern(f) }
             partFillCount[base + i] = Int8(fills.count)
             partBass[base + i] = addBass(p.bass)
+            let steps = p.chords.prefix(Int(Int16.max))
+            if chordStepCount + steps.count <= SongStore.chordStepCapacity {
+                partChordStart[base + i] = Int32(chordStepCount)
+                partChordCount[base + i] = Int16(steps.count)
+                for st in steps { chordSteps[chordStepCount] = st; chordStepCount += 1 }
+            }
             for (k, b) in p.fillBass.prefix(fills.count).enumerated() {
                 partFillBass[(base + i) * SongStore.maxFills + k] = addBass(b)
             }
+        }
+        for i in 0..<24 { songChords[songCount * 24 + i] = i < song.chordProfile.count ? max(song.chordProfile[i], 0) : 0 }
+        // Simple bass lines: one per part from its groove, one for the ending (when they fit).
+        let simpleStyle: BassGenerator.Style = rec.barTicks == rec.beatTicks * 3 ? .waltz : BassGenerator.style(forAnyGenre: song.genre)
+        let simpleRoot = BassGenerator.root(pitchClass: song.bassRootPitchClass)
+        func simpleLine(_ drums: PatternData?, _ role: BassGenerator.PartRole, _ seed: Int) -> Int32 {
+            guard let drums else { return -1 }
+            let b = BassGenerator.pattern(for: drums, barTicks: Int(rec.barTicks), beatTicks: Int(rec.beatTicks),
+                                          style: simpleStyle, role: role, root: simpleRoot, seed: seed)
+            guard !b.events.isEmpty, bassEventCount + b.events.count <= bassEventCapacity,
+                  bassPatternCount < bassPatternCapacity else { return -1 }
+            return storeBass(b)
+        }
+        for (i, p) in parts.enumerated() {
+            partSimpleBass[base + i] = simpleLine(p.main, BassGenerator.PartRole(rawValue: min(i, 2)) ?? .verse, i &* 17)
+        }
+        simpleOutroBass[songCount] = simpleLine(song.outro, .outro, 91)
+        // The form: its sections' chords after the parts' ones (when they fit).
+        let form = Array(song.form.prefix(Int(Int16.max)))
+        let formSteps = form.reduce(0) { $0 + $1.chords.count }
+        songFormStart[songCount] = Int32(formSectionCount)
+        songFormCount[songCount] = 0
+        if !form.isEmpty, formSectionCount + form.count <= SongStore.formSectionCapacity,
+           chordStepCount + formSteps <= SongStore.chordStepCapacity {
+            for sec in form {
+                formSections[formSectionCount] = FormSectionRecord(stepStart: Int32(chordStepCount), stepCount: Int32(sec.chords.count),
+                                                                   part: Int8(clamping: sec.part))
+                formSectionCount += 1
+                for st in sec.chords { chordSteps[chordStepCount] = st; chordStepCount += 1 }
+            }
+            songFormCount[songCount] = Int16(form.count)
+            formNames[songCount] = form.map(\.name)
         }
         songs[songCount] = rec
         songCount += 1

@@ -370,8 +370,11 @@ public final class SongLibrary: @unchecked Sendable {
             return name
         }
         // Bass lines go in files of their own ("Groove A Bass.mid"), so they keep their own length.
+        var bassScales: [String: String] = [:]
         func bassFile(_ name: String, _ idx: Int32) -> String? {
             guard let b = store.bassPattern(idx) else { return nil }
+            let letters = BassScale.letters(of: b)
+            if !letters.isEmpty { bassScales[name] = letters }
             return file(name, PatternData(events: [], length: b.length), bass: b)
         }
         let letters = Array("ABCDEFGH")
@@ -386,17 +389,37 @@ public final class SongLibrary: @unchecked Sendable {
                 fills.append(f)
                 fillBass.append(bassFile("\(groove) Fill \(k + 1) Bass.mid", store.fillBass(song: song.id, part: i, k)) ?? "")
             }
-            parts.append(.init(main: main, fills: fills, bass: bassFile("\(groove) Bass.mid", store.bass(song: song.id, part: i)),
-                               fillBass: fillBass.contains { !$0.isEmpty } ? fillBass : nil))
+            var part = MIDISongImporter.SongLayout.Part(main: main, fills: fills, bass: bassFile("\(groove) Bass.mid", store.bass(song: song.id, part: i)),
+                                                        fillBass: fillBass.contains { !$0.isEmpty } ? fillBass : nil)
+            let steps = Array(store.partChords(song: song.id, part: i))
+            if !steps.isEmpty { part.chords = ChordStep.encode(steps) }
+            parts.append(part)
         }
-        let layout = MIDISongImporter.SongLayout(
+        var layout = MIDISongImporter.SongLayout(
             intro: intro, parts: parts, transition: file("Transition.mid", pattern(rec.transition)),
             outro: file("Ending.mid", pattern(rec.outro)),
             introCrash: rec.introCrash, fillCrash: rec.fillCrash, kitHint: song.kitHint,
             introBass: bassFile("Intro Bass.mid", rec.introBass), transitionBass: bassFile("Transition Bass.mid", rec.transitionBass),
             outroBass: bassFile("Ending Bass.mid", rec.outroBass), bassEnabled: rec.bassEnabled ? nil : false,
             bassRoot: rec.bassRoot == 4 ? nil : Int(rec.bassRoot))
+        let chords = LiveChord.names(Array(store.chordProfile(song: song.id)))
+        if !chords.isEmpty { layout.chords = chords }
+        if !bassScales.isEmpty { layout.bassScales = bassScales }
+        let form = store.form(song: song.id)
+        if !form.isEmpty {
+            layout.form = form.map { .init(name: $0.name, part: $0.part >= 0 ? $0.part : nil, chords: ChordStep.encode($0.chords)) }
+        }
         return ImportRecord(name: song.name, files: files, key: song.key, genre: song.genre, layout: layout)
+    }
+
+    /// Store ids of every version of song `id`'s title (its MIDI version, bb versions, a beat layered with
+    /// it), by title without the " · Beat" part.
+    public func versions(ofSong id: Int) -> [Int] {
+        guard let s = song(at: id) else { return [] }
+        func title(_ name: String) -> String { SongIndex.normalize(name.components(separatedBy: " · ").first ?? name) }
+        let t = title(s.name)
+        let all = songs.filter { title($0.name) == t }.map(\.id)
+        return all.contains(id) ? all : all + [id]
     }
 
     // MARK: Beat + a song's bass and percussion
@@ -456,6 +479,12 @@ public final class SongLibrary: @unchecked Sendable {
             data.bassEnabled = e.bassEnabled
             data.bassRootPitchClass = Int(e.bassRoot)
         }
+        // The player plays the song, not the beat: Bass Follow listens for the song's chords, and part i
+        // follows the progression of the song's part i (its last one when the beat has more parts).
+        let chords = Array(store.chordProfile(song: song.id))
+        data.chordProfile = chords.contains { $0 > 0 } ? chords : []
+        for i in data.parts.indices { data.parts[i].chords = Array(store.partChords(song: song.id, part: min(i, songParts - 1))) }
+        data.form = store.form(song: song.id)
         data.name = song.name
         data.isUser = true                   // not an import: hidden from the lists
         data.key = key
@@ -512,9 +541,11 @@ public final class SongLibrary: @unchecked Sendable {
         for i in 0..<Int(rec.partCount) {
             guard let main = pattern(store.partMain[info.id * SongStore.maxParts + i]) else { continue }
             let n = store.fillCount(song: info.id, part: i)
-            parts.append(PartData(main: main, fills: (0..<n).compactMap { pattern(store.fill(song: info.id, part: i, $0)) },
-                                  bass: store.bassPattern(store.bass(song: info.id, part: i)),
-                                  fillBass: (0..<n).map { store.bassPattern(store.fillBass(song: info.id, part: i, $0)) }))
+            var part = PartData(main: main, fills: (0..<n).compactMap { pattern(store.fill(song: info.id, part: i, $0)) },
+                                bass: store.bassPattern(store.bass(song: info.id, part: i)),
+                                fillBass: (0..<n).map { store.bassPattern(store.fillBass(song: info.id, part: i, $0)) })
+            part.chords = Array(store.partChords(song: info.id, part: i))
+            parts.append(part)
         }
         guard !parts.isEmpty else { return nil }
         var s = SongData(name: info.name, genre: info.genre, tempo: Double(rec.tempo), timeSignature: info.timeSignature,
@@ -526,6 +557,9 @@ public final class SongLibrary: @unchecked Sendable {
         s.transitionBass = store.bassPattern(rec.transitionBass)
         s.outroBass = store.bassPattern(rec.outroBass)
         s.bassEnabled = rec.bassEnabled
+        let profile = Array(store.chordProfile(song: info.id))
+        if profile.contains(where: { $0 > 0 }) { s.chordProfile = profile }
+        s.form = store.form(song: info.id)
         return s
     }
 

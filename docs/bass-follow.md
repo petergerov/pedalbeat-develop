@@ -1,0 +1,256 @@
+# Bass Follow: chord recognition, prediction and bass
+
+As of 29 Nov 2026. The basis for further work on Bass Follow: how it is built, what data it uses, what
+was measured and why it is set up the way it is. Supersedes the old plan `docs/chord-follow-plan.md`.
+The song data itself (pack format, extraction) is described in `docs/song-pack.md`.
+
+## 1. What Bass Follow does
+
+You play guitar (or MIDI chords) into PedalBeat. PedalBeat detects the chord and the **bass line follows
+it**, in time with the drums. For songs from the song pack, Bass Follow now also knows which chords the
+song has, in which order they come and how the song is built, and uses that to follow faster and more
+steadily.
+
+```
+Guitar ─► Front end (chroma model | Solitito | Basic Pitch) ─► candidates (24 major/minor)
+                                                                   │  × priors: key, progression,
+                                                                   │    bass root, song chords,
+                                                                   │    the prediction's expectation
+                                                                   ▼
+MIDI chords ─────────────────────────────────────────────► ChordFollower (confirmation, grid)
+                                                                   ▲              │
+Song form / part progression ─► ChordPredictor (position) ────────┘              ▼
+                                                                  Bass line (scale degrees) ─► bass
+```
+
+Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor`, `BasicPitch`,
+`SolititoChord`, `SongChords`, `BassFollow`), `Core/Sequencer.swift` (beats, simple bass),
+`Core/DrumEngine.swift` (parameters), `Extension/UI/BassSection.swift` (UI).
+
+## 2. Recognition (front ends)
+
+Selectable in the bass section (AU parameter "Follow Source", `ChordTimbre`):
+
+| Model | What it is | Notes |
+|---|---|---|
+| Mixed / Guitar / Keys / Voice | Goertzel chroma + small MLP/CNN ensemble + HMM | trained almost only on synthetic chroma vectors and `BeatBudyTest.wav`; weak on real guitar |
+| Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow |
+| **Guitar (Basic Pitch)** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **default and recommended** (first in the menu; the others under "Older models"); chords from the notes heard instead of filter-bank chroma |
+
+Basic Pitch in detail (`BasicPitchEngine`, `ChordDetector.processBasicPitch`):
+- Runs on its own thread (the audio thread only writes into a ring), resamples to 22.05 kHz, runs every
+  ~0.1 s on the last 2 s (≈ 35 ms per run on an M2 Pro, at most 40 % of one core), from 0.25 s of audio on.
+- Uses the frames 4 before the window's end, averaged over 3.
+- Chroma = note activations summed per pitch class; bass = the lowest clearly sounding note and the ones
+  just above it. Chord scoring: root, third, fifth against the rival third and outside notes (sevenths
+  and sixths cost less).
+- **Flicker guard** (`BasicPitchTuning`): an onset only opens the window for quick changes when the notes
+  really change (novelty ≥ 0.4); softer scoring (temperature 6). Re-strumming the same chord or melody
+  notes over it no longer trigger a change.
+
+## 3. Song knowledge (from the original MIDI, via `laneextract songpack`)
+
+Per song in `song.json` and in the pack (format 3–6):
+
+| Field | Content | Format | Coverage in the pack |
+|---|---|---|---|
+| `chords` | chord profile: major/minor chords with their share | from 3 | 904 / 933 songs |
+| `bassScales` | per bass note the scale of its original chord (M/m/-) | from 4 | ~37,000 bass notes |
+| part `chords` | the part's chord progression in order (`"Bm:4 F#:4 …"`) | from 5 | 1490 / 1649 parts |
+| `form` | the whole song: sections (Intro, Verse 1, Chorus 1, Bridge …) with chords + lengths in beats + part | from 6 | 869 / 933 songs, avg. 12 sections, 104 bars |
+
+How the sections are named (`songbass.song_form`): the structure analysis gives where sections start
+and the intro and outro, but it goes by the arrangement and often lumps a verse and its chorus into one
+section, or calls verses choruses (Hotel California). So the sections between intro and outro are cut
+into chord phrases: 8 bars, else 16, 12 or 4 (the first length where at least two kinds of phrase repeat
+and repeated phrases cover ≥ 60 % of the middle); a short tail joins the phrase before it; phrases with
+≥ 75 % equal bars are the same kind; a kind always followed by the same other kind joins it (the two
+halves of a 16-bar verse). The first repeated kind is the **Verse**, the second the **Chorus**, further
+repeated ones **Part**, the first one-off **Bridge**, later one-offs Part; runs of one kind are one
+section. Where the phrases do not explain the song, the analysis' sections stay. Examples: Hotel
+California → Intro, Verse (16), Chorus (8), Verse, Chorus, Bridge, Verse (solo); All My Loving → Intro,
+Verse (32), Chorus, Bridge, Verse, Chorus, Outro. Songs with irregular phrases (Can't Buy Me Love) still
+come out fragmented. A solo over verse chords is a Verse. For the prediction only chords and lengths
+matter. The chord analysis of the MIDI arrangement is not perfect (Hotel California: a few chords off).
+
+## 4. Using the song knowledge
+
+**Chord prior** (`ChordDetector.songBoost`): chords of the song up to ×1.4, others ×0.62; full strength
+only while the chords played fit the song (`songFit`). Sign-aware (model scores can be negative). Chords
+of the song need one confirmation less and may change on beats 2/4 under "Strong Beats"; chords outside
+it need one more.
+
+**Key / capo**: the shift from the written key is learned from the detected chords; the key prior
+(diatonic) follows it too. Or fixed: **Root** in the bass section (Auto or C … B, kept per song and for all
+versions of a title) or **Learn** (play the root once, guitar or MIDI). AU parameter "Follow Root".
+
+**Prediction** (`ChordPredictor`, "Predict" switch, AU parameter "Follow Predict"):
+- With a song form: finds the position in the **whole song** (beats since the song started), aligned in
+  whole bars; the part being played is a hint (+0.15 / −0.1 per beat), a part change with the pedal
+  points at the starts of that part's sections (not at the song's own start). Without a form: the part's
+  chord loop from the part's start.
+- The detector hears changes up to 2 beats late: that lag is tolerated, not learned as an offset
+  (otherwise every prediction would be late).
+- Trust grows only with correctly predicted changes. With trust > 0 the detector prefers the expected
+  chord (up to ×1.3, the next one just before it comes ×1.2).
+- **Sure** (2 correct changes in a row with a clear alignment, or 1 when the position is 3 points ahead
+  of any other): the bass changes **on the predicted
+  beat**, without waiting for the detector — but only when every nearly as likely reading of the chart
+  agrees on the coming chord (two identical choruses that continue differently: no guess).
+- **Memory**: each reading's score keeps 99 % per beat (≈ 25 bars); a reading that is not sure yet moves
+  when another fits 12 points better (≈ 3 bars), a sure one at 6 × that scale. Thresholds that count
+  evidence (pedal hint +3, sure after one change, sticky) scale with the memory (× 0.06 / (1 − decay)).
+- While sure: a detected chord that does not fit the chart needs +5 confirmations. Two beats in a row of
+  a chord the chart does not have there (allowing for the lag) and it is not sure any more until changes
+  come true again.
+- Display: the next chord ("→ G in 2 · sure/likely/listening") and the song map (section strip + bar
+  grid, see 6).
+
+## 5. Bass line
+
+- **Scale degrees** (like iBassist): every bass note knows the scale of its original chord. Same quality
+  live: as written; major line over minor: Dorian (♭3, ♭7); minor line over major: Mixolydian (3, 6);
+  chromatic notes keep their interval; unknown (own lines): only the major third → minor over minor.
+- **Bass Line per song** (menu in the bass section, AU parameter "Bass Line", kept per song):
+  - **Song Bass Line**: the song's own line (original MIDI or import), with scale degrees and prediction.
+  - **Simple**: a plain line from the drum groove in the genre's style (3/4: waltz), on the root; intro
+    without bass, the ending its own simple line.
+  - **Auto**: the song's line; with Bass Follow **on** and no chord info, Simple (its line could not
+    follow cleanly); a song without its own line plays Simple.
+
+## 6. UI (bass section, Bass Follow on)
+
+- Model menu (Basic Pitch first), **Predict**. The Follow Timing choice (Every Beat / Strong Beats / Bar:
+  when a heard chord may take over) is no longer shown: Strong Beats, AU parameter "Follow Timing" only.
+- **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
+  "→ G in 2 · sure".
+- **Root**: Auto / C … B / Learn; the song's key next to it.
+- **Song map**: the kinds of sections the song has, each once in the order they first come (Intro ·
+  Verse · Chorus · Bridge · Outro, no numbers or repeats), the one being played lit. Below it only that
+  section's chord progression, one round of it ("Verse ×4 · bar 2 of 4 · hearing Am"), the current bar
+  outlined and the sounding chord lit (in the current bar, or wherever it is in the progression when it
+  is not there). While the position is not known yet: the progression of the part being played.
+- Projects saved before Basic Pitch was the default (with the old default Mixed) open with Basic Pitch;
+  the model is saved with the project since (`pedalbeat.followModel`).
+- **Bass Line**: Simple / Song Bass Line (auto).
+
+## 7. Measurements
+
+### 7.1 Recognition alone (`Tools/ChordEval`)
+
+`BeatBudyTest.wav` (Am–G–F–E, 42 s; the chroma guitar model was trained on it):
+
+| Model | Accuracy | Latency | Changes within a chord |
+|---|---|---|---|
+| Guitar (chroma) | 86.3 % | 0.55 s | 8 |
+| Guitar + song prior | 92.0 % | 0.32 s | 5 |
+| Solitito | 86.3 % | 0.55 s | 6 |
+| Basic Pitch | 93.2 % | 0.27 s | 3 |
+| Basic Pitch + prior | 94.2 % | 0.23 s | 2 |
+
+GuitarSet (CC BY 4.0, acoustic guitar, comping; 30 held-out recordings, 12 min, with song prior). Note:
+GuitarSet was in Basic Pitch's training data (and possibly Solitito's):
+
+| Model | Accuracy | Latency | Wrong jumps/min |
+|---|---|---|---|
+| Guitar (chroma) | 37.5 % | 1.72 s | 23.2 |
+| Solitito | 73.5 % | 0.89 s | 5.0 |
+| Basic Pitch (before flicker guard) | 78.6 % | 0.57 s | 8.4 |
+| **Basic Pitch (with flicker guard)** | **77.6 %** | 0.79 s | **2.8** |
+
+Robustness of the prior (BeatBudyTest, guitar model): with a wrong profile or a shifted key never worse
+than without the prior; the shift was learned correctly each time.
+
+### 7.2 Bass through whole songs (`Tools/SongFollowEval`)
+
+12 pack songs (4/4, constant tempo), 44 min. Audio: the accompaniment and melody parts of the original
+MIDI (no drums/bass) on a GM steel-string guitar of macOS; the engine plays the song as live, and the
+chord the **bass** plays is measured. Labels from the same MIDI (this checks recognition and following,
+not real guitar playing; the audio is harder than plain chord accompaniment). Wrong jumps with 150 ms
+tolerance at chord boundaries, drums at the exact MIDI tempo:
+
+| Stage | Bass right | Latency | Wrong jumps/min |
+|---|---|---|---|
+| Old model | 27.6 % | 1.65 s | 2.3 |
+| Basic Pitch | 35.4 % | 1.53 s | 0.5 |
+| + song chords | 48.3 % | 1.16 s | 2.0 |
+| **+ prediction (form)** | **56.4 %** | **0.95 s** | 2.5 |
+
+Source of the wrong jumps with full prediction: **0.0/min from the prediction**, 0.3/min from the
+detector while the prediction was sure, **2.2/min from the detector while the prediction was not sure
+yet** (song start, places that do not fit the chart). Some songs reach 80–84 % at 0.25–0.46 s (Teddy
+Bear, Better Things To Do, Take It On the Run, Up Around the Bend); some almost nothing (Pour Some Sugar
+On Me 9 %: arrangement/analysis does not fit).
+
+### 7.3 Tuning the unsure phase
+
+Variants against the wrong jumps while the prediction is unsure (same 12 songs as 7.2): "sure sooner"
+(one correct change is enough when the position is 3 or 5 points ahead of any other:
+`ChordPredictor.fastMargin`) and "more careful while unsure" (+1 confirmation:
+`BassFollow.unsureExtraConfirm`):
+
+| Variant | Bass right | Latency | Wrong jumps/min | of them while unsure |
+|---|---|---|---|---|
+| before (∞, 0) | 56.4 % | 0.95 s | 2.5 | 2.2 |
+| **F3: sure sooner (3 points)** | **56.9 %** | **0.94 s** | 2.4 | 2.1 |
+| F5: sure sooner (5 points) | 56.5 % | 0.95 s | 2.5 | 2.2 |
+| C1: more careful (+1) | 55.5 % | 0.97 s | 2.3 | 2.0 |
+| F3 + C1 | 56.0 % | 0.96 s | 2.2 | 1.9 |
+
+All within noise. Conclusion: the remaining wrong jumps do **not** come from the prediction becoming sure
+too slowly, but from places where it **cannot** become sure because the stored chart does not fit what is
+played there; then only the detector listens. Default now: F3 (`fastMargin` 3, `unsureExtraConfirm` 0),
+slightly ahead on all three counts. Next lever: the chart itself (see 10.2, 10.4) and how much of the
+time the prediction is sure (worth measuring).
+
+### 7.4 Memory of the alignment (song map jumping)
+
+Symptom: the song map jumped between sections with the same chords (Intro, Verse, Bridge …). Measured
+with SongFollowEval's song map check (the section kind shown against the one played, from 10 s on). Cause:
+verses, an intro and a solo over verse chords differ in a bar or two; with a memory of ≈ 4 bars (decay
+0.94) and 0.5 points to move, one misheard bar flipped the reading. Same 12 songs; `--start=60`: the
+player comes in 60 s into the song (on a bar line), the drums start from the top:
+
+| Memory / move margin | Bass right | Latency | Section right | Section changes/min (played 2.3) | from 60 s: bass / section |
+|---|---|---|---|---|---|
+| 0.94 / 0.5 (before) | 56.3 % | 0.95 s | 65.7 % | 8.0 | 54.0 % / 65.4 % |
+| 0.98 / 6 | 61.6 % | 0.81 s | 77.7 % | 3.1 | 58.6 % / 75.5 % |
+| **0.99 / 12 (default)** | **62.9 %** | **0.77 s** | **81.4 %** | **3.1** | **58.7 % / 75.6 %** |
+
+Wrong jumps stay at ≈ 2.4/min, none from the prediction. (A first `--start` run cut the audio off the bar
+grid, which no player does: the predicted changes then fell between beats.)
+
+## 8. Tools
+
+| Tool | Purpose |
+|---|---|
+| `Tools/ChordEval` | recognition on labeled recordings: single file or `--batch=list.txt`; models inline (reproducible); `--bp=…` Basic Pitch tuning, `--prior-only`, `--shift`, `--profile` |
+| `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
+| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time); also scores the song map's section kind |
+| `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
+| `Tools/laneextract` (`songpack`) | produces `chords`, `bassScales`, part `chords`, `form` |
+
+Always compare measurements on the **same** songs/recordings; tune on a different selection than the one
+you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
+
+## 9. Decisions and why
+
+- Basic Pitch instead of our own chroma models: much better on real guitar, independent of our training
+  data. AudioKit Tonic not added (it only names a given set of notes, it does not listen).
+- Prior multiplicative and soft, strength by fit: it does no harm with a wrong profile.
+- Prediction: offsets only in whole bars, lag tolerated; only active after confirmed changes; only when
+  all nearly as good readings agree; once sure, the position stays.
+- Simple line in the genre's style (not always rock), so factory beats sound as before.
+- Auto rule of the bass line tied to Bass Follow, so imported lines stay unchanged without Bass Follow.
+
+## 10. Open / next steps
+
+1. Measure how much of each song the prediction is sure, and find where (and why) the chart does not fit
+   (7.3).
+2. **Real guitar recordings** of pack songs (own recordings) as test material: the most important
+   missing piece.
+3. Rendered guitars (clean / distorted / acoustic, Karplus-Strong + amp) as training data, models per
+   sound selectable (planned, not built yet); distortion is untested with Basic Pitch.
+4. Chord types beyond major/minor (7, sus, dim) for more precise scale degrees.
+5. Song form: detect solos, better section names; time signature and tempo changes in the form.
+6. Measure CPU on iOS devices with Basic Pitch.

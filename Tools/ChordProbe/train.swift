@@ -572,7 +572,7 @@ struct ChordTrain {
         enum ChordMLWeightsTrained {
             static func model(for timbre: ChordTimbre) -> ChordMLWeights.Model? {
                 switch timbre {
-                case .solititoGuitar: return nil
+                case .solititoGuitar, .basicPitch: return nil
                 case .mixed, .guitar, .keys, .voice: return model
                 }
             }

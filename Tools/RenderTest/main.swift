@@ -1059,15 +1059,15 @@ do {
     check(pr.states.first { $0.t >= 0.85 }?.voices == 0, "pause releases the bass synth")
     check(!notes(pr, from: 1.2, to: 2.6).isEmpty && notes(pr, from: 2.65, to: 4).isEmpty && balanced(pr), "resume and stop: \(pr.bass.count) events")
 
-    // Bass turned off for a song, and songs without a bass pattern: no bass at all.
+    // Bass turned off for a song: no bass at all. A song without a bass pattern plays the simple line
+    // from its groove (Bass Line Auto).
     var offSong = testSong("Bass Off", [PartData(main: groove, fill: fillBar, bass: twoBars)])
     offSong.bassEnabled = false
     let off = run(try store.add(offSong), seconds: 3)
     check(off.bass.isEmpty && off.states.allSatisfy { $0.voices == 0 }, "bass turned off for the song")
     let bare = try store.add(testSong("No Bass Pattern", [PartData(main: groove, fill: fillBar)]))
     let bareRun = run(bare, seconds: 3)
-    check(bareRun.bass.isEmpty && bareRun.states.allSatisfy { $0.voices == 0 } && bareRun.peak > 0.05,
-          "song without a bass pattern unchanged")
+    check(!bareRun.bass.isEmpty && bareRun.peak > 0.05, "song without a bass pattern: the simple line plays")
 
     // Bass switched off (Bass toggle, AU parameter "Bass"): drums only. No bass audio, synth voices
     // or MIDI in any section, and Bass Follow can't be turned on.
@@ -1476,6 +1476,7 @@ do {
 do {
     let sr = 48000.0
     engine.prepare(sampleRate: sr, maxFrames: frames)
+    engine.bassFollow.timbre = .mixed              // the chroma path (Basic Pitch: 11a, inline)
     engine.bassFollow.detector.reset()
     engine.bassFollow.detector.useTemplateClassifierOnly()
     engine.bassFollow.detector.gate = 0.001
@@ -1555,6 +1556,359 @@ do {
     engine.send(.stop)
     print("Audio Chord Follow: A major chroma + bass transpose checked")
 } catch { check(false, "audio follow tests threw \(error)") }
+
+// Basic Pitch is the default model, and a low E played after Learn sets the root with it too.
+do {
+    check(ChordDetector().chordTimbre == .basicPitch, "Basic Pitch is the default chord model")
+    let bf = BassFollow(offlineModels: true)
+    bf.setSampleRate(44100)
+    bf.detector.setSampleRate(44100)
+    bf.timbre = .basicPitch
+    bf.armRootLearn()
+    let n = 1024
+    let buf = UnsafeMutablePointer<Float>.allocate(capacity: n)
+    defer { buf.deallocate() }
+    let f = 440 * pow(2, (40 - 69) / 12.0)          // E2
+    var t = 0.0, learned: Int?
+    for _ in 0..<Int(2.0 * 44100 / Double(n)) where learned == nil {
+        for i in 0..<n {
+            let env = exp(-0.8 * t)
+            buf[i] = Float(env * (0.35 * sin(2 * .pi * f * t) + 0.15 * sin(4 * .pi * f * t) + 0.08 * sin(6 * .pi * f * t)))
+            t += 1 / 44100
+        }
+        bf.feedAudio(left: UnsafePointer(buf), right: nil, frames: n)
+        learned = bf.takeLearnedRoot()
+    }
+    check(learned == 4, "Basic Pitch: a played low E sets the root: \(String(describing: learned))")
+}
+
+// 11a. Basic Pitch front end (note transcription → chroma and bass): an A major chord played as notes.
+do {
+    let det = ChordDetector(offline: true)
+    det.setSampleRate(44100)
+    det.chordTimbre = .basicPitch
+    det.gate = 0.001
+    let n = 1024
+    let buf = UnsafeMutablePointer<Float>.allocate(capacity: n)
+    defer { buf.deallocate() }
+    // A2 C#3 E3 A3 C#4 E4 with a few overtones each, like plucked strings.
+    let notes: [Double] = [45, 49, 52, 57, 61, 64].map { 440 * pow(2, ($0 - 69) / 12) }
+    var t = 0.0
+    var last: LiveChord?
+    for _ in 0..<Int(2.5 * 44100 / Double(n)) {
+        for i in 0..<n {
+            var s = 0.0
+            for f in notes { for h in 1...4 { s += 0.12 / Double(h) * sin(2 * .pi * f * Double(h) * t) } }
+            buf[i] = Float(s * exp(-t * 0.4))
+            t += 1 / 44100
+        }
+        if let c = det.process(left: UnsafePointer(buf), right: nil, frames: n) { last = c }
+    }
+    if det.isBasicPitchActive {
+        check(last == LiveChord(root: 9, minor: false, confidence: last?.confidence ?? 0), "Basic Pitch hears A major: \(last?.name ?? "—")")
+    } else {
+        print("(Basic Pitch model not found: front-end check skipped)")
+    }
+}
+
+// 11b. Song chord prior: the song's chords (from its original MIDI) help Bass Follow; a player in
+//      another key is followed (the key shift is learned); chords of the song change on any beat.
+do {
+    let sr = 48000.0
+    let det = ChordDetector()
+    det.setSampleRate(sr)
+    det.useTemplateClassifierOnly()
+    det.gate = 0.001
+    det.minConfidence = 0.35
+    det.songRoot = 9
+    check(det.songWeight(LiveChord(root: 9, minor: true)) == nil, "no song profile: no prior")
+    // The song: Am G F E (A minor). The player: two semitones up (Bm A G F#).
+    let song = LiveChord.profile(["Am": 0.4, "G": 0.2, "F": 0.2, "E": 0.2])
+    song.withUnsafeBufferPointer { det.setSongChords($0) }
+    check(det.songWeight(LiveChord(root: 9, minor: true)) == 1 && det.songWeight(LiveChord(root: 7)) == 0.5
+          && det.songWeight(LiveChord(root: 2)) == 0, "song weights relative to its most played chord")
+    // The chords the detector locks teach it the shift.
+    for _ in 0..<2 { for name in ["Bm", "A", "G", "F#"] { det.learnSongShift(LiveChord(name: name)!) } }
+    check(det.songShift == 2, "a player two semitones up: shift learned (\(det.songShift))")
+    check(det.songWeight(LiveChord(name: "Bm")!) == 1 && det.songWeight(LiveChord(name: "Am")!) == 0,
+          "the prior follows the player's key")
+
+    // Follower: a chord the song plays a lot changes on any beat under Strong Beats, others wait.
+    let f = ChordFollower()
+    f.enabled = true
+    f.commitGrid = .strongBeats
+    f.slowConfirmCount = 1
+    f.setLiveChord(LiveChord(root: 9, minor: true, confidence: 0.9))
+    f.applyQuantized(force: true)
+    f.setLiveChord(LiveChord(root: 7, confidence: 0.9), inSong: false)
+    f.applyQuantized(beatInBar: 1, beatsPerBar: 4)
+    check(f.appliedChord?.root == 9, "out of the song: waits for a strong beat")
+    f.setLiveChord(LiveChord(root: 7, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 1, beatsPerBar: 4)
+    check(f.appliedChord?.root == 7, "a chord of the song: changes on beat 2")
+    // Over the minor chord the written major third (E line: G#) becomes the minor third; root and
+    // fifth just move; a written minor third (G) stays.
+    f.songRoot = 4
+    f.setLiveChord(LiveChord(root: 9, minor: true, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(f.appliedChord == LiveChord(root: 9, minor: true, confidence: 0.9)
+          && [40, 44, 47, 43].map { f.followed(UInt8($0)) } == [45, 48, 52, 48],
+          "Am: E G# B G → A C E C: \([40, 44, 47, 43].map { f.followed(UInt8($0)) })")
+    f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check([40, 44, 47].map { f.followed(UInt8($0)) } == [45, 49, 52], "A: E G# B → A C# E")
+    // Scale degrees: each note keeps its degree in the live chord's scale (major line over minor →
+    // Dorian, minor line over major → Mixolydian; same quality and chromatic notes as written).
+    // E line: E G# A B C# D# (major chord, iv 0 4 5 7 9 11) and G C D (minor chord: ♭3 ♭6 ♭7).
+    let maj: [UInt8] = [40, 44, 45, 47, 49, 51], minL: [UInt8] = [43, 48, 50]
+    f.setLiveChord(LiveChord(root: 9, minor: true, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(maj.map { f.followed($0, scale: .major) } == [45, 48, 50, 52, 54, 55],
+          "major line over Am: Dorian A C D E F# G \(maj.map { f.followed($0, scale: .major) })")
+    check(minL.map { f.followed($0, scale: .minor) } == [48, 53, 55], "minor line over Am: as written C F G")
+    check(f.followed(44, scale: .chromatic) == 49, "a chromatic note keeps its interval over Am")
+    f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(minL.map { f.followed($0, scale: .minor) } == [49, 54, 55], "minor line over A: Mixolydian C# F# G")
+    check(maj.map { f.followed($0, scale: .major) } == maj.map { $0 + 5 }, "major line over A: as written")
+    check(f.followed(43) == 48, "own lines over a major chord: a minor third stays (blue note)")
+    f.commitGrid = .bar
+    f.setLiveChord(LiveChord(root: 5, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 2, beatsPerBar: 4)
+    check(f.appliedChord?.root == 9, "Bar keeps its grid, even for the song's chords")
+
+    // The sequencer hands the playing song's profile to Bass Follow.
+    var sd = SongData(name: "Prior", genre: "Bass Test", tempo: 120, timeSignature: "4/4", barTicks: 1920, beatTicks: 480,
+                      intro: nil, parts: [PartData(main: PatternData(events: [SeqEvent(tick: 0, drum: UInt8(Drum.kick.rawValue), velocity: 80)], length: 1920),
+                                                   fill: nil)], transition: nil, outro: nil, bassRootPitchClass: 11)
+    sd.chordProfile = LiveChord.profile(["Bm": 1, "G": 0.5])
+    let pid = try store.add(sd)
+    engine.send(.stop)
+    engine.setParameter(.song, Float(pid))
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    engine.send(.start)
+    for _ in 0..<4 { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    engine.send(.stop)
+    check(engine.bassFollow.detector.songWeight(LiveChord(name: "G")!) == 0.5 && engine.bassFollow.detector.songRoot == 11,
+          "the playing song's chords and key reach Bass Follow: G \(String(describing: engine.bassFollow.detector.songWeight(LiveChord(name: "G")!))) root \(engine.bassFollow.detector.songRoot) shift \(engine.bassFollow.detector.songShift)")
+
+    // The player's root: set (Follow Root), played once after Learn (MIDI or guitar), back to Auto
+    // for another song; the song's chords as the UI lists them.
+    engine.setParameter(.bassOn, 1)
+    engine.setParameter(.bassFollow, 1)
+    func tick() { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    engine.setParameter(.followKey, 10)            // A (pitch class 9): song in Bm → two semitones down
+    tick()
+    check(engine.followKeyShift == 10 && engine.bassFollow.detector.songWeight(LiveChord(name: "Am")!) == 1,
+          "root A for a song in Bm: shift −2, the prior listens for Am: \(engine.followKeyShift)")
+    let chords = SongChords(store: store, song: pid, shift: engine.followKeyShift)
+    check(chords?.chords == ["Am", "F"] && chords?.songKey == "Bm" && chords?.playedKey == "Am",
+          "the song's chords in the player's key: \(chords?.chords ?? [])")
+    engine.send(.start); tick(); tick(); engine.send(.stop); tick()
+    check(Int(engine.parameter(.followKey)) == 10 && engine.followKeyShift == 10, "starting the song keeps the root set before")
+    engine.learnFollowKey()
+    check(engine.isLearningFollowKey, "learning the root")
+    engine.handleMIDI(0x90, 62, 100, offset: 0)    // D
+    tick()
+    check(Int(engine.parameter(.followKey)) == 3 && !engine.isLearningFollowKey && engine.followKeyShift == 3,
+          "a MIDI note sets the root (D: +3)")
+    engine.handleMIDI(0x80, 62, 0, offset: 0)
+    engine.learnFollowKey()
+    let gbuf = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+    defer { gbuf.deallocate() }
+    var ph = 0.0
+    for _ in 0..<Int(0.8 * sr / Double(frames)) {   // a low E played on the guitar
+        for i in 0..<frames { gbuf[i] = Float(0.4 * sin(ph)); ph += 2 * Double.pi * 82.41 / sr }
+        engine.feedGuitarInput(left: UnsafePointer(gbuf), right: nil, frames: frames)
+        tick()
+    }
+    check(Int(engine.parameter(.followKey)) == 5 && engine.followKeyShift == 5, "a played note sets the root (E: +5): \(engine.parameter(.followKey))")
+    engine.setParameter(.song, 0)
+    tick()
+    check(engine.parameter(.followKey) == 0, "another song: its own root (Auto)")
+    engine.setParameter(.followKey, 3)
+    engine.setParameter(.song, Float(pid))
+    tick()
+    check(engine.parameter(.followKey) == 5, "back to the song: its root (E) again")
+    engine.setParameter(.song, 0)
+    tick()
+    check(engine.parameter(.followKey) == 3, "and the other song keeps its own (D)")
+    engine.setParameter(.followKey, 0)
+    engine.setParameter(.song, Float(pid))
+    tick()
+    engine.setParameter(.followKey, 0)
+    engine.setParameter(.bassFollow, 0)
+    print("Song chord prior: weights, key shift, follower grid, sequencer hand-off, player's root checked")
+} catch { check(false, "song chord prior tests threw \(error)") }
+
+// 11c. Prediction: the part's chord chart, read along with the playing.
+do {
+    let chart = ChordStep.parse("Am:4 G:4 F:4 E:4")
+    let pr = ChordPredictor()
+    chart.withUnsafeBufferPointer { pr.load($0) }
+    func chord(_ code: Int16) -> LiveChord { LiveChord(root: Int(code % 12), minor: code / 12 == 1) }
+    // The player follows the chart; the detector hears each change a beat late.
+    func play(_ pr: ChordPredictor, beats: Range<Int>, startAt: Int = 0, late: Int = 1) -> [Int: LiveChord] {
+        var commits: [Int: LiveChord] = [:]
+        let full = (0..<16).map { b -> Int16 in [9 + 12, 7, 5, 4][(b / 4) % 4] }
+        for b in beats {
+            let heardBeat = b - 1 - late
+            let heard = heardBeat >= 0 ? chord(full[(heardBeat + startAt) % 16]) : nil
+            if let c = pr.beat(b, heard: heard) { commits[b] = c }
+        }
+        return commits
+    }
+    // The first change (beat 4) is heard at beat 6: nothing is predicted before a change came true.
+    let first = play(pr, beats: 0..<6)
+    check(first.isEmpty && !pr.confident, "no predictions before a change came true")
+    _ = play(pr, beats: 6..<12)
+    let later = play(pr, beats: 12..<40)
+    check(pr.confident && pr.offset == 0 && later[16]?.name == "Am" && later[20]?.name == "G" && later[24]?.name == "F",
+          "after two right changes it predicts each change on its beat: \(later.keys.sorted().prefix(4).map { "\($0):\(later[$0]!.name)" })")
+    // Entering the progression elsewhere: the player starts at F.
+    let other = ChordPredictor()
+    chart.withUnsafeBufferPointer { other.load($0) }
+    let shifted = play(other, beats: 0..<48, startAt: 8)
+    check(other.offset == 8 && other.confident && shifted[44]?.name == "G", "a different start in the chart is found (offset \(other.offset))")
+    // Song mode: the whole form (intro, verse, chorus, verse, chorus); the player comes in at a chorus
+    // while the drums play the chorus part; the prediction finds it and crosses into the verse on time.
+    let formSteps: [(String, Int, String)] = [("Intro", -1, "Dm:8"), ("Verse 1", 0, "Am:4 G:4 F:4 E:4"), ("Chorus 1", 1, "C:4 G:4 Am:4 F:4"),
+                                              ("Verse 2", 0, "Am:4 G:4 F:4 E:4"), ("Chorus 2", 1, "C:4 G:4 Am:4 F:4")]
+    let sections = formSteps.map { SongSection(name: $0.0, part: $0.1, chords: ChordStep.parse($0.2)) }
+    let sp = ChordPredictor()
+    sp.loadForm(sections: sections.count, beatsPerBar: 4) { i in
+        (sections[i].chords.withUnsafeBufferPointer { UnsafeBufferPointer(start: $0.baseAddress, count: $0.count) }, sections[i].part)
+    }
+    let songChart: [Int16] = sections.flatMap { sec in sec.chords.flatMap { st in Array(repeating: Int16(st.root) + 12 * Int16(st.quality.rawValue), count: Int(st.beats)) } }
+    // The player comes in at a verse (the drums on the verse part), heard a beat late. Verse 1 and 2 are
+    // the same, but both lead into a chorus: the change into it is predicted on its beat.
+    sp.partStarted(0, at: 0)
+    check(sp.section(at: 0).map { sections[$0.index].name } == "Verse 1", "a part started with the pedal: the start of its first section")
+    var songCommits: [Int: String] = [:]
+    for b in 0..<20 {
+        let heardBeat = b - 2
+        let heard = heardBeat >= 0 ? chord(songChart[8 + heardBeat]) : nil
+        if let c = sp.beat(b, heard: heard) { songCommits[b] = c.name }
+    }
+    check(songCommits[16] == "C" && sp.section(at: 16).map { sections[$0.index].name.hasPrefix("Chorus") } == true,
+          "mid-song: from a verse into the chorus, predicted on its beat: \(songCommits.keys.sorted().map { "\($0):\(songCommits[$0]!)" })")
+    check(sp.section(at: 18).map { "\($0.bar)/\($0.bars)" } == "1/4", "bar in the section: \(String(describing: sp.section(at: 18)))")
+    // In at a chorus: chorus 1 leads into verse 2, chorus 2 into the song's start; until it is clear
+    // which, no change is predicted at the chorus's end.
+    let amb = ChordPredictor()
+    amb.loadForm(sections: sections.count, beatsPerBar: 4) { i in
+        (sections[i].chords.withUnsafeBufferPointer { UnsafeBufferPointer(start: $0.baseAddress, count: $0.count) }, sections[i].part)
+    }
+    amb.partStarted(1, at: 0)
+    var ambCommits: [Int: String] = [:]
+    for b in 0..<17 {
+        let heardBeat = b - 2
+        let heard = heardBeat >= 0 ? chord(songChart[24 + heardBeat]) : nil
+        if let c = amb.beat(b, heard: heard) { ambCommits[b] = c.name }
+    }
+    check(ambCommits[16] == nil, "two identical choruses lead on differently: no guess at the end: \(ambCommits)")
+
+    // Playing something else: the confidence goes.
+    for b in 48..<60 { _ = other.beat(b, heard: LiveChord(root: (b / 2) % 12)) }
+    check(!other.confident, "chords off the chart: no more predictions")
+
+    // Engine: MIDI chords a little after each bar line (Am G F E, a bar each); the bass line plays the
+    // root on every beat. Once the chart is trusted, the bass changes on the bar line itself.
+    var sd = SongData(name: "Chart", genre: "Bass Test", tempo: 120, timeSignature: "4/4", barTicks: 1920, beatTicks: 480,
+                      intro: nil, parts: [PartData(main: PatternData(events: [SeqEvent(tick: 0, drum: UInt8(Drum.kick.rawValue), velocity: 80)], length: 1920),
+                                                   fill: nil, bass: BassPattern(events: (0..<4).map { BassEvent(tick: Int32($0 * 480), note: 45, velocity: 100, durationTicks: 400) }, length: 1920))],
+                      transition: nil, outro: nil, bassRootPitchClass: 9)
+    sd.parts[0].chords = chart
+    sd.chordProfile = LiveChord.profile(["Am": 1, "G": 1, "F": 1, "E": 1])
+    let cid = try store.add(sd)
+    let csr = 48000.0
+    engine.prepare(sampleRate: csr, maxFrames: frames)
+    engine.setParameter(.bassOn, 1); engine.setParameter(.bassMute, 0); engine.setParameter(.hostSync, 0)
+    engine.setParameter(.tempo, 120); engine.setParameter(.humanize, 0)
+    func runChart(predict: Bool) -> [(t: Double, note: UInt8)] {
+        engine.send(.stop)
+        engine.setParameter(.bassFollow, 0)
+        engine.setParameter(.song, Float(cid))
+        engine.setParameter(.followPredict, predict ? 1 : 0)
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        engine.setParameter(.bassFollow, 1)
+        engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.bar.rawValue))
+        let chords: [[UInt8]] = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [52, 56, 59]]   // Am G F E
+        var held: [UInt8] = []
+        var out: [(Double, UInt8)] = []
+        engine.send(.start)
+        for b in 0..<Int(18.0 * csr / Double(frames)) {
+            let t = Double(b * frames) / csr
+            let bar = Int(t / 2), inBar = t - Double(bar) * 2
+            if inBar >= 0.15 && inBar < 0.15 + Double(frames) / csr {       // 150 ms after the bar line
+                for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+                held = chords[bar % 4]
+                for n in held { engine.handleMIDI(0x90, n, 100, offset: 0) }
+            }
+            engine.beginRender()
+            engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachBassOutputEvent { off, n, v in if v > 0 { out.append((t + Double(off) / csr, n)) } }
+        }
+        for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+        engine.send(.stop)
+        return out
+    }
+    func onBarLines(_ notes: [(t: Double, note: UInt8)], from: Int, to: Int) -> [UInt8] {
+        (from..<to).compactMap { bar in notes.first { abs($0.t - Double(bar) * 2) < 0.02 }?.note }
+    }
+    let without = runChart(predict: false)
+    let with = runChart(predict: true)
+    let want: [UInt8] = (5..<9).map { [45, 43, 41, 40][$0 % 4] }   // A G F E roots on bars 5…8
+    check(onBarLines(without, from: 5, to: 9) != want, "without prediction the bass is a bar late on each change: \(onBarLines(without, from: 5, to: 9))")
+    check(onBarLines(with, from: 5, to: 9) == want, "with prediction it changes on the bar line itself: \(onBarLines(with, from: 5, to: 9))")
+    engine.setParameter(.bassFollow, 0)
+    engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.strongBeats.rawValue))
+    engine.setParameter(.followPredict, 1)
+    print("Prediction: chart reading, other start, losing trust, bass on the predicted beat checked")
+
+    // Bass line per song: Advanced (the song's own line) by default for a song with its chords and a
+    // line of its own, Simple (from the groove: here the root on the one kick) on request; a song
+    // without chords plays Simple; each song keeps its choice.
+    check(store.simpleBass(song: cid, part: 0) >= 0, "a simple line is made for each part")
+    func bassNotes(bars: Int) -> Set<UInt8> {
+        var notes = Set<UInt8>()
+        engine.send(.stop)
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        engine.send(.start)
+        for _ in 0..<Int(Double(bars) * 2 * csr / Double(frames)) {
+            engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachBassOutputEvent { _, n, v in if v > 0 { notes.insert(n) } }
+        }
+        engine.send(.stop)
+        return notes
+    }
+    engine.setParameter(.song, Float(cid))
+    engine.setParameter(.bassLine, Float(BassLineChoice.auto.rawValue))
+    let advanced = bassNotes(bars: 2)
+    check(!engine.playsSimpleBass && advanced == [45], "Auto with the song's chords: its own line (\(advanced.sorted()))")
+    engine.setParameter(.bassLine, Float(BassLineChoice.simple.rawValue))
+    let simple = bassNotes(bars: 2)
+    check(engine.playsSimpleBass && simple == [BassGenerator.root(pitchClass: 9)], "Simple: the plain line from the groove (\(simple.sorted()))")
+    var plain = sd
+    plain.name = "No Chords"
+    plain.chordProfile = []
+    plain.form = []
+    plain.parts[0].chords = []
+    let nid = try store.add(plain)
+    engine.setParameter(.song, Float(nid))
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.parameter(.bassLine) == 0 && !engine.playsSimpleBass, "a song without chords, Bass Follow off: Auto plays its own line")
+    engine.setParameter(.bassFollow, 1)
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.playsSimpleBass, "…with Bass Follow on: Simple (its line could not follow chords it does not know)")
+    engine.setParameter(.bassFollow, 0)
+    engine.setParameter(.song, Float(cid))
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    check(engine.parameter(.bassLine) == Float(BassLineChoice.simple.rawValue) && engine.playsSimpleBass,
+          "back to the first song: its Simple choice again")
+    engine.setParameter(.bassLine, 0)
+    print("Bass line: Auto, Simple, Advanced per song checked")
+} catch { check(false, "prediction tests threw \(error)") }
 
 // 12. Percussion layers: a song's shaker / tambourine / clap play along with its drums, follow its
 //     sections, have their own switches and level, and import from "shaker_songs/<Artist>/<Title>/"
@@ -1637,6 +1991,41 @@ do {
           "ending: only the tambourine's own ending: \(perc(full, from: 10, to: 12))")
     check(perc(full, from: 12, to: 13) == [0, 0, 0, 0] && state(full, at: 12.5) == .stopped, "percussion stops with the song")
 
+    // Shaker pocket and feel (ShakerStack): the shaker moves against the grid, the other layers stay.
+    // Part A's shaker plays 8ths (every 0.25 s at 120 BPM), the tambourine 2 and 4.
+    do {
+        let humanize = engine.parameter(.humanize)
+        engine.setParameter(.humanize, 0)
+        /// Offsets (ms) of `drum`'s hits from the nearest 8th, between `a` and `b` seconds.
+        func offsets(_ h: Hits, _ drum: Drum, from a: Double, to b: Double) -> [Double] {
+            h.notes.filter { $0.note == drum.gmNote && $0.t >= a && $0.t < b }
+                .map { ($0.t - ($0.t / 0.25).rounded() * 0.25) * 1000 }
+        }
+        func near(_ xs: [Double], _ ms: Double) -> Bool { !xs.isEmpty && xs.allSatisfy { abs($0 - ms) < 1.5 } }
+        let grid = play(sid, seconds: 2.2)
+        check(near(offsets(grid, .shaker, from: 0.1, to: 1.9), 0), "shaker on the grid by default: \(offsets(grid, .shaker, from: 0.1, to: 1.9))")
+        let ahead = play(sid, seconds: 4.2, params: [(0, .shakerPocket, -20)])
+        let early = offsets(ahead, .shaker, from: 0.1, to: 3.9)
+        check(near(early, -20), "pocket -20 ms: the shaker plays 20 ms early: \(early)")
+        check(near(offsets(ahead, .tambourine, from: 0.1, to: 3.9), 0), "the pocket moves only the shaker")
+        check(ahead.notes.contains { $0.note == Drum.shaker.gmNote && $0.t < 0.002 },
+              "ahead of the grid, the first shaker hit still plays at the start")
+        check(count(ahead, .shaker, from: 1.9, to: 2.1) == 1, "ahead: a bar line's hit plays once, just before it")
+        let behind = play(sid, seconds: 2.2, params: [(0, .shakerPocket, 15)])
+        check(near(offsets(behind, .shaker, from: 0.1, to: 1.9), 15), "pocket +15 ms: the shaker plays 15 ms late")
+        engine.setParameter(.shakerPocket, 0)
+        // Push: off-beat 8ths 6 % of a 16th early (7.5 ms at 120 BPM), beats stay.
+        let push = play(sid, seconds: 2.2, params: [(0, .shakerFeel, Float(ShakerFeel.push.rawValue))])
+        let pushed = push.notes.filter { $0.note == Drum.shaker.gmNote && $0.t > 0.1 && $0.t < 1.9 }
+        let onBeat = pushed.filter { abs($0.t * 2 - ($0.t * 2).rounded()) * 500 < 20 }.map { ($0.t - ($0.t * 2).rounded() / 2) * 1000 }
+        let offBeat = pushed.filter { abs($0.t * 2 - ($0.t * 2).rounded()) * 500 >= 20 }
+            .map { ($0.t - ($0.t / 0.25).rounded() * 0.25) * 1000 }
+        check(near(onBeat, 0) && near(offBeat, -7.5), "push: beats on the grid \(onBeat), off-beats early \(offBeat)")
+        engine.setParameter(.shakerFeel, Float(ShakerFeel.grid.rawValue))
+        engine.setParameter(.humanize, humanize)
+        print("Shaker pocket and feel checked")
+    }
+
     // Intro: a layer's own intro plays under it; without one it is silent until the groove.
     let introSong = try store.add(percSong("Perc Intro", intro: hits(.hatClosed, every(480)), parts: 1))
     let introShaker = try store.addPercussion(PercussionData(instrument: .shaker, intro: hits(.shaker, [0, 960]),
@@ -1672,6 +2061,7 @@ do {
                                        barTicks: 1920, beatTicks: 480, intro: nil,
                                        parts: [PartData(main: PatternData(events: [], length: 1920), fill: nil)], transition: nil, outro: nil))
     store.setPercussion(shaker, song: quiet, instrument: .shaker)
+    engine.setParameter(.bassOn, 0)          // the layers alone (no simple bass line under them)
     let loud = play(quiet, seconds: 2)
     engine.setParameter(.percVolume, 0.5)
     let half = play(quiet, seconds: 2)
@@ -1681,6 +2071,7 @@ do {
     let drumsAlone = play(sid, seconds: 2)
     engine.setParameter(.percOn, 1)
     engine.setParameter(.percVolume, 1)
+    engine.setParameter(.bassOn, 1)
     check(rms(loud) > 0.001 && abs(rms(half) / rms(loud) - 0.5) < 0.08 && perc(half, from: 0, to: 2) == [8, 0, 0, 0],
           "percussion level scales the layer (\(rms(half) / rms(loud))), MIDI unchanged")
     check(abs(rms(silentLayers) / rms(drumsAlone) - 1) < 0.05 && perc(silentLayers, from: 0, to: 2) == [8, 2, 0, 0],
@@ -1867,6 +2258,84 @@ do {
     check(rr.songs.count == 1 && rr.songs.first.map { engine2.store.songs[$0.id].bassRoot == 2 && $0.hasBass } == true,
           "bassRoot from song.json reaches the engine")
 
+    // "chords" in song.json: the song's chord profile (Bass Follow's prior), through import, export and the pack.
+    check(LiveChord(name: "F#m") == LiveChord(root: 6, minor: true) && LiveChord(name: "Bb") == LiveChord(root: 10)
+          && LiveChord(name: "H") == nil && LiveChord.names(LiveChord.profile(["Am": 0.5, "G": 0.25])) == ["Am": 0.5, "G": 0.25],
+          "chord names and profiles convert both ways")
+    var chorded = rooted
+    chorded.chords = ["Am": 0.5, "G": 0.3, "F": 0.2, "Xyz": 1]
+    let chordedJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Chorded", genre: "Root Test", layout: chorded))
+    let rc = lib.importFolder([.init(path: ["Root Test", "Chorded", "Groove A.mid"], data: smf([(0, 36), (96, 38), (144, 36), (288, 38)])),
+                               .init(path: ["Root Test", "Chorded", "Groove A Bass.mid"], data: bassOnly),
+                               .init(path: ["Root Test", "Chorded", SongLibrary.songFileName], data: chordedJSON)])
+    if let cs = rc.songs.first {
+        let prof = Array(engine2.store.chordProfile(song: cs.id))
+        check(prof[9 + 12] == 0.5 && prof[7] == 0.3 && prof[5] == 0.2 && abs(prof.reduce(0, +) - 1) < 1e-6,
+              "chords from song.json reach the engine (unknown names left out): \(LiveChord.names(prof))")
+        check(lib.beginEditing(cs)?.layout?.chords?["Am"] == 0.5, "an edited song keeps its chords")
+    } else { check(false, "song with chords imports") }
+    var withChords = SongData(name: "Chords", genre: "Pack Test", tempo: 100, timeSignature: "4/4", barTicks: 1920, beatTicks: 480,
+                              intro: nil, parts: [PartData(main: PatternData(events: [], length: 1920), fill: nil)], transition: nil, outro: nil)
+    withChords.chordProfile = LiveChord.profile(["Bm": 0.6, "F#": 0.3, "A": 0.1])
+    let packed = try ContentPack.decode(ContentPack.encode(.init(songs: [withChords], percussion: [])))
+    let bp = packed.songs.first?.chordProfile ?? []
+    check(bp.count == 24 && bp[11 + 12] == 1 && abs(bp[6] - 0.5) < 0.01 && abs(bp[9] - 1.0 / 6) < 0.01 && bp.filter { $0 > 0 }.count == 3,
+          "the pack keeps the chord profile (relative to its most played chord): \(bp)")
+
+    // A part's chord progression in order ("chords" on the part in song.json; `ChordStep`).
+    let steps = ChordStep.parse("Bm:4 F#:2 E5:2 N:4 Xy:2 G:0")
+    check(steps.count == 4 && ChordStep.encode(steps) == "Bm:4 F#:2 E5:2 N:4" && steps[2].quality == .power && steps[3].root == -1,
+          "chord steps parse and encode: \(ChordStep.encode(steps))")
+    var charted = rooted
+    charted.parts[0].chords = "Am:4 G:4 F:4 E:4"
+    charted.form = [.init(name: "Intro", chords: "Am:8"), .init(name: "Verse 1", part: 0, chords: "Am:4 G:4 F:4 E:4")]
+    let chartedJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Charted", genre: "Root Test", layout: charted))
+    let rp = lib.importFolder([.init(path: ["Root Test", "Charted", "Groove A.mid"], data: smf([(0, 36), (96, 38), (240, 36), (288, 38)])),
+                               .init(path: ["Root Test", "Charted", "Groove A Bass.mid"], data: bassOnly),
+                               .init(path: ["Root Test", "Charted", SongLibrary.songFileName], data: chartedJSON)])
+    if let cs = rp.songs.first {
+        check(ChordStep.encode(Array(engine2.store.partChords(song: cs.id, part: 0))) == "Am:4 G:4 F:4 E:4", "a part's chords reach the engine")
+        check(lib.beginEditing(cs)?.layout?.parts.first?.chords == "Am:4 G:4 F:4 E:4", "an edited song keeps its parts' chords")
+        let form = engine2.store.form(song: cs.id)
+        check(form.map(\.name) == ["Intro", "Verse 1"] && form.map(\.part) == [-1, 0] && form.map(\.beats) == [8, 16]
+              && engine2.store.formNames(song: cs.id) == ["Intro", "Verse 1"], "the song's form reaches the engine: \(form.map(\.name))")
+        let outDir = FileManager.default.temporaryDirectory.appendingPathComponent("pedalbeat-form-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: outDir) }
+        try lib.exportStoredSong(cs, name: "Charted", genre: "Root Test", to: outDir)
+        let exported = (try? JSONDecoder().decode(SongLibrary.SongFile.self,
+                                                  from: Data(contentsOf: outDir.appendingPathComponent(SongLibrary.songFileName))))?.layout.form
+        check(exported?.map(\.chords) == ["Am:8", "Am:4 G:4 F:4 E:4"] && exported?.last?.part == 0, "the form is exported with the song")
+        var packedPart = withChords
+        packedPart.parts[0].chords = Array(engine2.store.partChords(song: cs.id, part: 0))
+        packedPart.form = form
+        let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packedPart], percussion: [])))
+        check(again.songs.first.map { ChordStep.encode($0.parts[0].chords) } == "Am:4 G:4 F:4 E:4", "the pack keeps the parts' chords")
+        check(again.songs.first?.form == form, "the pack keeps the song's form")
+    } else { check(false, "song with part chords imports") }
+
+    // "bassScales": the scale each bass note was written in, by file, in time / pitch order.
+    let twoNotes = BassPattern(events: [BassEvent(tick: 480, note: 43, velocity: 100, durationTicks: 200),
+                                        BassEvent(tick: 0, note: 40, velocity: 100, durationTicks: 200),
+                                        BassEvent(tick: 0, note: 52, velocity: 100, durationTicks: 200)], length: 1920)
+    let scaled = BassScale.apply("Mm-", to: twoNotes)
+    check(scaled.events.map(\.scale) == [.major, .minor, .chromatic] && BassScale.letters(of: scaled) == "Mm-"
+          && BassScale.apply("Mm", to: twoNotes) == twoNotes && BassScale.letters(of: twoNotes) == "",
+          "scale letters by time and pitch; a wrong count is ignored")
+    var scaledLayout = rooted
+    scaledLayout.bassScales = ["Groove A Bass.mid": "MmMm"]
+    let scaledJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Scaled", genre: "Root Test", layout: scaledLayout))
+    let rs = lib.importFolder([.init(path: ["Root Test", "Scaled", "Groove A.mid"], data: smf([(0, 36), (48, 38), (192, 36), (288, 38)])),
+                               .init(path: ["Root Test", "Scaled", "Groove A Bass.mid"], data: bassOnly),
+                               .init(path: ["Root Test", "Scaled", SongLibrary.songFileName], data: scaledJSON)])
+    if let ss = rs.songs.first, let line = engine2.store.bassPattern(engine2.store.bass(song: ss.id, part: 0)) {
+        check(line.events.map(\.scale) == [.major, .minor, .major, .minor], "bass scales from song.json reach the engine")
+        check(lib.beginEditing(ss)?.layout?.bassScales?["Groove A Bass.mid"] == "MmMm", "an edited song keeps its bass scales")
+        var packed = withChords
+        packed.parts[0].bass = line
+        let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packed], percussion: [])))
+        check(again.songs.first?.parts.first?.bass?.events.map(\.scale) == [.major, .minor, .major, .minor], "the pack keeps the bass scales")
+    } else { check(false, "song with bass scales imports") }
+
     // Songs tab tempo: the index BPM, or the drums' own when they were written at double or half of it.
     check(SongIndex.playTempo(indexBPM: 198, drumsTempo: 99, ownDrums: true) == 99
           && SongIndex.playTempo(indexBPM: 121, drumsTempo: 61, ownDrums: true) == 61
@@ -1940,7 +2409,9 @@ do {
         entries(["BBS", "Ballad", "Ballad 2"], "\(BBSImport.packName) › Ballad", "Ballad 2", bb,
                 ["Part 1.mid": groove, "Part 1 Fill 1.mid": fill, "Part 2.mid": offbeatKicks, "Part 2 Fill 1.mid": fill, "Part 2 Fill 2.mid": fill])
         + entries(["drum_songs", "Eagles", "Hotel California"], "drum songs › Eagles", "Hotel California",
-                  Layout(parts: [.init(main: "Groove A.mid", bass: "Groove A Bass.mid")]), ["Groove A.mid": groove, "Groove A Bass.mid": bassFile])
+                  { var l = Layout(parts: [.init(main: "Groove A.mid", bass: "Groove A Bass.mid")]); l.chords = ["Bm": 0.5, "F#": 0.5]
+                    l.parts[0].chords = "Bm:4 F#:4"; return l }(),
+                  ["Groove A.mid": groove, "Groove A Bass.mid": bassFile])
         + entries(["shaker_songs", "Eagles", "Hotel California"], "shaker songs › Eagles", "Hotel California",
                   Layout(parts: [.init(main: "Groove A.mid")]), ["Groove A.mid": smf((0..<8).map { ($0 * 48, UInt8(70)) })])
         + entries(["drum_songs", "Odd", "Five"], "drum songs › Odd", "Five",
@@ -1970,6 +2441,10 @@ do {
             check(BassGenerator.style(forBeatGenre: "BBS › Reggae") == .reggae && BassGenerator.style(forBeatGenre: "BBS › Ballad-mini") == .rock,
                   "beat genre picks the generator style")
             check(st.percussion(song: l.id, instrument: PercussionInstrument.shaker.rawValue) >= 0, "the song's shaker plays on the beat")
+            check(Array(st.chordProfile(song: l.id)) == Array(st.chordProfile(song: song.id)) && st.chordProfile(song: l.id)[11 + 12] > 0,
+                  "the beat listens for the song's chords (Bass Follow)")
+            check((0..<2).allSatisfy { ChordStep.encode(Array(st.partChords(song: l.id, part: $0))) == "Bm:4 F#:4" },
+                  "both beat parts follow the song's (only) part's chart")
             check(st.partMain[l.id * SongStore.maxParts] == st.partMain[beat.id * SongStore.maxParts]
                   || st.patterns[Int(st.partMain[l.id * SongStore.maxParts])].count == st.patterns[Int(st.partMain[beat.id * SongStore.maxParts])].count,
                   "same drums as the beat")
@@ -2221,7 +2696,8 @@ do {
 do {
     let layerFiles = ((try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "Extension/Resources/PercKits"),
                                                                     includingPropertiesForKeys: nil)) ?? [])
-        .filter { $0.pathExtension == "pbkit" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        .filter { $0.pathExtension == "pbkit" && $0.lastPathComponent.hasPrefix("pedalbeat.layer-") }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
     let drumFile = kitFiles.first { $0.lastPathComponent.contains("cajon2") } ?? kitFiles.first
     if layerFiles.isEmpty { print("(no layer kits in Extension/Resources/PercKits: layer-kit checks skipped)") }
     let drumKit = try drumFile.map { try LoadedSampleKit(url: $0) }
@@ -2264,6 +2740,80 @@ do {
     }
     print("Percussion-layer kits checked: \(layerFiles.map(\.lastPathComponent))")
 } catch { check(false, "layer-kit tests threw \(error)") }
+
+// Shaker stack (ShakerStack): strokes, feel, lanes with their own sound, level and pan.
+do {
+    check(!ShakerStack.isBackStroke(tick: 0, dense: true) && ShakerStack.isBackStroke(tick: 120, dense: true)
+          && !ShakerStack.isBackStroke(tick: 240, dense: true) && ShakerStack.isBackStroke(tick: 360, dense: true),
+          "16ths: forward on the 8ths, back in between")
+    check(!ShakerStack.isBackStroke(tick: 0, dense: false) && ShakerStack.isBackStroke(tick: 240, dense: false)
+          && !ShakerStack.isBackStroke(tick: 480, dense: false), "8ths: forward on the beats, back on the ands")
+    check(ShakerStack.isDense(ticks: [0, 240, 360]) && !ShakerStack.isDense(ticks: [0, 240, 480]), "16th detection")
+    check(ShakerStack.feelTicks(tick: 480, feel: .push) == 0 && ShakerStack.feelTicks(tick: 120, feel: .push) == -12
+          && ShakerStack.feelTicks(tick: 240, feel: .laidBack) > 7 && ShakerStack.feelTicks(tick: 120, feel: .grid) == 0,
+          "feel moves off-beats only")
+    check((0..<ShakerStack.laneCount).allSatisfy { lane in
+        [ShakerStack.LaneParameter.source, .level, .pan].allSatisfy { kind in
+            ShakerStack.lane(of: ShakerStack.address(lane: lane, kind)).map { $0.lane == lane && $0.kind == kind } == true
+        }
+    } && ShakerStack.lane(of: .shakerPocket) == nil, "lane parameters map both ways")
+
+    let dir = URL(fileURLWithPath: "Extension/Resources/PercKits")
+    let egg = try LoadedSampleKit(url: dir.appendingPathComponent("pedalbeat.layer-world.pbkit"))
+    let strokes = try LoadedSampleKit(url: dir.appendingPathComponent("pedalbeat.shaker-virtuosity.pbkit"))
+    check(strokes.manifest.isPercussionOnly && strokes.raw.pointee.upShaker.layerCount > 0, "Virtuosity has back strokes")
+    let n = 8192
+    let l = UnsafeMutablePointer<Float>.allocate(capacity: n), r = UnsafeMutablePointer<Float>.allocate(capacity: n)
+    defer { l.deallocate(); r.deallocate() }
+    func energy(_ x: UnsafeMutablePointer<Float>) -> Double { (0..<n).reduce(0) { $0 + Double(x[$1] * x[$1]) } }
+    func stack(_ sources: [ShakerSource], pans: [Float] = [0, 0, 0], levels: [Float] = [1, 1, 1], width: Float = 1,
+               back: Bool = false, kits: [LoadedSampleKit?] = [nil, nil, nil]) -> Bool {
+        let s = Sampler()
+        s.setSampleRate(44100)
+        s.laneSource = sources.map(\.rawValue); s.lanePan = pans; s.laneGain = levels; s.shakerWidth = width
+        for (i, k) in kits.enumerated() { s.setLaneKit(i, bits: k?.bits ?? 0) }
+        l.update(repeating: 0, count: n); r.update(repeating: 0, count: n)
+        let played = s.triggerShaker(velocity: 1, delay: 0, back: back)
+        s.render(left: l, right: r, frames: n)
+        return played
+    }
+    // Two lanes panned apart (mono each): the egg only left, Virtuosity only right.
+    let both = stack([.worldEgg, .virtuosity, .off], pans: [-1, 1, 0], width: 0, kits: [egg, strokes, nil])
+    let (bl, br) = (energy(l), energy(r))
+    _ = stack([.worldEgg, .off, .off], pans: [-1, 1, 0], width: 0, kits: [egg, strokes, nil])
+    check(both && bl > 0 && br > 0 && energy(r) == 0 && abs(energy(l) - bl) < bl * 1e-6,
+          "two lanes play at once, each on its side; lane 2 off silences the right")
+    _ = stack([.worldEgg, .off, .off], levels: [0.5, 1, 1], kits: [egg, nil, nil])
+    let half = energy(l)
+    _ = stack([.worldEgg, .off, .off], kits: [egg, nil, nil])
+    check(abs(half / energy(l) - 0.25) < 0.01, "lane level scales the lane: \(half / energy(l))")
+    // Strokes: a back stroke plays one of the back-stroke takes, a forward stroke one of the forward ones.
+    func matches(_ d: SDrum, _ k: SampleKitRaw) -> Double {
+        var best = 0.0
+        for li in 0..<d.layerCount {
+            let lay = k.layers[d.firstLayer + li]
+            for ri in lay.first..<(lay.first + lay.count) {
+                let reg = k.regions[ri], m = min(n, reg.length - 2)
+                var xy = 0.0, xx = 0.0, yy = 0.0
+                for i in 0..<m { let x = Double(k.audio[(reg.start + i) * 2]), y = Double(l[i]); xy += x * y; xx += x * x; yy += y * y }
+                if xx > 0 && yy > 0 { best = max(best, xy / (xx * yy).squareRoot()) }
+            }
+        }
+        return best
+    }
+    let raw = strokes.raw.pointee
+    _ = stack([.virtuosity, .off, .off], back: true, kits: [strokes, nil, nil])
+    let backTake = (matches(raw.upShaker, raw), matches(raw.drums[Drum.shaker.rawValue], raw))
+    _ = stack([.virtuosity, .off, .off], back: false, kits: [strokes, nil, nil])
+    let fwdTake = (matches(raw.upShaker, raw), matches(raw.drums[Drum.shaker.rawValue], raw))
+    check(backTake.0 > 0.999 && backTake.1 < 0.9 && fwdTake.1 > 0.999 && fwdTake.0 < 0.9,
+          "back strokes play back-stroke takes, forward strokes forward ones: \(backTake) \(fwdTake)")
+    _ = stack([.worldEgg, .off, .off], back: true, kits: [egg, nil, nil])
+    check(energy(l) > 0, "a kit without back strokes plays its shaker for them")
+    check(stack([.off, .off, .off]) && energy(l) == 0, "every lane off: silence, no synth shaker")
+    check(!stack([.worldEgg, .off, .off]), "a lane whose kit is still loading lets the synth stand in")
+    print("Shaker stack checked")
+} catch { check(false, "shaker stack tests threw \(error)") }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

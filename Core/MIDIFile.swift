@@ -325,6 +325,8 @@ public enum MIDISongImporter {
             public var bass: String?
             /// Bass line per fill, same order as `fills` ("" or missing = the groove's bass keeps playing).
             public var fillBass: [String]?
+            /// The part's chord progression in order, "Bm:4 F#:4 …" (chord:beats; `ChordStep`).
+            public var chords: String?
             public init(main: String, fills: [String] = [], bass: String? = nil, fillBass: [String]? = nil) {
                 self.main = main; self.fills = fills; self.bass = bass; self.fillBass = fillBass
             }
@@ -346,6 +348,21 @@ public enum MIDISongImporter {
         public var bassEnabled: Bool?
         /// Pitch class the bass lines are written in, 0 = C … 11 = B (nil = E). Bass Follow transposes from it.
         public var bassRoot: Int?
+        /// The chords of the song with their share of it, e.g. ["Am": 0.4, "G": 0.3] (`SongData.chordProfile`):
+        /// Bass Follow prefers these when it detects the player's chords.
+        public var chords: [String: Float]?
+        /// One section of the song's form: name, the part whose groove plays there, chords ("Bm:4 F#:4 …").
+        public struct FormSection: Codable, Sendable, Equatable {
+            public var name: String
+            public var part: Int?
+            public var chords: String
+            public init(name: String, part: Int? = nil, chords: String) { self.name = name; self.part = part; self.chords = chords }
+        }
+        /// The song's form in order (`SongData.form`).
+        public var form: [FormSection]?
+        /// Per bass file, the scale each note was written in (`BassScale` letters in time / pitch order),
+        /// e.g. ["Groove A Bass.mid": "MM-m"]: Bass Follow keeps the notes' degrees in the live chord's scale.
+        public var bassScales: [String: String]?
         public init(intro: String? = nil, parts: [Part], transition: String? = nil, outro: String? = nil,
                     introCrash: Bool? = nil, fillCrash: Bool? = nil, kitHint: Int? = nil,
                     introBass: String? = nil, transitionBass: String? = nil, outroBass: String? = nil, bassEnabled: Bool? = nil,
@@ -437,7 +454,10 @@ public enum MIDISongImporter {
             return PatternData(events: base + tail.events(offset: cut), length: f.barTicks)
         }
 
-        func bassLine(_ file: String?) -> BassPattern? { file.flatMap { byName[$0]?.bass } }
+        func bassLine(_ file: String?) -> BassPattern? {
+            guard let file, let b = byName[file]?.bass else { return nil }
+            return layout.bassScales?[file].map { BassScale.apply($0, to: b) } ?? b
+        }
         var parts: [PartData] = []
         for (i, (p, m)) in mains.enumerated() {
             var pf: [PatternData] = [], pfBass: [BassPattern?] = []
@@ -448,7 +468,9 @@ public enum MIDISongImporter {
                 pfBass.append(fb)
             }
             if pf.isEmpty { pf = [generatedFill(m, shorts.isEmpty ? nil : shorts[i % shorts.count])]; pfBass = [] }
-            parts.append(PartData(main: m.pattern, fills: pf, bass: bassLine(p.bass) ?? m.bass, fillBass: pfBass))
+            var part = PartData(main: m.pattern, fills: pf, bass: bassLine(p.bass) ?? m.bass, fillBass: pfBass)
+            part.chords = p.chords.map(ChordStep.parse) ?? []
+            parts.append(part)
         }
         let trans = transition?.pattern ?? generatedFill(first, longs.first)
         let outroPattern: PatternData = outro?.pattern ?? {
@@ -468,6 +490,9 @@ public enum MIDISongImporter {
         song.outroBass = bassLine(layout.outroBass) ?? outro?.bass
         song.bassEnabled = layout.bassEnabled ?? true
         if let r = layout.bassRoot { song.bassRootPitchClass = ((r % 12) + 12) % 12 }
+        if let c = layout.chords { song.chordProfile = LiveChord.profile(c) }
+        song.form = (layout.form ?? []).map { SongSection(name: $0.name, part: $0.part ?? -1, chords: ChordStep.parse($0.chords)) }
+            .filter { !$0.chords.isEmpty }
         return song
     }
 }

@@ -129,6 +129,20 @@ final class Sequencer {
     private var autoPercEnabled = false
     /// Level of the layers: scales their hits, not the drums'.
     var percGain: Float = 1
+    /// Bass Follow prediction: song beats since the part started (-1 = before its first), and the last
+    /// beat line counted (pattern and beat in it), so a beat line met twice counts once.
+    private var partBeat = -1
+    /// Song beats since the song started (its intro and ending not counted), for the song form.
+    private var songBeat = -1
+    private var lastBeatPattern: Int32 = -1
+    private var lastBeatIndex = -1
+    /// Shaker stack timing (`ShakerStack`): the layer shaker earlier (< 0) or later in ms, and its feel.
+    var shakerPocketMs: Double = 0
+    var shakerFeel = ShakerFeel.grid
+    /// Layer `k` is in the first pass of its pattern (no hit before its start to carry over).
+    private var percFresh = [Bool](repeating: false, count: PercussionInstrument.count)
+    /// Layer `k`'s pattern has 16ths (back strokes between the 8ths).
+    private var percDense = [Bool](repeating: false, count: PercussionInstrument.count)
 
     init(store: SongStore, synth: DrumSynth, bass: BassSynth, bassFollow: BassFollow) {
         self.store = store
@@ -184,7 +198,11 @@ final class Sequencer {
         rec = store.songs[index]
         part = 0
         for i in 0..<SongStore.maxParts { nextFill[i] = 0 }
+        partBeat = -1
+        songBeat = -1
+        lastBeatPattern = -1
         bassFollow.setSongRoot(Int(rec.bassRoot))
+        bassFollow.setSongChords(store.chordProfile(song: index))
         return true
     }
 
@@ -192,8 +210,32 @@ final class Sequencer {
         store.partMain[song * SongStore.maxParts + min(max(p, 0), max(partCount - 1, 0))]
     }
 
+    /// "Simple" bass: each part plays its simple line (generated from its groove), the intro none, the
+    /// ending its simple line; fills and transitions keep the part's. Else the song's own lines.
+    private(set) var simpleBass = false
+
     private func partBass(_ p: Int) -> Int32 {
-        store.bass(song: song, part: min(max(p, 0), max(partCount - 1, 0)))
+        let part = min(max(p, 0), max(partCount - 1, 0))
+        if simpleBass {
+            let s = store.simpleBass(song: song, part: part)
+            if s >= 0 { return s }
+        }
+        return store.bass(song: song, part: part)
+    }
+    private var introBassLine: Int32 { simpleBass ? -1 : rec.introBass }
+    private var transitionBassLine: Int32 { simpleBass ? -1 : rec.transitionBass }
+    private var outroBassLine: Int32 {
+        guard simpleBass, song >= 0 else { return rec.outroBass }
+        return store.simpleOutro(song: song)
+    }
+
+    /// Engine (audio thread): Simple or the song's own bass; a change takes over at once, in step.
+    func setSimpleBass(_ on: Bool) {
+        guard on != simpleBass else { return }
+        simpleBass = on
+        bassInFill = false
+        guard globalBassEnabled, song >= 0, state != .stopped else { return }
+        refreshBassForState()
     }
 
     /// Starts a bass line `position` ticks in (wrapped to its length); -1 = no bass.
@@ -206,6 +248,7 @@ final class Sequencer {
     /// The fill that just started (`currentFill`) plays its own bass line if it has one; otherwise
     /// the groove's keeps going under it.
     private func startFillBass(at position: Double) {
+        guard !simpleBass else { bassInFill = false; return }
         let idx = store.fillBass(song: song, part: min(max(part, 0), max(partCount - 1, 0)), currentFill - 1)
         guard globalBassEnabled, rec.bassEnabled, idx >= 0, Int(idx) < store.bassPatternCountPublished else { bassInFill = false; return }
         bassInFill = true
@@ -224,14 +267,19 @@ final class Sequencer {
             return
         }
         guard song >= 0, state != .stopped else { return }
+        refreshBassForState()
+    }
+
+    /// The bass line the current section plays.
+    private func refreshBassForState() {
         switch state {
-        case .intro: setBass(rec.introBass, at: pos)
+        case .intro: setBass(introBassLine, at: pos)
         case .main, .paused: setBass(partBass(part), at: pos)
         case .fill:
             let idx = bassInFill ? store.fillBass(song: song, part: min(max(part, 0), max(partCount - 1, 0)), currentFill - 1) : -1
             setBass(idx >= 0 ? idx : partBass(part), at: pos)
-        case .transition: setBass(rec.transitionBass >= 0 ? rec.transitionBass : partBass(part), at: pos)
-        case .outro: setBass(rec.outroBass >= 0 ? rec.outroBass : partBass(part), at: pos)
+        case .transition: setBass(transitionBassLine >= 0 ? transitionBassLine : partBass(part), at: pos)
+        case .outro: setBass(outroBassLine >= 0 ? outroBassLine : partBass(part), at: pos)
         case .stopped: break
         }
     }
@@ -258,6 +306,15 @@ final class Sequencer {
     private func startPerc(_ k: Int, _ pat: Int32, at position: Double, fill: Bool = false) {
         percPattern[k] = pat
         percInFill[k] = pat >= 0 && fill
+        percFresh[k] = true
+        percDense[k] = false
+        if pat >= 0 {
+            let p = store.patterns[Int(pat)]
+            for i in Int(p.start)..<Int(p.start + p.count) where Int(store.events[i].tick) % (PPQN / 2) != 0 {
+                percDense[k] = true
+                break
+            }
+        }
         let len = length(of: pat)
         percPos[k] = len > 0 ? position.truncatingRemainder(dividingBy: len) : 0
     }
@@ -423,7 +480,7 @@ final class Sequencer {
         if rec.intro >= 0 {
             state = .intro
             pattern = rec.intro
-            setBass(rec.introBass, at: 0)
+            setBass(introBassLine, at: 0)
         } else {
             state = .main
             pattern = mainPattern(0)
@@ -492,7 +549,7 @@ final class Sequencer {
             if !transition || rec.transition < 0 { consumeFill(part) }
             pattern = fillPat
             pos = inBar
-            if transition { pendingTransition = false; sectionBass(rec.transitionBass) } else { pendingFill = false; startFillBass(at: inBar) }
+            if transition { pendingTransition = false; sectionBass(transitionBassLine) } else { pendingFill = false; startFillBass(at: inBar) }
             setPercussion(at: inBar)
         } else {
             if transition { pendingTransition = true } else { pendingFill = true }
@@ -533,7 +590,7 @@ final class Sequencer {
 
     /// `gain` scales the sound only (percussion level); MIDI out keeps the written velocity.
     private func trigger(_ drum: Int, velocity: Float, offset: Int, humanized: Bool = true,
-                         gain: Float = 1, layer: Bool = false) {
+                         gain: Float = 1, layer: Bool = false, back: Bool = false) {
         var vel = velocity
         var off = offset
         if humanized && humanize > 0 {
@@ -545,7 +602,7 @@ final class Sequencer {
             off += Int(Double(r2) * humanize * 0.010 * sampleRate)
         }
         vel = min(max(vel, 0.02), 1)
-        synth.trigger(drum, velocity: vel, delay: off, gain: gain, layer: layer)
+        synth.trigger(drum, velocity: vel, delay: off, gain: gain, layer: layer, back: back)
         if outCount < outCapacity, let d = Drum(rawValue: drum) {
             outEvents[outCount] = OutEvent(offset: Int32(chunkOffset + off), note: d.gmNote,
                                            velocity: UInt8(min(127, max(1, Int(vel * 127)))))
@@ -629,12 +686,18 @@ final class Sequencer {
     }
 
     /// Plays the next `ticks` of every percussion layer, each looping on its own length (see `emitBass`).
+    /// The shaker plays at its pocket and feel, which can move a hit across the loop point: one moved
+    /// before its pattern's start plays at the end of the pass before (and on the first pass at its
+    /// start), one moved past the end plays at the start of the next pass.
     private func emitPercussion(ticks: Double, sampleBase: Double, tps: Double, snap: Bool = false) {
+        let shakerK = PercussionInstrument.shaker.rawValue
         for k in 0..<PercussionInstrument.count where percPattern[k] >= 0 {
             let p = store.patterns[Int(percPattern[k])]
             let len = Double(p.length)
             guard len > 0 else { continue }
             let start = Int(p.start), end = start + Int(p.count)
+            let shaker = k == shakerK
+            let pocket = shaker ? shakerPocketMs / 1000 * sampleRate * tps : 0
             var at = percPos[k]
             var target = snap ? (at + ticks).rounded() : at + ticks   // end of this stretch, not wrapped
             var base = sampleBase
@@ -644,14 +707,32 @@ final class Sequencer {
                 while i < end {
                     let e = store.events[i]
                     let t = Double(e.tick) + swing * Double(e.swingUnit) + 1e-6
-                    if t >= from && t < to {
-                        trigger(Int(e.drum), velocity: Float(e.velocity) / 127,
-                                offset: Int(base + (t - from) / tps), gain: percGain, layer: true)
+                    if !shaker {
+                        if t >= from && t < to {
+                            trigger(Int(e.drum), velocity: Float(e.velocity) / 127,
+                                    offset: Int(base + (t - from) / tps), gain: percGain, layer: true)
+                        }
+                    } else {
+                        let tick = Int(e.tick)
+                        let back = ShakerStack.isBackStroke(tick: tick, dense: percDense[k])
+                        let moved = t + pocket + ShakerStack.feelTicks(tick: tick, feel: shakerFeel)
+                        func play(_ at: Double) {
+                            trigger(Int(e.drum), velocity: Float(e.velocity) / 127,
+                                    offset: Int(base + (at - from) / tps), gain: percGain, layer: true, back: back)
+                        }
+                        if moved < 0 {
+                            if moved + len >= from && moved + len < to { play(moved + len) }
+                            if percFresh[k] && from < 1e-9 { play(from) }
+                        } else if moved >= len {
+                            if !percFresh[k] && moved - len >= from && moved - len < to { play(moved - len) }
+                        } else if moved >= from && moved < to {
+                            play(moved)
+                        }
                     }
                     i += 1
                 }
                 base += (to - from) / tps
-                if to >= len - 1e-6 { target -= len; at = 0 } else if to > from { at = to } else { break }
+                if to >= len - 1e-6 { target -= len; at = 0; percFresh[k] = false } else if to > from { at = to } else { break }
             }
             if snap { at = at.rounded(); if at >= len { at = 0 } }
             percPos[k] = at
@@ -659,7 +740,7 @@ final class Sequencer {
     }
 
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
-        let note = bassFollow.transposed(e.note)
+        let note = bassFollow.transposed(e.note, scale: e.scale)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)
         // Earlier note-offs go out first, and a note still held on this pitch ends here.
@@ -741,6 +822,18 @@ final class Sequencer {
                     let tickInBar = pos.truncatingRemainder(dividingBy: barT)
                     var beatInBar = Int(floor(tickInBar / beatT + 1e-6))
                     if beatInBar >= beatsPerBar { beatInBar = 0 }
+                    let beatIndex = Int(floor(pos / beatT + 1e-6))
+                    // The end of a pattern is the same line as the next one's start (counted there).
+                    let atPatternEnd = pos >= length(of: pattern) - 1e-6
+                    if !atPatternEnd && (pattern != lastBeatPattern || beatIndex != lastBeatIndex) {
+                        lastBeatPattern = pattern; lastBeatIndex = beatIndex
+                        if state != .intro && state != .outro {
+                            partBeat += 1
+                            songBeat += 1
+                            bassFollow.onPartBeat(song: song, part: part, beat: partBeat, songBeat: songBeat,
+                                                  beatsPerBar: beatsPerBar, chords: store.partChords(song: song, part: part))
+                        }
+                    }
                     bassFollow.applyOnBeat(beatInBar: beatInBar, beatsPerBar: beatsPerBar)
                 }
             }
@@ -825,7 +918,9 @@ final class Sequencer {
 
     private func enterMain(part p: Int, at position: Double, crash: Bool, offset: Int) {
         let afterFill = state == .fill
-        part = min(max(p, 0), max(partCount - 1, 0))
+        let newPart = min(max(p, 0), max(partCount - 1, 0))
+        if !(afterFill && newPart == part) { partBeat = -1 }   // a part starts: its chart from the top
+        part = newPart
         state = .main
         pattern = mainPattern(part)
         let len = length(of: pattern)
@@ -842,7 +937,7 @@ final class Sequencer {
                 state = .outro
                 pattern = rec.outro
                 pos = 0
-                sectionBass(rec.outroBass)
+                sectionBass(outroBassLine)
                 setPercussion(at: 0)
             } else {
                 accentHit(offset: offset)
@@ -856,7 +951,7 @@ final class Sequencer {
                 state = .transition
                 pattern = pat
                 pos = 0
-                sectionBass(rec.transitionBass)
+                sectionBass(transitionBassLine)
                 setPercussion(at: 0)
             } else {
                 let next = pendingPart >= 0 ? pendingPart : (part + 1) % max(partCount, 1)
