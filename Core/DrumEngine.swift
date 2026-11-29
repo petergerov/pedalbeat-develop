@@ -510,6 +510,13 @@ public final class DrumEngine: @unchecked Sendable {
     public var followKeyShift: Int { bassFollow.playedShift }
     /// UI: the next chord the song's chart expects (name, beats until it) and the trust (0…100; 100 =
     /// the bass changes on predicted beats). Nil without a chart.
+    /// UI: the chart Bass Follow reads (the song's form, else part `part`'s progression), the chart beat the
+    /// playing is at (-1 = not known yet) and its beats per bar.
+    public var followChartPosition: (songForm: Bool, part: Int, beat: Int, beatsPerBar: Int) { bassFollow.chartPosition }
+
+    /// UI: the song's form (sections with name, part and chords).
+    public func songForm(_ song: Int) -> [SongSection] { song >= 0 && song < store.count ? store.form(song: song) : [] }
+
     /// UI: where in the song's form the player is: section name, bar (1-based), its bars. Nil when unknown.
     public var followSection: (name: String, bar: Int, bars: Int)? {
         guard let s = bassFollow.currentSection else { return nil }

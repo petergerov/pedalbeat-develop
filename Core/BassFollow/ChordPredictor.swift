@@ -116,6 +116,11 @@ final class ChordPredictor {
         return chart[wrap(beat + offset)]
     }
 
+    /// The chart beat that counter beat `beat` is aligned to (-1 without a chart).
+    func chartBeat(at beat: Int) -> Int { length > 0 ? wrap(beat + offset) : -1 }
+    /// Beats per bar of the chart.
+    var beatsPerBar: Int { barBeats }
+
     /// Song mode: the section at counter beat `beat`, its bar (1-based) and how many bars it has.
     func section(at beat: Int) -> (index: Int, bar: Int, bars: Int)? {
         guard songMode, length > 0, sectionCount > 0 else { return nil }

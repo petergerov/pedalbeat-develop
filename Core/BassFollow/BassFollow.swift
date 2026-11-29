@@ -27,6 +27,9 @@ final class BassFollow: @unchecked Sendable {
     private var predSong = -1, predPart = -1
     /// The section shown in the UI (song mode): index, bar in it (1-based), its bars; -1 none.
     private let sectionPub = AtomicInt(-1), sectionBarPub = AtomicInt(0), sectionBarsPub = AtomicInt(0)
+    /// Where in the chart the playing is (chart beat, -1 = not known), which chart (song form or the part
+    /// `chartPartPub`'s progression) and its beats per bar, for the UI's overview.
+    private let chartBeatPub = AtomicInt(-1), chartSongPub = AtomicInt(0), chartPartPub = AtomicInt(0), chartBarPub = AtomicInt(4)
     private let predictOn = AtomicInt(1)
     private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
 
@@ -166,9 +169,12 @@ final class BassFollow: @unchecked Sendable {
         }
         guard predictor.length > 0 else {
             detector.setExpectation(now: -1, next: -1, trust: 0)
-            nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1
+            nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1; chartBeatPub.value = -1
             return
         }
+        chartSongPub.value = predictor.songMode ? 1 : 0
+        chartPartPub.value = part
+        chartBarPub.value = predictor.beatsPerBar
         let shift = detector.songShift
         // What was heard through the last beat: the guitar's chord, else the MIDI chord held.
         let heard = (detector.inputLevel > 0.02 ? detector.lockedChord : nil) ?? follower.midiChord
@@ -186,11 +192,18 @@ final class BassFollow: @unchecked Sendable {
         nextPub.value = upcoming == now ? -1 : Int(played(upcoming))
         nextInPub.value = ahead
         trustPub.value = Int(predictor.trust * 100)
+        chartBeatPub.value = predictor.trust > 0 ? predictor.chartBeat(at: beat) : -1
         if let s = predictor.section(at: beat), predictor.trust > 0 {
             sectionPub.value = s.index; sectionBarPub.value = s.bar; sectionBarsPub.value = s.bars
         } else {
             sectionPub.value = -1
         }
+    }
+
+    /// UI: where in the chart the playing is: the song's form or the part's progression, the chart beat
+    /// (-1 = not known yet) and its beats per bar.
+    var chartPosition: (songForm: Bool, part: Int, beat: Int, beatsPerBar: Int) {
+        (chartSongPub.value != 0, chartPartPub.value, chartBeatPub.value, chartBarPub.value)
     }
 
     /// UI: the section of the song's form the player is in (index, bar 1-based, bars), nil when unknown.
