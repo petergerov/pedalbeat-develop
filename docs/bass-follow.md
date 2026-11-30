@@ -29,13 +29,16 @@ Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor
 
 ## 2. Recognition (front ends)
 
-Selectable in the bass section (AU parameter "Follow Source", `ChordTimbre`):
+`ChordTimbre`. The plugin always uses **Basic Pitch**; since 2026-11-30 there is no menu and no AU parameter
+for it (the app wasn't released, so no projects depend on it). The other models stay in the code for
+`Tools/ChordEval`, and the guitar chroma model covers the second or two while Basic Pitch loads. Solitito
+(30 MB in the package) and Mixed / Keys / Voice can go once Basic Pitch's CPU load on iOS is measured.
 
 | Model | What it is | Notes |
 |---|---|---|
 | Mixed / Guitar / Keys / Voice | Goertzel chroma + small MLP/CNN ensemble + HMM | trained almost only on synthetic chroma vectors and `BeatBudyTest.wav`; weak on real guitar |
 | Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow |
-| **Guitar (Basic Pitch)** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **default and recommended** (first in the menu; the others under "Older models"); chords from the notes heard instead of filter-bank chroma |
+| **Basic Pitch** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **the one the plugin uses**; chords from the notes heard instead of filter-bank chroma. Not tied to an instrument (trained on many, piano and voice among them); tuned and measured here on guitar only. Named "Guitar (Basic Pitch)" until 2026-11-30 |
 
 Basic Pitch in detail (`BasicPitchEngine`, `ChordDetector.processBasicPitch`):
 - Runs on its own thread (the audio thread only writes into a ring), resamples to 22.05 kHz, runs every
@@ -120,7 +123,7 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 
 ## 6. UI (bass section, Bass Follow on)
 
-- Model menu (Basic Pitch first), **Predict**. The Follow Timing choice (Every Beat / Strong Beats / Bar:
+- **Predict** (the model is fixed: Basic Pitch). The Follow Timing choice (Every Beat / Strong Beats / Bar:
   when a heard chord may take over) is no longer shown: Strong Beats, AU parameter "Follow Timing" only.
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
@@ -130,8 +133,6 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
   section's chord progression, one round of it ("Verse ×4 · bar 2 of 4 · hearing Am"), the current bar
   outlined and the sounding chord lit (in the current bar, or wherever it is in the progression when it
   is not there). While the position is not known yet: the progression of the part being played.
-- Projects saved before Basic Pitch was the default (with the old default Mixed) open with Basic Pitch;
-  the model is saved with the project since (`pedalbeat.followModel`).
 - **Bass Line**: Simple / Song Bass Line (auto).
 
 ## 7. Measurements

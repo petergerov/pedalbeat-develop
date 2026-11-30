@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: 1, 2, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -31,6 +31,7 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 6. **Collapsible sections.** The Shaker Stack already collapses. The same for Bass and Percussion, with a
    summary when collapsed ("Bass: Song Line · Follow on"). Saves space in AUM / Loopy Pro.
 7. **Help per section.** A small "?" on each section that explains just that, instead of one long help sheet.
+   Done (see below).
 
 ## The plugin window in hosts
 
@@ -88,17 +89,25 @@ Done so far:
 - Setup's top row: Live on the left, Settings and Help on the right; the song row below the display keeps
   previous / next, Edit Song, Mix Song and the kit.
 
-- **Song bar** under the display, always visible: Edit Song, Mix Song, and the tempo in one row (−, BPM, +, TAP,
-  back to the song's tempo).
+- **Song bar** under the display, always visible: previous / next song, Edit Song, Mix Song (icons only in narrow
+  windows), and the tempo in one row (−, BPM, +, TAP, back to the song's tempo).
+- **Top rows larger** (Live / Setup, Settings, Help, the song bar, the tempo): 42 pt high. Labels shorten as the
+  window narrows ("Edit Song" → "Edit" → icon; Settings / Help → icons), and below ~500 pt the tempo moves to its
+  own row.
+- **Tempo typed in**: click the BPM number (Setup and Live), type, Return; Esc cancels. With Sync Tempo to Host
+  on it only shows the host's tempo.
 - **Tabs** (`Extension/UI/SetupView.swift`): Drums (cards Kit, Fills with Random order, Feel with Swing and
   Humanize, each with a short note), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
   project ("pedalbeat.setupTab" in the AU state).
-- **Small transport** below the display: Prev, Next, Start/Stop, Fill, Next Part, Pause, Outro, Accent. The big
-  pedal is only in Live and Mini now.
+- **Transport** below the display: Start/Stop, Pause, Fill, Next Part, Outro, Accent as square buttons that grow
+  with the window (up to 84 pt). Previous / next song are in the song bar, as they pick the song. The big pedal is
+  only in Live and Mini now.
+- **"?" per card** (item 7): Kit, Fills, Feel, Bass and Percussion each have a "?" next to the title that opens a
+  short help for that card (the Shaker row keeps its own). Help (top right) stays the overview.
 - **Volume** (master) in the top bar, next to Settings.
 - The Kit moved from Song to Drums (it is the drum sound).
 
-Next: "?" per card (item 7), and a summary line on the Bass and Percussion cards.
+Next: a summary line on the Bass and Percussion cards.
 
 ## Order
 
