@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2, 3, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: 1, 2, 3, 4, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -28,6 +28,22 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
    the Mix Song console.
 4. **Setlist.** Today songs are stepped through in the song list. A setlist with its own order per gig would
    go with the live view (and a pedal for "next song").
+   Done (`Core/Setlists.swift`, `Extension/UI/SetlistView.swift`):
+   - **Setlist tab** in the song list (Beats · Songs · Setlist): a menu to pick a setlist (or None = the
+     library order), New / Rename / Delete; the songs in order with number, title, artist or style and tempo,
+     the one the gig is at lit. Tap plays a song; drag or the context menu (Move Up / Down) reorders; swipe or
+     the context menu removes. "Add …" adds what plays now; in Beats and Songs a song's context menu has
+     "Add to <setlist>".
+   - An entry keeps what plays and its **tempo** (the tempo when added); a Songs-tab song keeps its own title,
+     its artist, and with a .BBS beat its bass and percussion on top.
+   - **Previous / Next Song** (buttons, Live, pedal, MIDI) go through the active setlist, each song at its tempo
+     (unless Sync Tempo to Host is on). Off the setlist (a song chosen in Beats or Songs), the first step goes
+     back to where the gig was. **Program Change** n picks setlist song n+1. Songs no longer in the library are
+     skipped. This runs in the engine, so the pedal follows the setlist with the plugin window closed too.
+   - **Live** shows the setlist song's own title and "SET 3/12"; Previous / Next show the neighbours' titles.
+   - Setlists are saved next to the user library (`setlists.json`), shared by the app and every host;
+     the active one is kept with the project (`pedalbeat.setlistID`), and a new instance starts with the
+     one used last.
 
 ## Setup and understanding
 
@@ -119,7 +135,7 @@ Done so far:
   "Muted (MIDI only)", "This song has no bass line", "Off: drums only …". Percussion: "Shaker + Tambourine
   (Auto) · Drum Kit · 100%", or what to do when there is none (import, Auto).
 
-Next: items 4 (setlist), 5 (Bass Follow check).
+Next: item 5 (Bass Follow check), 9 (accessibility, the rest).
 
 ## Order
 
