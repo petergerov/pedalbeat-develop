@@ -320,6 +320,23 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
 
     public func parameter(_ a: ParamAddress) -> AUParameter? { _parameterTree.parameter(withAddress: a.rawValue) }
 
+    // MARK: View configurations
+
+    /// The smallest plugin window that still works: the Mini view (display, pedal, previous / next song).
+    static let minViewSize = CGSize(width: 400, height: 180)
+
+    /// Window sizes a host offers (GarageBand's compact and expanded view, …): any size from
+    /// `minViewSize` up, and "any size" (0 × 0). The UI adapts to the size (Mini, Live, Setup; see MainView).
+    public override func supportedViewConfigurations(_ available: [AUAudioUnitViewConfiguration]) -> IndexSet {
+        var supported = IndexSet()
+        for (i, c) in available.enumerated()
+        where (c.width == 0 && c.height == 0)
+            || (c.width >= Self.minViewSize.width && c.height >= Self.minViewSize.height) {
+            supported.insert(i)
+        }
+        return supported
+    }
+
     // MARK: Busses / capabilities
 
     /// MIDI out channel choices: Off, then 1…16.

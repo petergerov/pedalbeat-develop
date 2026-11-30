@@ -50,6 +50,7 @@ struct StateBadge: View {
         Label(s == .fill && status.fillCount > 1 ? "\(s.label) \(status.fillNumber)/\(status.fillCount)" : s.label,
               systemImage: s.symbol)
             .font(.system(size: size, weight: .bold, design: .monospaced))
+            .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, size * 0.55).padding(.vertical, size * 0.2)
             .background(s.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
             .foregroundStyle(s.color)
@@ -76,12 +77,15 @@ struct LiveView: View {
                     LiveSongButton(model: model, delta: -1)
                     LiveSongButton(model: model, delta: 1)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(spacing: 16) {
                     LiveSongButton(model: model, delta: -1)
+                        .frame(maxHeight: 140)
                     PedalButton(model: model, large: true)
                         .frame(maxWidth: 340)
                     LiveSongButton(model: model, delta: 1)
+                        .frame(maxHeight: 140)
                 }
                 .frame(maxHeight: .infinity)
             }
@@ -196,6 +200,8 @@ private struct LiveParts: View {
     @ObservedObject var model: PedalViewModel
     let status: EngineStatus
     let compact: Bool
+    /// The Mini view: narrower buttons (36 pt), so several parts fit next to the pedal.
+    var mini = false
 
     var body: some View {
         let count = status.state == .stopped ? (model.currentSong?.partCount ?? 1) : max(status.partCount, 1)
@@ -205,7 +211,7 @@ private struct LiveParts: View {
                 Button { model.gotoPart(i) } label: {
                     Text("\(i + 1)")
                         .font(.system(size: compact ? 18 : 22, weight: .bold, design: .monospaced))
-                        .frame(minWidth: compact ? 48 : 60, minHeight: 44)
+                        .frame(minWidth: mini ? 36 : compact ? 48 : 60, minHeight: mini ? 36 : 44)
                         .background(active ? Theme.lcdText : Theme.lcdText.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                         .foregroundStyle(active ? Theme.lcd : Theme.lcdText)
                 }
@@ -222,6 +228,7 @@ private struct LiveParts: View {
 private struct LiveSongButton: View {
     @ObservedObject var model: PedalViewModel
     let delta: Int
+    var minHeight: CGFloat = 88
 
     var body: some View {
         let song = model.song(step: delta)
@@ -233,11 +240,89 @@ private struct LiveSongButton: View {
                     .font(.system(size: 14, weight: .medium, design: .monospaced))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, minHeight: 88)
+            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity)
         }
         .buttonStyle(PanelButtonStyle())
         .disabled(song == nil)
         .accessibilityLabel(delta < 0 ? "Previous song" : "Next song")
         .accessibilityValue(name ?? "none")
+    }
+}
+
+// MARK: - Mini view
+
+/// Low plugin windows (GarageBand's compact view, a small AUM or Loopy Pro window): the display, the pedal and
+/// previous / next song side by side. Setup and Live need more height.
+struct MiniView: View {
+    /// Windows lower than this get the Mini view.
+    static let maxHeight: CGFloat = 440
+
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            // Narrow too: no room for the song buttons (the pedal and MIDI still change songs).
+            let songButtons = geo.size.width >= 560
+            let pedal = min(geo.size.height, geo.size.width * (songButtons ? 0.3 : 0.4), 260)
+            HStack(spacing: 10) {
+                TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+                    MiniDisplay(model: model, status: model.engine.status)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                PedalButton(model: model)
+                    .frame(width: pedal, height: pedal)
+                    .frame(maxHeight: .infinity)
+                if songButtons {
+                    VStack(spacing: 8) {
+                        LiveSongButton(model: model, delta: -1, minHeight: 0)
+                        LiveSongButton(model: model, delta: 1, minHeight: 0)
+                    }
+                    .frame(width: 120)
+                }
+            }
+        }
+        .padding(10)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct MiniDisplay: View {
+    @ObservedObject var model: PedalViewModel
+    let status: EngineStatus
+
+    var body: some View {
+        let playing = status.song >= 0 && status.state != .stopped ? model.au.library.song(at: status.song) : nil
+        let shown = playing ?? model.currentSong
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(shown?.name.components(separatedBy: " · ").last ?? "—")
+                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                Spacer(minLength: 4)
+                StateBadge(status: status, size: 13)
+            }
+            HStack(spacing: 8) {
+                ForEach(0..<max(status.beatsPerBar, 1), id: \.self) { b in
+                    let lit = status.state != .stopped && status.state != .paused && b == status.beat
+                    Circle()
+                        .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
+                        .frame(width: 16, height: 16)
+                }
+                Spacer(minLength: 4)
+                Text("\(Int(status.effectiveTempo.rounded())) BPM")
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+            }
+            if status.bassFollow {
+                Text("FOLLOW \(status.followChord)")
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.accent)
+            }
+            Spacer(minLength: 0)
+            LiveParts(model: model, status: status, compact: true, mini: true)
+        }
+        .foregroundStyle(Theme.lcdText)
+        .padding(12)
+        .background(Theme.lcd, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lcdText.opacity(0.18)))
     }
 }

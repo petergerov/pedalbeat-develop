@@ -48,7 +48,9 @@ struct MainView: View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
             Group {
-                if model.liveView {
+                if geo.size.height < MiniView.maxHeight {
+                    MiniView(model: model)
+                } else if model.liveView {
                     LiveView(model: model, compact: compact)
                 } else if compact {
                     VStack(spacing: 10) {
