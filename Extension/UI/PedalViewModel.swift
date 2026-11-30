@@ -259,6 +259,29 @@ final class PedalViewModel: ObservableObject {
         return au.library.percussion(for: s).isEmpty && !au.library.autoPercussion(for: s).isEmpty
     }
     func percussion(for song: SongInfo) -> [PercussionInstrument] { au.library.percussion(for: song) }
+
+    /// Some percussion part plays with the selected song (on, and at least one of its parts switched on).
+    var percussionPlays: Bool {
+        percOn && currentPercussion.contains { percInstruments[$0.rawValue] }
+    }
+
+    /// What percussion plays with the selected song, in one line (under the Percussion title).
+    var percussionSummary: String {
+        guard percOn else { return "Off: drums only, no percussion sound or MIDI" }
+        let here = currentPercussion
+        if here.isEmpty {
+            if !hasPercussionImports && !percAuto {
+                return "None yet: import shaker_songs, tambourine_songs or clap_songs, or switch on Auto"
+            }
+            return percAuto ? "None for this song, not even with Auto"
+                            : "None for this song: switch on Auto to generate parts"
+        }
+        let on = here.filter { percInstruments[$0.rawValue] }
+        guard !on.isEmpty else { return "All of this song's parts are switched off" }
+        let names = on.map(\.name).joined(separator: " + ")
+        return [currentPercussionIsAuto ? "\(names) (Auto)" : names, percKit.name,
+                "\(Int((percVolume * 100).rounded()))%"].joined(separator: " · ")
+    }
     var hasPercussionImports: Bool { percussionCounts.values.contains { $0 > 0 } }
 
     func removePercussion(_ inst: PercussionInstrument) {

@@ -215,6 +215,26 @@ private struct DrumsTab: View {
     }
 }
 
+/// What a section plays now, in one line under its title: a light (lit while it plays) and the text.
+struct SummaryLine: View {
+    let text: String
+    let active: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(active ? Theme.lcdText : Theme.dim.opacity(0.5))
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(active ? Theme.lcdText.opacity(0.9) : Theme.dim)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A short explanation under a card's controls.
 private struct CardNote: View {
     let text: String

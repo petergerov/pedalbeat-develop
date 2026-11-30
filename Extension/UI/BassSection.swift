@@ -88,10 +88,16 @@ final class BassControls {
         send(.bassFollow, follow ? 1 : 0)
     }
 
-    /// One line for the folded section.
-    var summary: String {
-        var parts = [kit.name, muted ? "Muted" : "\(Int(volume * 100))%"]
-        if follow { parts.append("Follow") }
+    /// What the bass plays for the song, in one line (under the Bass title).
+    /// - Parameters:
+    ///   - songHasBass: the selected song has a bass line (nil: no song).
+    ///   - simpleLine: the engine plays the Simple line rather than the song's own.
+    func summary(songHasBass: Bool?, simpleLine: Bool) -> String {
+        guard isOn else { return "Off: drums only, no bass sound or MIDI" }
+        if songHasBass == false { return "This song has no bass line" }
+        var parts = [simpleLine ? "Simple line" : "Song bass line", kit.name,
+                     muted ? "Muted (MIDI only)" : "\(Int((volume * 100).rounded()))%"]
+        if follow { parts.append(predict ? "Follows your chords, predicting" : "Follows your chords") }
         return parts.joined(separator: " · ")
     }
 }
@@ -107,6 +113,12 @@ struct BassSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BassHeader(bass: bass, expanded: $expanded)
+            // The engine picks Simple or the song's line (Auto, Bass Follow): read it like the Bass Line menu.
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
+                                               simpleLine: model.engine.playsSimpleBass),
+                            active: bass.isOn && model.currentSong?.hasBass != false)
+            }
             if bass.isOn && expanded {
                 BassLevelRow(bass: bass, engine: model.engine)
                 BassFollowRow(bass: bass)
@@ -144,12 +156,6 @@ private struct BassHeader: View {
             .fixedSize()
             .help("Play the bass line with the drums. Off = drums only (no bass audio or MIDI).")
             CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
-            if bass.isOn && !expanded {
-                Text(bass.summary)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.lcdText.opacity(0.8))
-                    .lineLimit(1)
-            }
             Spacer(minLength: 4)
             if bass.isOn {
                 Button {

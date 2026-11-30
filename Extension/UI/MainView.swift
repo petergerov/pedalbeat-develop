@@ -1321,6 +1321,10 @@ struct PercussionSection: View {
         let here = model.currentPercussion
         VStack(alignment: .leading, spacing: 10) {
             PercussionHeader(model: model, here: here)
+            SummaryLine(text: model.percussionSummary, active: model.percOn && model.percussionPlays)
+                .help(here.isEmpty
+                      ? "Percussion parts play with the song of the same artist and title from an imported “drum_songs” folder."
+                      : "What plays with this song's drums")
             if model.percOn && !here.isEmpty {
                 PercussionPartsRow(model: model, here: here)
                 if here.contains(.shaker) && model.percInstruments[PercussionInstrument.shaker.rawValue] {
@@ -1349,9 +1353,6 @@ private struct PercussionHeader: View {
             .fixedSize()
             .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
             CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
-            if model.percOn {
-                PercussionSummary(here: here, auto: model.currentPercussionIsAuto, anyImported: model.hasPercussionImports)
-            }
             Spacer(minLength: 4)
             if model.percOn {
                 Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
@@ -1577,23 +1578,6 @@ private struct PercKitMenu: View {
         .buttonStyle(.plain)
         .fixedSize()
         .help("Sample kit for shaker, tambourine, clap and maracas layers. Drum Kit = same as the drums; FreePats and World are dedicated layer kits with real hand-perc samples.")
-    }
-}
-
-/// What the selected song has, or how to get percussion at all.
-private struct PercussionSummary: View {
-    let here: [PercussionInstrument]
-    let auto: Bool
-    let anyImported: Bool
-    var body: some View {
-        Text(here.isEmpty ? (anyImported ? "None for this song" : "Import shaker_songs, tambourine_songs or clap_songs, or switch on Auto")
-                          : (auto ? "Auto: " : "") + here.map(\.name).joined(separator: " · "))
-            .font(.caption2)
-            .foregroundStyle(here.isEmpty ? Theme.dim : Theme.lcdText.opacity(0.8))
-            .lineLimit(1)
-            .help(here.isEmpty
-                  ? "Percussion parts play with the song of the same artist and title from an imported “drum_songs” folder."
-                  : "This song plays these percussion parts with its drums")
     }
 }
 
