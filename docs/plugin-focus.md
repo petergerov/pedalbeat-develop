@@ -28,8 +28,10 @@ The live-input idea is parked in [standalone-idea.md](standalone-idea.md).
    - Done in the code: 25 outputs on macOS, three on iOS (AU version 1.0.5). The test in each host is still open.
 2. **Side Chain routing per host.**
    - Check once in each host how the guitar reaches Bass Follow, and write it down.
-   - Logic is in [logic.md](logic.md) and Loopy Pro partly in [loopy-pro.md](loopy-pro.md). AUM and MainStage
-     are still missing.
+   - Loopy Pro is partly in [loopy-pro.md](loopy-pro.md); [logic.md](logic.md) has no guitar routing yet.
+   - In the plugin: the "Bass Follow input" check (Bass tab) shows whether audio arrives and why not, and How to
+     Connect has steps for Logic / MainStage, AUM, Loopy Pro and MIDI ([ui-ux.md](ui-ux.md), item 5). The
+     steps lead with PedalBeat Drums FX on the guitar track; still to check in AUM and Loopy Pro.
 3. **Live reliability.**
    - A project restores its song and kit.
    - Song changes are fast.

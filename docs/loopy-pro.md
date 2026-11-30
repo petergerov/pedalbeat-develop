@@ -202,7 +202,8 @@ PedalBeat can transpose the bass line to the chords you play on guitar.
 
 1. Load PedalBeat as an instrument and pick a **Bass & Drums** song (written in E).
 2. Route your guitar (or a clean DI / send) into PedalBeat’s **Guitar** input / sidechain.
-3. Turn **Bass Follow** on. Status shows `FOLLOW` + chord; **GTR** when input is live.
+3. Turn **Bass Follow** on. Status shows `FOLLOW` + chord; **GTR** when input is live. The check under Bass
+   Follow (Bass tab) shows whether audio arrives, its level and the chord heard, with How to Connect.
 4. Chord changes land on the next beat. Prefer a clean DI/send over heavy distortion.
 
 ### MainStage / Logic Pro (Mac) — use the FX plug-in

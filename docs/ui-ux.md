@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2, 3, 4, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: 1–8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -50,6 +50,18 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 5. **Bass Follow check.** The hints are written for Logic ("tap PEDAL · Side Chain → Guitar track"). Better a
    small checklist "Bass Follow ready?": audio on the Side Chain ✓/✗, level, chord detected, and a short how-to
    per host (Logic, AUM, Loopy Pro). Goes with priority 2 in [plugin-focus.md](plugin-focus.md).
+   Done (`Extension/UI/FollowCheckView.swift`): with Bass Follow on, the Bass tab shows "Bass Follow input",
+   refreshed four times a second, one line each with ✓ / ⚠ / ✗ / …:
+   - **Running**: whether the host runs PedalBeat now (Logic runs an instrument only while its track is
+     selected or playing; `secondsSinceRender`).
+   - **Guitar audio**: from the Side Chain or this track (Drums FX); else why not: the host sends no audio,
+     no Side Chain, Side Chain silent, or (Drums FX) the track is silent. With MIDI chords arriving it only
+     says that Bass Follow works without it.
+   - **Level** in dB: very quiet (< −40 dB) or clipping get a warning.
+   - **Hears Am**: the chord heard now, before it reaches the bass, from the guitar or MIDI.
+   - **How to Connect**: steps for Logic / MainStage, AUM, Loopy Pro and MIDI (Drums FX on the guitar track
+     is the way that works in every host).
+   The display's hint no longer says "tap PEDAL · Side Chain → Guitar track" (Logic only) but what is missing.
 6. **Collapsible sections.** The Shaker Stack already collapses. The same for Bass and Percussion, with a
    summary when collapsed ("Bass: Song Line · Follow on"). Saves space in AUM / Loopy Pro.
    Done differently: Bass and Percussion are tabs now, each with a summary line that is always shown (below).
@@ -135,7 +147,7 @@ Done so far:
   "Muted (MIDI only)", "This song has no bass line", "Off: drums only …". Percussion: "Shaker + Tambourine
   (Auto) · Drum Kit · 100%", or what to do when there is none (import, Auto).
 
-Next: item 5 (Bass Follow check), 9 (accessibility, the rest).
+Next: item 9 (accessibility, the rest).
 
 ## Order
 
