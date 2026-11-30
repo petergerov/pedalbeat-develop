@@ -116,6 +116,7 @@ final class HostModel: ObservableObject {
     private var midiClient = MIDIClientRef()
     private var midiPort = MIDIPortRef()
     private var attempts = 0
+    private var invalidationObserver: NSObjectProtocol?
     /// The plugins and their settings, kept across launches.
     private static let insertsKey = "host.inserts.v2"
 
@@ -163,6 +164,7 @@ final class HostModel: ObservableObject {
         }
         unit = avUnit
         pedalBeat = inner
+        watchPlugInProcess()
         sideChainAvailable = avUnit.auAudioUnit is PedalBeatHostUnit
         engine.attach(avUnit)
         engine.attach(silence)
@@ -190,6 +192,40 @@ final class HostModel: ObservableObject {
         }
         setupMIDI(inner)
         restoreInserts()
+    }
+
+    // MARK: Plug-in process
+
+    /// PedalBeat's plug-in runs in a process of its own. If that process ends (an installer replaced the app
+    /// while it was open, or macOS stopped it), its window stays empty and nothing plays: load it again.
+    private func watchPlugInProcess() {
+        guard invalidationObserver == nil else { return }
+        invalidationObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name(kAudioComponentInstanceInvalidationNotification as String),
+            object: nil, queue: .main) { [weak self] note in
+            let object = note.object as AnyObject?
+            Task { @MainActor in self?.plugInStopped(object) }
+        }
+    }
+
+    private func plugInStopped(_ object: AnyObject?) {
+        guard let unit, let object, object === pedalBeat || object === unit.auAudioUnit else { return }
+        message = "PedalBeat's plug-in stopped. Loading it again…"
+        viewController = nil
+        engine.stop()
+        for node in [unit, silence, channelSum, inputMixer, monitorMixer] as [AVAudioNode] {
+            engine.disconnectNodeInput(node)
+            engine.disconnectNodeOutput(node)
+            engine.detach(node)
+        }
+        inputConnected = false
+        if midiPort != 0 { MIDIPortDispose(midiPort); midiPort = 0 }
+        if midiClient != 0 { MIDIClientDispose(midiClient); midiClient = 0 }
+        self.unit = nil
+        pedalBeat = nil
+        sideChainAvailable = false
+        attempts = 0
+        load()
     }
 
     // MARK: AU / AUv3 inserts (standalone host only)
