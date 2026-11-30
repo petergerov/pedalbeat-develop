@@ -1291,32 +1291,6 @@ struct PedalButton: View {
     }
 }
 
-struct TempoBlock: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        VStack(spacing: 8) {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                let eff = model.engine.status.effectiveTempo
-                VStack(spacing: 0) {
-                    Text("\(Int(eff.rounded()))")
-                        .font(.system(size: 40, weight: .bold, design: .monospaced))
-                    Text(model.hostSync ? "BPM · HOST" : "BPM").font(.caption.monospaced()).foregroundStyle(Theme.dim)
-                }
-            }
-            HStack(spacing: 6) {
-                Button { model.nudgeTempo(-1) } label: { Image(systemName: "minus").frame(maxWidth: .infinity) }
-                Button { model.nudgeTempo(1) } label: { Image(systemName: "plus").frame(maxWidth: .infinity) }
-            }
-            .buttonStyle(PanelButtonStyle())
-            Button { model.tapTempo() } label: { Text("TAP").bold().frame(maxWidth: .infinity) }
-                .buttonStyle(PanelButtonStyle(highlight: true))
-            Button { model.resetTempoToSong() } label: { Text("Song tempo").font(.caption).frame(maxWidth: .infinity) }
-                .buttonStyle(PanelButtonStyle())
-        }
-        .frame(width: 140)
-    }
-}
-
 /// Master percussion switch (the song's shaker, tambourine and clap layers) and the controls that
 /// only apply when it is on. A separate track like the bass, imported from its own folders.
 struct PercussionSection: View {

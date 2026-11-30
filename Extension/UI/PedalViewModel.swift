@@ -66,7 +66,7 @@ final class PedalViewModel: ObservableObject {
         didSet { if au.liveView != liveView { au.liveView = liveView } }
     }
     /// Setup's open tab; kept with the project (`PedalBeatAudioUnit.setupTab`).
-    @Published var setupTab = SetupTab.song {
+    @Published var setupTab = SetupTab.drums {
         didSet { if au.setupTab != setupTab.rawValue { au.setupTab = setupTab.rawValue } }
     }
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
@@ -151,7 +151,7 @@ final class PedalViewModel: ObservableObject {
     /// Live / Setup and Setup's tab from the audio unit (a restored project).
     private func pullViewState() {
         if liveView != au.liveView { liveView = au.liveView }
-        let tab = SetupTab(rawValue: au.setupTab) ?? .song
+        let tab = SetupTab(rawValue: au.setupTab) ?? .drums
         if setupTab != tab { setupTab = tab }
     }
 

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Setup's tabs. Each control is in the tab it acts on (see docs/ui-ux.md); host and MIDI are in Settings.
 enum SetupTab: Int, CaseIterable, Identifiable {
-    case song = 0, drums, bass, percussion
+    // Raw values are kept in projects; 0 (an earlier Song tab) opens Drums.
+    case drums = 1, bass, percussion
     /// The song list: a tab only in narrow windows (a sidebar otherwise).
     case songs
 
@@ -10,7 +11,6 @@ enum SetupTab: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .song: "Song"
         case .drums: "Drums"
         case .bass: "Bass"
         case .percussion: "Percussion"
@@ -19,7 +19,7 @@ enum SetupTab: Int, CaseIterable, Identifiable {
     }
 
     static func shown(compact: Bool) -> [SetupTab] {
-        compact ? [.songs, .song, .drums, .bass, .percussion] : [.song, .drums, .bass, .percussion]
+        compact ? [.songs, .drums, .bass, .percussion] : [.drums, .bass, .percussion]
     }
 }
 
@@ -32,11 +32,14 @@ struct SetupPanel: View {
 
     var body: some View {
         let tabs = SetupTab.shown(compact: compact)
-        let tab = tabs.contains(model.setupTab) ? model.setupTab : .song
+        let tab = tabs.contains(model.setupTab) ? model.setupTab : .drums
         VStack(spacing: 12) {
             SetupTopBar(model: model, showHelp: $showHelp)
-            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
-                StatusDisplay(model: model, status: model.engine.status)
+            VStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+                    StatusDisplay(model: model, status: model.engine.status)
+                }
+                SongBar(model: model)
             }
             TransportBar(model: model)
             Picker("Section", selection: Binding(get: { tab }, set: { model.setupTab = $0 })) {
@@ -62,8 +65,6 @@ private struct SetupTabContent: View {
         switch tab {
         case .songs:
             SongBrowser(model: model, onImport: onImport)
-        case .song:
-            SongTab(model: model, compact: compact)
         case .drums:
             DrumsTab(model: model, compact: compact)
         case .bass:
@@ -155,57 +156,111 @@ private struct CardRow<Content: View>: View {
     }
 }
 
-/// The song: its files (Edit Song), its mix, its fills, its tempo.
-private struct SongTab: View {
-    @ObservedObject var model: PedalViewModel
-    let compact: Bool
-
-    var body: some View {
-        CardRow(compact: compact) {
-            SetupCard(title: "Song") {
-                if let s = model.currentSong {
-                    Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
-                        .buttonStyle(PanelButtonStyle())
-                        .help("Choose which file plays as intro, groove, fills, transition and ending")
-                    Button { model.mixSong(s) } label: { Label("Mix Song", systemImage: "slider.vertical.3") }
-                        .buttonStyle(PanelButtonStyle())
-                        .help("The mixer for this song: per-voice levels and own outputs, stored with the song")
-                }
-                Toggle("Random fills", isOn: Binding(get: { model.randomFills }, set: {
-                    model.randomFills = $0
-                    model.set(.fillOrder, $0 ? 1 : 0)
-                }))
-                .toggleStyle(.switch)
-                .help("Parts with several fills play them in order, or at random (never the same twice in a row)")
-            }
-            SetupCard(title: "Tempo") {
-                TempoBlock(model: model)
-            }
-        }
-    }
-}
-
-/// The drums: kit and feel.
+/// The drums: kit, feel and fills.
 private struct DrumsTab: View {
     @ObservedObject var model: PedalViewModel
     let compact: Bool
 
     var body: some View {
         CardRow(compact: compact) {
-            SetupCard(title: "Kit") {
-                KitMenu(model: model)
+            VStack(spacing: 10) {
+                SetupCard(title: "Kit") {
+                    KitMenu(model: model)
+                        .fixedSize()
+                    CardNote("The drum sound. The menu also imports and manages kits.")
+                }
+                SetupCard(title: "Fills") {
+                    Toggle("Random order", isOn: Binding(get: { model.randomFills }, set: {
+                        model.randomFills = $0
+                        model.set(.fillOrder, $0 ? 1 : 0)
+                    }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.caption)
+                    CardNote("A part with several fills plays them in order, or at random (never the same twice in a row).")
+                }
             }
             SetupCard(title: "Feel") {
                 LabeledSlider(title: "Swing",
                               value: Binding(get: { model.swing }, set: { model.swing = $0; model.set(.swing, $0) }),
                               range: 0...100, format: { "\(Int($0))%" })
-                    .help("Swing for drums and percussion")
                 LabeledSlider(title: "Humanize",
                               value: Binding(get: { model.humanize }, set: { model.humanize = $0; model.set(.humanize, $0) }),
                               range: 0...100, format: { "\(Int($0))%" })
-                    .help("Small changes in timing and strength, for drums and percussion")
+                CardNote("Swing delays the off-beats. Humanize varies timing and strength a little. Both act on drums and percussion.")
             }
         }
+    }
+}
+
+/// A short explanation under a card's controls.
+private struct CardNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(Theme.dim)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Song bar
+
+/// The song's own controls, always visible under the display: its files, its mix and its tempo.
+struct SongBar: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let s = model.currentSong {
+                Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
+                    .buttonStyle(PanelButtonStyle())
+                    .help("Choose which file plays as intro, groove, fills, transition and ending")
+                Button { model.mixSong(s) } label: { Label("Mix Song", systemImage: "slider.vertical.3") }
+                    .buttonStyle(PanelButtonStyle())
+                    .help("The mixer for this song: per-voice levels and own outputs, stored with the song")
+            }
+            Spacer(minLength: 8)
+            TempoControl(model: model)
+        }
+        .lineLimit(1)
+    }
+}
+
+/// Tempo in one row: − BPM +, Tap, back to the song's tempo.
+private struct TempoControl: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.nudgeTempo(-1) } label: { Image(systemName: "minus").frame(width: 14) }
+                .buttonStyle(PanelButtonStyle())
+                .accessibilityLabel("Tempo down")
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                VStack(spacing: 0) {
+                    Text("\(Int(model.engine.status.effectiveTempo.rounded()))")
+                        .font(.system(size: 22, weight: .bold, design: .monospaced))
+                    Text(model.hostSync ? "BPM · HOST" : "BPM")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.dim)
+                }
+                .frame(minWidth: 64)
+            }
+            .help(model.hostSync ? "The host's tempo (Sync Tempo to Host is on in Settings)" : "PedalBeat's tempo")
+            Button { model.nudgeTempo(1) } label: { Image(systemName: "plus").frame(width: 14) }
+                .buttonStyle(PanelButtonStyle())
+                .accessibilityLabel("Tempo up")
+            Button { model.tapTempo() } label: { Text("TAP").bold() }
+                .buttonStyle(PanelButtonStyle(highlight: true))
+                .help("Tap the tempo")
+            Button { model.resetTempoToSong() } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(PanelButtonStyle())
+                .help("Back to the song's own tempo")
+                .accessibilityLabel("Song tempo")
+        }
+        .fixedSize()
     }
 }
 
