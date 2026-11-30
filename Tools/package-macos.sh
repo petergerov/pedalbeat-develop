@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Builds the macOS installers: signed .pkg files that put everything in place, ready to play (no import).
+# Two editions, each in its own folder (docs/rights.md):
 #
+#   build/package/free/      only content PedalBeat may ship: the app (its own factory songs, only the
+#                            CC0 / CC BY percussion kits in the plug-in) and the CC0 / CC BY sampled kits
+#   build/package/license/   everything, also content under other licenses (MIDI Songs, bb Songs, bb Kits,
+#                            the kits with World Percussion samples): for own use, not to hand out
+#
+# Each folder has:
 #   PedalBeat-<v>.pkg                  the app with its AUv3 plug-in → /Applications
-#   PedalBeat-MIDI-Songs-<v>.pkg       the songs with their own drums, bass and percussion
-#   PedalBeat-bb-Songs-<v>.pkg         the bb beats and the songs' bb versions (bass, percussion)
-#   PedalBeat-Kits-<v>.pkg             PedalBeat's sampled kits (open-licensed samples)
-#   PedalBeat-bb-Kits-<v>.pkg          the kits decoded from bb drumsets
+#   PedalBeat-MIDI-Songs-<v>.pkg       (license) the songs with their own drums, bass and percussion
+#   PedalBeat-bb-Songs-<v>.pkg         (license) the bb beats and the songs' bb versions (bass, percussion)
+#   PedalBeat-Kits-<v>.pkg             PedalBeat's sampled kits (free: only CC0 / CC BY, by each kit's manifest)
+#   PedalBeat-bb-Kits-<v>.pkg          (license) the kits decoded from bb drumsets
 #   PedalBeat-Complete-<v>.pkg         all of the above in one installer (each part can be deselected)
 #   PedalBeat-Uninstall-<v>.pkg        removes the app and the installed content (the user's own data optional)
 #
@@ -14,6 +21,7 @@
 # user's own MIDI files, .BBS cards and kits.
 #
 # Usage: ./Tools/package-macos.sh
+#   EDITIONS="free"     only one edition (default: "free license")
 #   NOTARIZE=1          notarize and staple every installer (needs `xcrun notarytool store-credentials`)
 #   REBUILD_SONGPACK=1  rebuild both song packs first (Tools/build-songpack.sh)
 #   PEDALBEAT_DATA=<path> if pedalbeat-data is not next to this repo
@@ -28,9 +36,8 @@ SIGN_ID="Developer ID Application: Petar Gerov (${TEAM})"
 INSTALLER_ID="Developer ID Installer: Petar Gerov (${TEAM})"
 VERSION="$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}' | tr -d '"')"
 VERSION="${VERSION:-1.0}"
-BUILD_DIR="${ROOT}/build/package"
-ARCHIVE="${BUILD_DIR}/PedalBeat.xcarchive"
-COMPONENTS="${BUILD_DIR}/components"
+PACKAGE_DIR="${ROOT}/build/package"
+EDITIONS="${EDITIONS:-free license}"
 APP_NAME="PedalBeat"
 NOTARY_PROFILE="${NOTARY_PROFILE:-PedalBeat}"
 DATA="${PEDALBEAT_DATA:-$ROOT/../pedalbeat-data}"
@@ -58,8 +65,19 @@ if command -v xcodegen >/dev/null; then
   xcodegen generate
 fi
 
+rm -rf "${PACKAGE_DIR}"
+KIT_LICENSE=(python3 -I "$ROOT/Tools/kit-license.py")
+
+# One edition: free or license (see the top). Sets BUILD_DIR, ARCHIVE, COMPONENTS for the steps below.
+package_edition() {
+EDITION="$1"
+FREE=$([[ "${EDITION}" == "free" ]] && echo YES || echo NO)
+BUILD_DIR="${PACKAGE_DIR}/${EDITION}"
+ARCHIVE="${BUILD_DIR}/PedalBeat.xcarchive"
+COMPONENTS="${BUILD_DIR}/components"
+echo
+echo "==> Edition: ${EDITION}"
 echo "==> Archiving ${SCHEME} (Developer ID)"
-rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}" "${COMPONENTS}"
 
 xcodebuild archive \
@@ -72,7 +90,8 @@ xcodebuild archive \
   CODE_SIGN_STYLE=Manual \
   CODE_SIGN_IDENTITY="${SIGN_ID}" \
   OTHER_CODE_SIGN_FLAGS="--timestamp" \
-  ENABLE_HARDENED_RUNTIME=YES
+  ENABLE_HARDENED_RUNTIME=YES \
+  PEDALBEAT_FREE="${FREE}"
 
 APP="${ARCHIVE}/Products/Applications/${APP_NAME}.app"
 APPEX="${APP}/Contents/PlugIns/PedalBeatAU.appex"
@@ -84,6 +103,12 @@ fi
 # The songs come with their installers, not inside the app; the plug-in must be allowed to read them.
 if compgen -G "${APPEX}/Contents/Resources/Content/*.pbcp" >/dev/null; then
   echo "PedalBeatAU.appex still has a built-in song pack (macOS gets it from the MIDI Songs installer)" >&2
+  exit 1
+fi
+# The free app carries only CC0 / CC BY kits (the build phase picks them by their manifest).
+if [[ "${FREE}" == "YES" ]] && ! "${KIT_LICENSE[@]}" nonfree "${APPEX}/Contents/Resources/PercKits/"*.pbkit >/dev/null; then
+  echo "The free app has kits under other licenses:" >&2
+  "${KIT_LICENSE[@]}" nonfree "${APPEX}/Contents/Resources/PercKits/"*.pbkit >&2 || true
   exit 1
 fi
 for bin in "${APP}" "${APPEX}"; do
@@ -122,13 +147,15 @@ content_pkg() {
 }
 
 stage="${COMPONENTS}/midisongs-root"
-if [[ -f "${MIDI_PACK}" ]]; then
+if [[ "${FREE}" == "YES" ]]; then echo "==> Free edition: no MIDI Songs, no bb Songs, no bb Kits"
+elif [[ -f "${MIDI_PACK}" ]]; then
   mkdir -p "${stage}/Songs" && cp "${MIDI_PACK}" "${stage}/Songs/MIDI Songs.pbcp"
   content_pkg midisongs "${stage}"
 else echo "==> No MIDI Songs pack: no MIDI Songs installer"; fi
 
 stage="${COMPONENTS}/bbsongs-root"
-if [[ -f "${BB_PACK}" && "${COPY_BBS:-1}" == "1" ]]; then
+if [[ "${FREE}" == "YES" ]]; then :
+elif [[ -f "${BB_PACK}" && "${COPY_BBS:-1}" == "1" ]]; then
   mkdir -p "${stage}/Songs" && cp "${BB_PACK}" "${stage}/Songs/bb Songs.pbcp"
   content_pkg bbsongs "${stage}"
 else echo "==> No bb Songs pack (or COPY_BBS=0): no bb Songs installer"; fi
@@ -139,12 +166,25 @@ kits_pkg() {   # <id> <source folder> <credits file name>
     echo "==> No kits at ${src} (or COPY_KITS=0): no ${id} installer"; return
   fi
   mkdir -p "${stage}/Kits"
-  cp "${src}"/*.pbkit "${stage}/Kits/"
-  [[ -f "${src}/README.md" ]] && cp "${src}/README.md" "${stage}/Kits/${credits}"
+  if [[ "${FREE}" == "YES" ]]; then
+    # Only CC0 / CC BY kits, and credits written from their manifests.
+    "${KIT_LICENSE[@]}" free "${src}"/*.pbkit | while read -r kit; do cp "${kit}" "${stage}/Kits/"; done
+    "${KIT_LICENSE[@]}" credits "${stage}/Kits/"*.pbkit > "${stage}/Kits/${credits}"
+  else
+    cp "${src}"/*.pbkit "${stage}/Kits/"
+    [[ -f "${src}/README.md" ]] && cp "${src}/README.md" "${stage}/Kits/${credits}"
+  fi
+  local count
+  count=$(find "${stage}/Kits" -name "*.pbkit" | wc -l | tr -d ' ')
+  if [[ "${id}" == "kits" && "${FREE}" == "YES" ]]; then
+    KITS_ABOUT="${count} sampled drum kits from CC0 and CC BY sample libraries (credits in the Kits folder)."
+  elif [[ "${id}" == "kits" ]]; then
+    KITS_ABOUT="${count} sampled drum kits, most from open-licensed sample libraries (credits in the Kits folder)."
+  fi
   content_pkg "${id}" "${stage}"
 }
 kits_pkg kits "${DATA}/kits" "PedalBeat Kits - Credits and Licenses.md"
-kits_pkg bbkits "${DATA}/bb-kits" "bb Kits - Read Me.md"
+[[ "${FREE}" == "YES" ]] || kits_pkg bbkits "${DATA}/bb-kits" "bb Kits - Read Me.md"
 
 # MARK: Installers (product archives)
 
@@ -162,7 +202,7 @@ about_of() {
     app) echo "The PedalBeat app with its Audio Unit plug-in (PedalBeat Drums, PedalBeat Drums FX), in Applications." ;;
     midisongs) echo "933 popular songs with their own drums from the MIDI files, with bass lines and percussion (shaker, tambourine, clap). In the Songs tab as MIDI." ;;
     bbsongs) echo "240 bb beats (Beats tab, BBS › Genre) and 851 songs played with their bb beat, with the song's bass and percussion. In the Songs tab as BB." ;;
-    kits) echo "14 sampled drum kits from open-licensed sample libraries (credits in the Kits folder)." ;;
+    kits) echo "${KITS_ABOUT}" ;;
     bbkits) echo "12 sampled drum kits from the bb drumsets." ;;
   esac
 }
@@ -186,6 +226,11 @@ product() {
     echo
     for id in "$@"; do echo "• $(title_of "${id}"): $(about_of "${id}")"; echo; done
     if [[ " $* " != *" app "* ]]; then echo "Needs PedalBeat (PedalBeat-${VERSION}.pkg)."; echo; fi
+    if [[ "${FREE}" == "NO" ]]; then
+      echo "License edition: also contains content under other licenses (see docs/rights.md). For own use;"
+      echo "don't hand it out. The free edition is in build/package/free."
+      echo
+    fi
     echo "Everything is installed ready to play: no import needed. Songs and kits go to"
     echo "${CONTENT_ROOT} and are there the next time PedalBeat or the plug-in opens."
     echo "To remove PedalBeat again: PedalBeat-Uninstall-${VERSION}.pkg."
@@ -288,9 +333,18 @@ fi
 echo "==> $(basename "${UNINSTALLER}")"
 
 for _ in 1 2 3 4 5; do rm -rf "${COMPONENTS}" 2>/dev/null && break; sleep 1; done
+codesign -dv --verbose=4 "${APP}" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+}
+
+for edition in ${EDITIONS}; do
+  case "${edition}" in
+    free|license) package_edition "${edition}" ;;
+    *) echo "Unknown edition: ${edition} (free or license)" >&2; exit 1 ;;
+  esac
+done
 
 echo
-echo "Installers ready in ${BUILD_DIR}:"
-ls -lh "${BUILD_DIR}"/*.pkg | awk '{print "  " $5 "\t" $NF}'
-echo
-codesign -dv --verbose=4 "${APP}" 2>&1 | grep -E "Authority|Identifier|Format|TeamIdentifier|Runtime" || true
+for edition in ${EDITIONS}; do
+  echo "Installers ready in ${PACKAGE_DIR}/${edition}:"
+  ls -lh "${PACKAGE_DIR}/${edition}"/*.pkg | awk '{print "  " $5 "\t" $NF}'
+done

@@ -601,7 +601,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\nrm -f \"${DEST}\"/*.pbkit\nif [ \"${PEDALBEAT_FREE:-NO}\" = \"YES\" ]; then\n  /usr/bin/python3 -I \"${SRCROOT}/Tools/kit-license.py\" free \"${SRC}\"/*.pbkit | while read -r kit; do\n    cp -f \"${kit}\" \"${DEST}/\"\n  done\nelse\n  cp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\nfi\n";
 		};
 		A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -693,7 +693,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\nrm -f \"${DEST}\"/*.pbkit\nif [ \"${PEDALBEAT_FREE:-NO}\" = \"YES\" ]; then\n  /usr/bin/python3 -I \"${SRCROOT}/Tools/kit-license.py\" free \"${SRC}\"/*.pbkit | while read -r kit; do\n    cp -f \"${kit}\" \"${DEST}/\"\n  done\nelse\n  cp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

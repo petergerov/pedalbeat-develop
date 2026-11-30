@@ -201,12 +201,21 @@ targets:
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.layer-world.pbkit
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.shaker-virtuosity.pbkit
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.shaker-wpplus.pbkit
+        # PEDALBEAT_FREE=YES (the free packages, Tools/package-macos.sh): only kits whose manifest says
+        # CC0 or CC BY (Tools/kit-license.py); the others are removed from an earlier build too.
         script: |
           set -euo pipefail
           SRC="${SRCROOT}/Extension/Resources/PercKits"
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits"
           mkdir -p "${DEST}"
-          cp -f "${SRC}"/*.pbkit "${DEST}/"
+          rm -f "${DEST}"/*.pbkit
+          if [ "${PEDALBEAT_FREE:-NO}" = "YES" ]; then
+            /usr/bin/python3 -I "${SRCROOT}/Tools/kit-license.py" free "${SRC}"/*.pbkit | while read -r kit; do
+              cp -f "${kit}" "${DEST}/"
+            done
+          else
+            cp -f "${SRC}"/*.pbkit "${DEST}/"
+          fi
     settings:
       base:
         PRODUCT_NAME: PedalBeatAU
