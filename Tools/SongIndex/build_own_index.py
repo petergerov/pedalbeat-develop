@@ -17,6 +17,7 @@ and own-index-report.md. Wikidata's answer is cached in wikidata-songs.json (--r
 The app doesn't use this index yet.
 """
 import argparse
+import difflib
 import json
 import math
 import os
@@ -108,40 +109,26 @@ def pick_groove(grooves, group, bpm, meter):
 
 # MARK: Sources
 
-def sparql(query):
+def sparql(query, attempts=6):
     url = SPARQL + "?" + urllib.parse.urlencode({"query": query, "format": "json"})
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/sparql-results+json"})
     # The query service may allow only one request a minute: wait and try again.
-    for attempt in range(6):
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
                 return json.load(r)["results"]["bindings"]
         except Exception as e:  # timeouts, 429
-            if attempt == 5:
+            if attempt == attempts - 1:
                 raise
             print(f"   Wikidata: {e}; again in 70 s", file=sys.stderr)
             time.sleep(70)
 
 
-def fetch_wikidata(min_links, partial):
-    """Songs and singles with a performer and at least `min_links` sitelinks, in bands of sitelinks.
-    Each band is saved to `partial` as soon as it arrives, so an interrupted run goes on from there."""
-    done = json.loads(partial.read_text()) if partial.exists() else {"bands": {}, "rows": {}}
-    rows = done["rows"]
-    # Small bands: one query over all well-known songs times out.
-    edges = sorted({min_links, *[n for n in (7, 8, 9, 10, 11, 12, 14, 16, 20, 30) if n > min_links], 1000})
-    bands = [b for b in zip(edges, edges[1:]) if f"{b[0]}-{b[1]}" not in done["bands"]]
-    for i, (lo, hi) in enumerate(bands):
-        if i:
-            time.sleep(65)
-        print(f"==> Wikidata: songs with {lo}–{hi - 1} Wikipedia articles", flush=True)
-        q = f"""
+DETAILS = """
 SELECT ?s ?title ?links ?bpm ?ts ?year
   (GROUP_CONCAT(DISTINCT ?perfLabel; separator="|") AS ?performers)
   (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres) WHERE {{
-  VALUES ?type {{ wd:Q7366 wd:Q134556 }}
-  ?s wdt:P31 ?type ; wdt:P175 ?perf ; wikibase:sitelinks ?links .
-  FILTER(?links >= {lo} && ?links < {hi})
+  {select}
   ?s rdfs:label ?title FILTER(LANG(?title) = "en")
   ?perf rdfs:label ?perfLabel FILTER(LANG(?perfLabel) = "en")
   OPTIONAL {{ ?s wdt:P136 ?g . ?g rdfs:label ?genreLabel FILTER(LANG(?genreLabel) = "en") }}
@@ -149,20 +136,67 @@ SELECT ?s ?title ?links ?bpm ?ts ?year
   OPTIONAL {{ ?s wdt:P3440 ?tsItem . ?tsItem rdfs:label ?ts FILTER(LANG(?ts) = "en") }}
   OPTIONAL {{ ?s wdt:P577 ?date . BIND(YEAR(?date) AS ?year) }}
 }} GROUP BY ?s ?title ?links ?bpm ?ts ?year"""
-        for b in sparql(q):
-            r = {k: v["value"] for k, v in b.items()}
-            qid = r["s"].rsplit("/", 1)[-1]
-            prev = rows.get(qid)
-            if prev:  # several dates, tempos or meters: keep the first, add what is new
-                prev["bpm"] = prev.get("bpm") or r.get("bpm")
-                prev["ts"] = prev.get("ts") or r.get("ts")
-                prev["year"] = min(filter(None, [prev.get("year"), r.get("year")]), default=None)
-                continue
-            r["qid"] = qid
-            rows[qid] = r
-        done["bands"][f"{lo}-{hi}"] = time.strftime("%Y-%m-%d %H:%M")
+
+
+def add_rows(rows, bindings):
+    for b in bindings:
+        r = {k: v["value"] for k, v in b.items()}
+        qid = r["s"].rsplit("/", 1)[-1]
+        prev = rows.get(qid)
+        if prev:  # several dates, tempos or meters: keep the first, add what is new
+            prev["bpm"] = prev.get("bpm") or r.get("bpm")
+            prev["ts"] = prev.get("ts") or r.get("ts")
+            prev["year"] = min(filter(None, [prev.get("year"), r.get("year")]), default=None)
+            continue
+        r["qid"] = qid
+        rows[qid] = r
+
+
+def fetch_wikidata(min_links, partial, below=1000, rows=None):
+    """Songs and singles with a performer and min_links ≤ sitelinks < below, in bands of sitelinks. A band that
+    is too big for one query (timeouts) is fetched as IDs first, then in batches of 400. Each band and batch is
+    saved to `partial` at once, so an interrupted run goes on from there."""
+    done = json.loads(partial.read_text()) if partial.exists() else {"bands": {}, "rows": rows or {}, "pending": {}}
+    done.setdefault("pending", {})
+    rows = done["rows"]
+    edges = sorted({min_links, *[n for n in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 30) if min_links < n < below], below})
+    bands = [b for b in zip(edges, edges[1:]) if f"{b[0]}-{b[1]}" not in done["bands"]]
+    def save():
         partial.write_text(json.dumps(done, ensure_ascii=False))
-        print(f"   {len(rows)} songs so far", flush=True)
+    for i, (lo, hi) in enumerate(bands):
+        band = f"{lo}-{hi}"
+        if i:
+            time.sleep(65)
+        print(f"==> Wikidata: songs with {lo}–{hi - 1} Wikipedia articles", flush=True)
+        if band not in done["pending"]:
+            select = f"""VALUES ?type {{ wd:Q7366 wd:Q134556 }}
+  ?s wdt:P31 ?type ; wdt:P175 ?perf ; wikibase:sitelinks ?links .
+  FILTER(?links >= {lo} && ?links < {hi})"""
+            try:
+                add_rows(rows, sparql(DETAILS.format(select=select), attempts=2))
+                done["bands"][band] = time.strftime("%Y-%m-%d %H:%M"); save()
+                print(f"   {len(rows)} songs so far", flush=True)
+                continue
+            except Exception as e:
+                print(f"   too big for one query ({e}): IDs first, then batches", flush=True)
+                time.sleep(65)
+                ids = sparql(f"""SELECT DISTINCT ?s WHERE {{ VALUES ?type {{ wd:Q7366 wd:Q134556 }}
+  ?s wdt:P31 ?type ; wdt:P175 ?p ; wikibase:sitelinks ?l . FILTER(?l >= {lo} && ?l < {hi}) }}""")
+                done["pending"][band] = [b["s"]["value"].rsplit("/", 1)[-1] for b in ids]
+                save()
+        pending = done["pending"][band]
+        while pending:
+            batch, rest = pending[:400], pending[400:]
+            time.sleep(65)
+            values = " ".join("wd:" + q for q in batch)
+            select = f"""VALUES ?s {{ {values} }}
+  ?s wdt:P175 ?perf ; wikibase:sitelinks ?links ."""
+            add_rows(rows, sparql(DETAILS.format(select=select)))
+            pending = done["pending"][band] = rest
+            save()
+            print(f"   {len(rows)} songs so far, {len(rest)} of this band to go", flush=True)
+        done["pending"].pop(band, None)
+        done["bands"][band] = time.strftime("%Y-%m-%d %H:%M"); save()
     return list(rows.values())
 
 
@@ -190,7 +224,7 @@ def midi_tempos():
 
 
 def old_index_tempos():
-    """{(norm title, norm artist): bpm} from the current index (Core/SongIndexData.swift)."""
+    """{(norm title, norm artist): (bpm, genre)} from the current index (Core/SongIndexData.swift)."""
     path = ROOT / "Core/SongIndexData.swift"
     out = {}
     if path.exists():
@@ -198,17 +232,31 @@ def old_index_tempos():
             f = line.split("\t")
             if len(f) == 5:
                 try:
-                    out[(norm(f[0]), norm(f[1]))] = float(f[2])
+                    out[(norm(f[0]), norm(f[1]))] = (float(f[2]), f[3])
                 except ValueError:
                     pass
     return out
 
 
-def lookup(table, by_title, key):
-    """A value for (title, artist): exact, else same title with an artist that contains the other's name."""
-    if key in table:
-        return table[key]
-    return next((v for a, v in by_title.get(key[0], []) if a and key[1] and (a in key[1] or key[1] in a)), None)
+def lookup(table, by_title, title, artists):
+    """A value for the title with any of the artists: exact; else the same title with an artist that contains the
+    other's name ("Queen" / "Queen & David Bowie"), shares half its words ("Crosby, Stills & Nash" / "… Nash &
+    Young") or is spelled nearly the same ("Alannah Miles" / "Alannah Myles")."""
+    for a in artists:
+        if (title, a) in table:
+            return table[(title, a)]
+    for other, v in by_title.get(title, []):
+        if not other:
+            continue
+        for a in artists:
+            if not a:
+                continue
+            if other in a or a in other:
+                return v
+            ow, aw = set(other.split()), set(a.split())
+            if len(ow & aw) >= max(1, 0.5 * min(len(ow), len(aw))) or difflib.SequenceMatcher(None, other, a).ratio() >= 0.85:
+                return v
+    return None
 
 
 def genre_of(labels):
@@ -223,7 +271,7 @@ def genre_of(labels):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--min-sitelinks", type=int, default=8)
+    ap.add_argument("--min-sitelinks", type=int, default=3)
     ap.add_argument("--refresh", action="store_true", help="fetch from Wikidata again")
     ap.add_argument("--no-old-index", action="store_true", help="don't take tempos from the current index")
     args = ap.parse_args()
@@ -238,6 +286,15 @@ def main():
         cache.write_text(json.dumps({"min_sitelinks": args.min_sitelinks, "fetched": time.strftime("%Y-%m-%d"),
                                      "license": "CC0 (Wikidata)", "songs": rows}, ensure_ascii=False, indent=1))
         partial.unlink(missing_ok=True)
+    else:
+        # A lower threshold than the cache has: fetch only the songs below it and add them.
+        old = json.loads(cache.read_text())
+        if args.min_sitelinks < old.get("min_sitelinks", 6):
+            have = {r["qid"]: r for r in old["songs"]}
+            rows = fetch_wikidata(args.min_sitelinks, partial, below=old.get("min_sitelinks", 6), rows=have)
+            cache.write_text(json.dumps({"min_sitelinks": args.min_sitelinks, "fetched": time.strftime("%Y-%m-%d"),
+                                         "license": "CC0 (Wikidata)", "songs": rows}, ensure_ascii=False, indent=1))
+            partial.unlink(missing_ok=True)
     data = json.loads(cache.read_text())
     rows = [r for r in data["songs"] if int(r["links"]) >= args.min_sitelinks]
     grooves = factory_grooves()
@@ -261,7 +318,12 @@ def main():
         if not key[0] or key in entries:
             skipped["duplicate"] += 1 if key in entries else 0
             continue
-        genre = genre_of([g for g in r.get("genres", "").split("|") if g])
+        artists = [norm(p) for p in performers]
+        old_hit = lookup(old_tempos, old_by_title, key[0], artists) if old_tempos else None
+        old, old_genre = old_hit if old_hit else (None, None)
+        midi = lookup(tempos, midi_by_title, key[0], artists)
+        # The genre: Wikidata's, else the one the current index gives the song (a fact too).
+        genre = genre_of([g for g in r.get("genres", "").split("|") if g]) or (genre_of([old_genre]) if old_genre else None)
         if not genre:
             skipped["no genre PedalBeat has grooves for"] += 1
             continue
@@ -272,8 +334,6 @@ def main():
             src = "wikidata" if bpm else None
         except ValueError:
             bpm = None
-        old = lookup(old_tempos, old_by_title, key) if old_tempos else None
-        midi = lookup(tempos, midi_by_title, key)
         if not bpm and old:
             bpm, src = old, "index"
         if not bpm and midi:
