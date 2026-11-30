@@ -2,7 +2,7 @@
 
 Step-by-step setup: load PedalBeat as an AUv3, route a footswitch to it, assign buttons with Learn, and sync tempo.
 
-PedalBeat listens on **every MIDI channel**. What each button does is set in PedalBeat → **MIDI Settings** with **Learn**. Until you change that, notes **0–9** are the defaults (see step 5).
+PedalBeat listens on **every MIDI channel**. What each button does is set in PedalBeat → **Settings** (the gear at the top) with **Learn**. Until you change that, notes **0–9** are the defaults (see step 5).
 
 ---
 
@@ -22,7 +22,7 @@ PedalBeat needs a mixer output like any other instrument.
 
 1. Plug in USB, or pair Bluetooth:
    - Loopy menu → **Bluetooth Devices**, or
-   - PedalBeat → **MIDI Settings** → **Connect Bluetooth MIDI Device** (iPad/iPhone).
+   - PedalBeat → **Settings** → **Connect Bluetooth MIDI Device** (iPad/iPhone).
 2. In the Loopy mixer, your controller should appear as a **MIDI source**.  
    If it doesn’t: mixer **+** → **Add MIDI** → pick the device.
 3. On that MIDI row, tap **Destination**.
@@ -45,7 +45,7 @@ PedalBeat itself does not filter channels — Loopy does.
 
 You do **not** need to reprogram the controller to notes 0–9.
 
-1. In PedalBeat, open **MIDI Settings** (bottom row, next to **Help**).
+1. In PedalBeat, open **Settings** (the gear at the top, next to **Help**).
 2. Tap **Learn** on an action (e.g. **Pedal Tap**).
 3. Press the footswitch, key, or pad you want.  
    Note, Control Change, or Program Change — any channel.
@@ -75,7 +75,7 @@ With a song loaded and MIDI routed to PedalBeat:
 
 If nothing happens:
 
-1. Open **MIDI Settings** and watch **Last Received**.
+1. Open **Settings** and watch **Last Received**.
 2. Nothing arrives → Loopy destination / channel filter.
 3. Something arrives → Learn that switch to the action you want.
 
@@ -102,7 +102,7 @@ A late tap (less than a beat left in the bar) is queued for the next downbeat.
 
 | Other MIDI | Behavior |
 |---|---|
-| **Program Change** *n* | Select song *n* (0 = first). Toggle off in MIDI Settings if you don’t want that. |
+| **Program Change** *n* | Select song *n* (0 = first). Toggle off in Settings if you don’t want that. |
 | **GM drum notes 35–82** | Play the kit live |
 | **Note 88** | Brush sweep |
 
@@ -224,7 +224,7 @@ Apple hosts usually **do not show Side Chain** on PedalBeat as a Software Instru
 
 Many pedals send e.g. C3 (note 60) instead of note 0.
 
-1. **Easiest:** MIDI Settings → **Learn** → press the switch. Done.
+1. **Easiest:** Settings → **Learn** → press the switch. Done.
 2. Or reprogram the controller to notes 0, 3, 4…
 3. Or insert **StreamByter** in Loopy (Controller → StreamByter → PedalBeat) and remap there — only needed if you want the same map for other apps.
 
@@ -232,7 +232,7 @@ Many pedals send e.g. C3 (note 60) instead of note 0.
 
 ## See also
 
-- PedalBeat: **MIDI Settings** (Learn, Last Received) and **Help**
+- PedalBeat: **Settings** (Learn, Last Received) and **Help**
 - German MIDI notes: [Loopy-Pro-MIDI.md](Loopy-Pro-MIDI.md)
 - Chord follow plan: [chord-follow-plan.md](chord-follow-plan.md)
 - Loopy wiki: [MIDI Essential Tips](https://wiki.loopypro.com/MIDI_Essential_Tips_and_Tricks), [MIDI Learn](https://wiki.loopypro.com/Getting_Started_With_MIDI_Learn)

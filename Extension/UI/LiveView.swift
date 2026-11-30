@@ -63,10 +63,11 @@ struct StateBadge: View {
 struct LiveView: View {
     @ObservedObject var model: PedalViewModel
     let compact: Bool
+    @Binding var showHelp: Bool
 
     var body: some View {
         VStack(spacing: compact ? 10 : 14) {
-            LiveTopBar(model: model)
+            LiveTopBar(model: model, showHelp: $showHelp)
             TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
                 LiveDisplay(model: model, status: model.engine.status, compact: compact)
             }
@@ -98,12 +99,14 @@ struct LiveView: View {
 /// Setup switch, tempo and tap tempo.
 private struct LiveTopBar: View {
     @ObservedObject var model: PedalViewModel
+    @Binding var showHelp: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             Button { model.liveView = false } label: { Label("Setup", systemImage: "slider.horizontal.3") }
                 .buttonStyle(PanelButtonStyle())
                 .help("Back to Setup: bass, percussion, mix and settings")
+            SettingsButtons(model: model, showHelp: $showHelp)
             Spacer()
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

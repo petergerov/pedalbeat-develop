@@ -43,7 +43,7 @@ targetTemplates:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
-        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in MIDI Settings."
+        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).AudioUnitViewController
@@ -262,7 +262,7 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
         UIBackgroundModes: [audio]
-        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in MIDI Settings."
+        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations~ipad:

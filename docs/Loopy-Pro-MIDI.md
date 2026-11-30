@@ -2,7 +2,7 @@
 
 So richtest du PedalBeat als AUv3 in **Loopy Pro** ein und steuerst es mit Fußschalter / MIDI-Controller über die PedalBeat-Befehle.
 
-PedalBeat lauscht auf **jeden MIDI-Kanal**. Welcher Schalter was auslöst, legst du in PedalBeat unter **MIDI Settings** per **Learn** fest; ohne eigene Belegung gelten die Noten 0–9 (Abschnitt 3).
+PedalBeat lauscht auf **jeden MIDI-Kanal**. Welcher Schalter was auslöst, legst du in PedalBeat unter **Settings** (Zahnrad oben) per **Learn** fest; ohne eigene Belegung gelten die Noten 0–9 (Abschnitt 3).
 
 ---
 
@@ -20,7 +20,7 @@ PedalBeat braucht Audio-Ausgang im Mixer (wie jedes Instrument).
 
 Ziel: MIDI vom Controller kommt **bei PedalBeat an**, nicht nur in Loopy-Bindings.
 
-1. Controller verbinden (Kabel oder **Bluetooth Devices** im Loopy-Menü; in PedalBeat auch unter **MIDI Settings → Connect Bluetooth MIDI Device**).
+1. Controller verbinden (Kabel oder **Bluetooth Devices** im Loopy-Menü; in PedalBeat auch unter **Settings → Connect Bluetooth MIDI Device**).
 2. Mixer: Controller sollte als **MIDI-Quelle** sichtbar sein. Falls nicht: **+** → **Add MIDI** → dein Gerät.
 3. Am Controller-Kanal (oder der MIDI-Zeile) auf das **Destination**-Feld tippen.
 4. Als Ziel **PedalBeat** (deine Instanz) setzen.
@@ -36,11 +36,11 @@ Wenn Keys und Pads auf verschiedenen Kanälen laufen:
 
 PedalBeat selbst filtert Kanäle nicht — der Filter ist nur in Loopy.
 
-### Schalter zuweisen (MIDI Settings)
+### Schalter zuweisen (Settings)
 
 Du musst den Controller nicht auf bestimmte Noten umstellen:
 
-1. In PedalBeat **MIDI Settings** öffnen (unten, neben **Help**).
+1. In PedalBeat **Settings** öffnen (Zahnrad oben, neben **Help**).
 2. Bei der Aktion (z. B. **Pedal Tap**) auf **Learn** tippen.
 3. Den Fußschalter, die Taste oder das Pad drücken — Note, CC oder Program Change, jeder Kanal.
 
@@ -77,7 +77,7 @@ CC 80–85 sind nicht mehr vorbelegt. Sendet dein Fußschalter CCs, weise sie pe
 
 | MIDI | Aktion |
 |---|---|
-| **Program Change** | Song nach Nummer wählen (0 = erster Song); in MIDI Settings abschaltbar |
+| **Program Change** | Song nach Nummer wählen (0 = erster Song); in Settings abschaltbar |
 | **GM Drum Notes 35–82** | Kit live spielen |
 | **Note 88** | Brush Sweep |
 
@@ -123,7 +123,7 @@ Die Tabellen gehen von der Standardbelegung aus. Sendet dein Controller andere N
 
 Viele Fußcontroller senden z. B. C3 (Note 60) statt Note 0.
 
-**Option A — Learn in PedalBeat (am einfachsten):** **MIDI Settings** → bei der Aktion **Learn** → Schalter drücken. Am Controller musst du nichts ändern.
+**Option A — Learn in PedalBeat (am einfachsten):** **Settings** → bei der Aktion **Learn** → Schalter drücken. Am Controller musst du nichts ändern.
 
 **Option B — am Controller:** MIDI-Note auf 0, 3, 4 … stellen (falls möglich).
 
@@ -210,11 +210,11 @@ Die Host-API liefert Tempo nur vom Host zum Plugin. PedalBeat kann aber **MIDI C
 5. Note **3** → Transition / nächster Part.  
 6. Note **4** → Outro.
 
-Wenn nichts passiert: In PedalBeat **MIDI Settings** öffnen und auf **Last Received** schauen. Kommt nichts an → Destination und Channel Filter prüfen. Kommt etwas an → Belegung prüfen oder den Schalter per **Learn** zuweisen.
+Wenn nichts passiert: In PedalBeat **Settings** öffnen und auf **Last Received** schauen. Kommt nichts an → Destination und Channel Filter prüfen. Kommt etwas an → Belegung prüfen oder den Schalter per **Learn** zuweisen.
 
 ---
 
 ## Siehe auch
 
-- PedalBeat UI: **MIDI Settings** (Belegung, Learn, Last Received) und **Help**
+- PedalBeat UI: **Settings** (Belegung, Learn, Last Received) und **Help**
 - Loopy Wiki: [MIDI Essential Tips](https://wiki.loopypro.com/MIDI_Essential_Tips_and_Tricks), [MIDI Learn](https://wiki.loopypro.com/Getting_Started_With_MIDI_Learn)

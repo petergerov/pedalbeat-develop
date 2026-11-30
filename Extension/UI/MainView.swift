@@ -51,7 +51,7 @@ struct MainView: View {
                 if geo.size.height < MiniView.maxHeight {
                     MiniView(model: model)
                 } else if model.liveView {
-                    LiveView(model: model, compact: compact)
+                    LiveView(model: model, compact: compact, showHelp: $showHelp)
                 } else if compact {
                     VStack(spacing: 10) {
                         PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
@@ -560,6 +560,7 @@ struct PedalPanel: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            SetupTopBar(model: model, showHelp: $showHelp)
             TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
                 StatusDisplay(model: model, status: model.engine.status)
             }
@@ -571,7 +572,7 @@ struct PedalPanel: View {
                 TempoBlock(model: model)
             }
             .frame(maxHeight: .infinity)
-            MixRow(model: model, showHelp: $showHelp)
+            MixRow(model: model)
             BassSection(bass: model.bass, model: model)
             PercussionSection(model: model)
         }
@@ -707,6 +708,23 @@ struct PartSelector: View {
     }
 }
 
+/// Setup's top row: the view (Live) on the left, Settings and Help on the right.
+struct SetupTopBar: View {
+    @ObservedObject var model: PedalViewModel
+    @Binding var showHelp: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
+                .buttonStyle(PanelButtonStyle(highlight: true))
+                .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
+            Spacer()
+            SettingsButtons(model: model, showHelp: $showHelp)
+        }
+    }
+}
+
+/// The song's controls: previous / next, Edit Song, Mix Song, kit.
 struct ControlsRow: View {
     @ObservedObject var model: PedalViewModel
     var body: some View {
@@ -716,9 +734,6 @@ struct ControlsRow: View {
             Button { model.step(1) } label: { Image(systemName: "forward.end.fill") }
                 .buttonStyle(PanelButtonStyle()).help("Next song").accessibilityLabel("Next song")
             Spacer()
-            Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
-                .buttonStyle(PanelButtonStyle(highlight: true))
-                .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
             if let s = model.currentSong {
                 Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
                     .buttonStyle(PanelButtonStyle())
@@ -729,6 +744,24 @@ struct ControlsRow: View {
             }
             KitMenu(model: model)
         }
+    }
+}
+
+/// Settings (gear) and Help (?), at the top of Setup and Live.
+struct SettingsButtons: View {
+    @ObservedObject var model: PedalViewModel
+    @Binding var showHelp: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.showMIDISettings = true } label: { Label("Settings", systemImage: "gearshape.fill") }
+                .buttonStyle(PanelButtonStyle())
+                .help("Settings: host tempo and transport, pedals and MIDI (Learn), MIDI out")
+            Button { showHelp = true } label: { Label("Help", systemImage: "questionmark.circle.fill") }
+                .buttonStyle(PanelButtonStyle())
+                .help("How the pedal, MIDI and Bass Follow work")
+        }
+        .fixedSize()
     }
 }
 
@@ -1354,7 +1387,6 @@ struct TempoBlock: View {
 
 struct MixRow: View {
     @ObservedObject var model: PedalViewModel
-    @Binding var showHelp: Bool
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 14) {
@@ -1366,20 +1398,9 @@ struct MixRow: View {
                               range: 0...100, format: { "\(Int($0))%" })
             }
             HStack(spacing: 16) {
-                Toggle("Sync tempo to host", isOn: Binding(get: { model.hostSync }, set: { model.hostSync = $0; model.set(.hostSync, $0 ? 1 : 0) }))
-                    .help("PedalBeat follows Loopy / the DAW project tempo")
-                Toggle("MIDI Clock Out", isOn: Binding(get: { model.midiClockOut }, set: { model.midiClockOut = $0; model.set(.midiClockOut, $0 ? 1 : 0) }))
-                    .help("Send MIDI Clock so Loopy (or another app) can follow PedalBeat’s tempo. Turn Sync tempo to host off.")
-                Toggle("Start/stop with host", isOn: Binding(get: { model.followTransport }, set: { model.followTransport = $0; model.set(.followTransport, $0 ? 1 : 0) }))
                 Toggle("Random fills", isOn: Binding(get: { model.randomFills }, set: { model.randomFills = $0; model.set(.fillOrder, $0 ? 1 : 0) }))
                     .help("Parts with several fills play them in order, or at random (never the same twice in a row)")
                 Spacer()
-                Button { model.showMIDISettings = true } label: { Label("MIDI Settings", systemImage: "pianokeys") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .help("Choose which pedal, key or button does what")
-                Button { showHelp = true } label: { Label("Help", systemImage: "questionmark.circle") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .help("Pedal and MIDI help")
             }
             .font(.caption)
             .toggleStyle(.switch)
@@ -1760,7 +1781,7 @@ struct HelpView: View {
             Text("Late presses (less than a beat left in the bar) are queued for the next bar, so fills always land on the downbeat.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Bass").font(.title3.bold())
-            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in MIDI Settings).")
+            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Percussion").font(.title3.bold())
             Text("A separate track like the bass: a song's own shaker, tambourine and clap. Import the folders shaker_songs, tambourine_songs and clap_songs (Artist / Title / Groove A.mid …); each part plays with the song of the same artist and title from drum_songs. The Percussion switch turns them all on or off, and each instrument has its own switch. The kit menu next to Auto picks the samples for those layers (Drum Kit, FreePats or World). Fills and transitions play the part's own fill if it has one, otherwise its groove keeps going.")
@@ -1769,7 +1790,7 @@ struct HelpView: View {
             Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. MIDI chords (any channel except 10) also work.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("MIDI Control (any channel)").font(.title3.bold())
-            Text("These are the defaults. To use your own pedal, key or button, open MIDI Settings and tap Learn.")
+            Text("These are the defaults. To use your own pedal, key or button, open Settings (the gear at the top) and tap Learn.")
                 .font(.callout).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                 ForEach(MIDIAction.allCases) { action in
@@ -1780,7 +1801,7 @@ struct HelpView: View {
                 GridRow { Text("Note 88"); Text("Brush sweep (sustained until the next sweep)") }
             }
             .font(.callout.monospaced())
-            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. Change the channels, or switch either off, in MIDI Settings › MIDI Out; Mute Drum Sound there keeps the notes but silences PedalBeat's own drums. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync tempo to host off).")
+            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. Change the channels, or switch either off, in Settings › MIDI Out; Mute Drum Sound there keeps the notes but silences PedalBeat's own drums. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync Tempo to Host off in Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             HStack { Spacer(); Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction) }
         }

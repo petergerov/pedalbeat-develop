@@ -60,7 +60,7 @@ final class MIDISettingsModel: ObservableObject {
     }
 }
 
-/// CoreMIDI's sources (USB, Bluetooth, network, other apps), listed in MIDI Settings.
+/// CoreMIDI's sources (USB, Bluetooth, network, other apps), listed in Settings.
 @MainActor
 final class MIDIDevices: ObservableObject {
     static let shared = MIDIDevices()
@@ -87,7 +87,8 @@ final class MIDIDevices: ObservableObject {
     }
 }
 
-/// MIDI Settings: assign a pedal, key or button to each action by pressing it.
+/// Settings (the gear at the top): the host (tempo, transport), the pedal and MIDI mappings (Learn), the
+/// MIDI devices and MIDI out.
 struct MIDISettingsView: View {
     @StateObject private var midi: MIDISettingsModel
     @ObservedObject private var devices = MIDIDevices.shared
@@ -104,12 +105,14 @@ struct MIDISettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("MIDI Settings").font(.title2.bold())
+                Text("Settings").font(.title2.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding([.horizontal, .top], 20)
             Form {
+                HostSection(model: model)
+
                 Section {
                     ForEach(MIDIAction.allCases) { actionRow($0) }
                     Toggle(isOn: $midi.mappings.programChangeSelectsSong) {
@@ -124,7 +127,7 @@ struct MIDISettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Actions")
+                    Text("Pedal & MIDI Control")
                 } footer: {
                     Text("Tap Learn, then press the pedal, key or button you want to use: a Note, Control Change or Program Change on any channel. That press only makes the assignment; it doesn't trigger anything. A note you assign no longer plays its drum. Swipe a row to clear it (right-click on a Mac).")
                 }
@@ -237,6 +240,28 @@ private struct BluetoothMIDIView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CABTMIDICentralViewController, context: Context) {}
 }
 #endif
+
+/// How PedalBeat follows the host: its tempo and its transport. Kept with the project (host parameters).
+private struct HostSection: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        Section {
+            Toggle("Sync Tempo to Host", isOn: Binding(get: { model.hostSync }, set: {
+                model.hostSync = $0
+                model.set(.hostSync, $0 ? 1 : 0)
+            }))
+            Toggle("Start / Stop with Host", isOn: Binding(get: { model.followTransport }, set: {
+                model.followTransport = $0
+                model.set(.followTransport, $0 ? 1 : 0)
+            }))
+        } header: {
+            Text("Host")
+        } footer: {
+            Text("Sync Tempo to Host: PedalBeat plays at the project tempo of Loopy Pro, AUM or the DAW; off, it plays each song's own tempo (and can send MIDI Clock Out, below). Start / Stop with Host: the host's transport starts and stops PedalBeat. Kept with the project.")
+        }
+    }
+}
 
 /// MIDI out: which channels the drums and the bass go out on, the drum sound mute, MIDI Clock.
 /// Kept with the project (host parameters), unlike the mappings above.

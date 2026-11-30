@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Connect Bluetooth MIDI pedals and keyboards in MIDI Settings.</string>
+	<string>Connect Bluetooth MIDI pedals and keyboards in Settings.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded.</string>
 	<key>UIBackgroundModes</key>
