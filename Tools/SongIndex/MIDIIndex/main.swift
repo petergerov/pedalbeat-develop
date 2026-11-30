@@ -12,7 +12,7 @@ import Foundation
 // Reads <data>/midi-songs/midi_songs_available.json (title, artist, file) and writes
 // <data>/song-index/midi-index.tsv: title, artist, bpm, signature, groove genre, groove, similarity, parts, file.
 //
-// The song's groove: `MIDISongSplitter` cuts the song; its first groove (in time) is compared bar by bar with
+// The song's groove: `MIDISongSplitter` cuts the song; the groove it plays longest is compared bar by bar with
 // each factory groove of the same meter (the splitter's weighted, timing-tolerant similarity), less a penalty
 // for the tempo distance (half and double time allowed).
 
@@ -107,7 +107,9 @@ func tempoDistance(_ song: Double, _ groove: Double) -> Double {
             guard let title = s["title"] as? String, let artist = s["artist"] as? String, let rel = s["midi_file"] as? String,
                   let data = try? Data(contentsOf: root.appendingPathComponent("midi-songs").appendingPathComponent(rel)),
                   let r = MIDISongSplitter.split(data, name: "\(artist) - \(title).mid"),
-                  let mainName = r.layout.parts.first?.main,
+                  // The groove the song plays longest (not the first: that may be a quiet start).
+                  let mainName = r.layout.parts.indices.max(by: { (r.summary.partUse.indices.contains($0) ? r.summary.partUse[$0] : 0)
+                      < (r.summary.partUse.indices.contains($1) ? r.summary.partUse[$1] : 0) }).map({ r.layout.parts[$0].main }),
                   let mainData = r.files.first(where: { $0.name == mainName })?.data,
                   let main = try? MIDIDrumFile(data: mainData, name: mainName) else { skipped += 1; continue }
             let songBars = bars(of: main)
