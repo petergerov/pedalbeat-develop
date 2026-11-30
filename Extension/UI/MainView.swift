@@ -642,12 +642,12 @@ struct StatusDisplay: View {
                                   : "Bass Follow hears the Side Chain.")
                         LevelMeter(level: status.guitarLevel).frame(width: 40, height: 8)
                     } else {
-                        Text(status.state == .stopped ? "tap PEDAL · Side Chain → Guitar track" : noGuitarHint(input))
+                        Text(noGuitarHint(input))
                             .font(.system(size: Theme.small(11), design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .help("Bass Follow needs guitar audio. Either put PedalBeat Drums FX on the Guitar track, or set the plugin Side Chain menu to that track (e.g. Audio 1), not to the PedalBeat track.")
+                            .help("Bass Follow needs guitar audio or MIDI chord notes. The check under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
                     }
                 }
                 if status.state != .stopped {
@@ -666,9 +666,9 @@ struct StatusDisplay: View {
 
     private func noGuitarHint(_ input: InputStatus) -> String {
         switch input.sideChainResult {
-        case nil: "no GTR · host sends no audio input"
+        case nil: "no GTR · host sends no audio"
         case noErr?: "no GTR · Side Chain silent"
-        default: "no GTR · Side Chain → Guitar track (not this track)"
+        default: "no GTR · no Side Chain"
         }
     }
 
@@ -1715,7 +1715,7 @@ struct HelpView: View {
             Text("A separate track like the bass: a song's own shaker, tambourine and clap. Import the folders shaker_songs, tambourine_songs and clap_songs (Artist / Title / Groove A.mid …); each part plays with the song of the same artist and title from drum_songs. The Percussion switch turns them all on or off, and each instrument has its own switch. The kit menu next to Auto picks the samples for those layers (Drum Kit, FreePats or World). Fills and transitions play the part's own fill if it has one, otherwise its groove keeps going.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack(spacing: 8) { Text("Bass Follow").font(.title3.bold()); BetaBadge() }
-            Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. MIDI chords (any channel except 10) also work.")
+            Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. MIDI chords (any channel except 10) also work. The check under Bass Follow (Bass tab) shows what arrives, with How to Connect per host.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("MIDI Control (any channel)").font(.title3.bold())
             Text("These are the defaults. To use your own pedal, key or button, open Settings (the gear at the top) and tap Learn.")

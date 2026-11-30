@@ -130,6 +130,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var sideChainInput: InputBusBuffer?
     /// `true` when loaded as Music Effect (`aumf`).
     private let guitarOnMainInput: Bool
+    /// PedalBeat Drums FX (a Music Effect on the guitar track: Bass Follow hears its own input).
+    public var isGuitarEffect: Bool { guitarOnMainInput }
     /// Track audio ready to mix under the drums (aumf only).
     private var trackPulledThisCycle = false
     /// A quiet Side Chain keeps priority over the track input for this many frames.
@@ -139,6 +141,20 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var trackPeak: Float = 0
     /// Input diagnostics (audio thread writes, UI and log read).
     private let inSource = AtomicInt(InputStatus.Source.none.rawValue)
+    /// `mach_absolute_time` of the last render cycle (0 = never): shows whether the host runs the plugin.
+    private let lastRenderTicks = AtomicInt(0)
+
+    /// Seconds since the host last ran the plugin (infinity: not yet). Logic, for one, runs a
+    /// software instrument only while its track is selected or playing.
+    public var secondsSinceRender: Double {
+        let t = UInt64(truncatingIfNeeded: lastRenderTicks.value)
+        guard t > 0 else { return .infinity }
+        var tb = mach_timebase_info_data_t()
+        mach_timebase_info(&tb)
+        let now = mach_absolute_time()
+        guard now > t else { return 0 }
+        return Double(now - t) * Double(tb.numer) / Double(tb.denom) / 1e9
+    }
     private let inSideChainResult = AtomicInt(Int(kAudioUnitErr_NoConnection))
     private let inSideChainLevel = AtomicFloat(0)
     private let inTrackLevel = AtomicFloat(0)
@@ -453,6 +469,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private func captureInputs(frames: Int, timestamp: UnsafePointer<AudioTimeStamp>,
                                pullInput: AURenderPullInputBlock?) {
         trackPulledThisCycle = false
+        lastRenderTicks.value = Int(truncatingIfNeeded: mach_absolute_time())
         guard let gL = guitarL, let gR = guitarR, let tL = trackL, let tR = trackR else { return }
         guard let pull = pullInput else {
             inSideChainResult.value = Self.noPullBlock

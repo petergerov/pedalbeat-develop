@@ -117,6 +117,7 @@ final class BassFollow: @unchecked Sendable {
     func feedAudio(left: UnsafePointer<Float>, right: UnsafePointer<Float>?, frames: Int) {
         detector.songRoot = follower.songRoot
         let chord = detector.process(left: left, right: right, frames: frames)
+        publishHeard()
         if learnArmed.value != 0 {
             // ~¼ s of steady sound, then the root it plays.
             if detector.inputLevel > 0.03, let pc = detector.currentRootEstimate {
@@ -153,9 +154,30 @@ final class BassFollow: @unchecked Sendable {
     func takeMIDINote(command: UInt8, channel: UInt8, note: UInt8, velocity: UInt8) -> Bool {
         guard isOn, channel != 9 else { return false }
         if command == 0x90 && velocity > 0 && learnArmed.value != 0 { learn(Int(note)); return true }
-        if command == 0x90 && velocity > 0 { follower.noteOn(note); return true }
-        if command == 0x80 || (command == 0x90 && velocity == 0) { follower.noteOff(note); return true }
+        if command == 0x90 && velocity > 0 { follower.noteOn(note); publishHeard(); return true }
+        if command == 0x80 || (command == 0x90 && velocity == 0) { follower.noteOff(note); publishHeard(); return true }
         return false
+    }
+
+    /// What it hears now, before it reaches the bass (audio thread): the guitar's chord, else the MIDI
+    /// chord held. For the input check in the UI.
+    private func publishHeard() {
+        if detector.inputLevel > 0.02, let c = detector.lockedChord {
+            heardPub.value = c.root + (c.minor ? 12 : 0); heardSourcePub.value = 1
+        } else if let c = follower.midiChord {
+            heardPub.value = c.root + (c.minor ? 12 : 0); heardSourcePub.value = 2
+        } else {
+            heardPub.value = -1; heardSourcePub.value = 0
+        }
+    }
+    private let heardPub = AtomicInt(-1)
+    private let heardSourcePub = AtomicInt(0)
+
+    /// UI: the chord heard now (nil: none) and whether it comes from the guitar (else MIDI).
+    var heardChord: (chord: LiveChord, fromGuitar: Bool)? {
+        let code = heardPub.value, src = heardSourcePub.value
+        guard code >= 0, src > 0 else { return nil }
+        return (LiveChord(root: code % 12, minor: code >= 12), src == 1)
     }
 
     // MARK: Prediction

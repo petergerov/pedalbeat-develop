@@ -123,6 +123,7 @@ struct BassSection: View {
                 BassLevelRow(bass: bass, engine: model.engine)
                 BassFollowRow(bass: bass)
                 if bass.follow {
+                    FollowCheckView(model: model)
                     // `now` makes each tick a new input: with only the (same) engine and song, SwiftUI would
                     // skip the body and the view would stand still.
                     TimelineView(.periodic(from: .now, by: 0.25)) { t in

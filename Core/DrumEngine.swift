@@ -375,6 +375,10 @@ public final class DrumEngine: @unchecked Sendable {
     /// Guitar input level 0…1 (for the UI meter).
     public func guitarInputLevel() -> Float { bassFollow.inputLevel }
 
+    /// The chord Bass Follow hears now, before it reaches the bass, and whether it comes from the guitar
+    /// (else MIDI chord notes). Nil: nothing heard.
+    public var bassFollowHeard: (chord: LiveChord, fromGuitar: Bool)? { bassFollow.heardChord }
+
     /// Live per-drum mixer gain (linear, 0…2). Applies immediately on the audio thread.
     public func setMixGain(drum: Drum, _ gain: Float) {
         synth.sampler.mixGain[drum.rawValue] = min(max(gain, 0), 2)
