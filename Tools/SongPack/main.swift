@@ -55,7 +55,9 @@ for g in plan.groups {
         layers.append(.init(genre: g.genre, name: g.name, data: data))
         continue
     }
-    if g.genre.hasPrefix(BBSImport.packName + " › ") {
+    // bb beats, and own songs that aren't in the song index ("Own Songs › Artist", Tools/SongPackSplit): built-in
+    // songs of the Beats tab (their percussion layers link by group and title, SongIndex.layerKey).
+    if g.genre.hasPrefix(BBSImport.packName + " › ") || g.genre.lowercased().hasPrefix("own songs › ") {
         let key = ContentPack.beatKey(genre: g.genre, name: g.name)
         guard seen.insert(key).inserted else { problems.append("\(g.genre)/\(g.name): duplicate beat"); continue }
         guard var beat = MIDISongImporter.makeSong(name: g.name, files: files, layout: layout, key: key, genre: g.genre) else {
