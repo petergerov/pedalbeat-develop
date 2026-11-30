@@ -58,6 +58,11 @@ The live-input idea is parked in [standalone-idea.md](standalone-idea.md).
      - When: only after the multi-outs and MIDI out are tested in the hosts, and only if the split is missing
        there.
 
+## UI / UX
+
+What can be clearer and friendlier (live view, pedal hints, host window sizes, Bass Follow check …) is in
+[ui-ux.md](ui-ux.md).
+
 ## Open
 
 - **Order:** which of these comes first depends on the live setup (device, host, pedals).
