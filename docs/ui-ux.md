@@ -59,16 +59,18 @@ Plan: a slim top bar, tabs below, one-time settings in their own place.
 
 - **Top bar** (always visible): Live on the left, Settings (gear) and Help on the right; below, the display
   (song, state, beat, parts, BPM) and a small transport. The big pedal only in Live.
-- **Tabs**: Song · Drums · Bass · Percussion (the song list stays a sidebar on macOS, a tab on iPad / narrow
-  windows). The last open tab is kept with the project.
+- **Song bar** (always visible, under the display): Edit Song, Mix Song and the tempo. The song matters for
+  everything, so it is not a tab.
+- **Tabs**: Drums · Bass · Percussion (the song list stays a sidebar on macOS, a tab on iPad / narrow windows).
+  The last open tab is kept with the project.
 - **Each control goes where it acts:**
 
   | Control | Acts on | Goes to |
   |---|---|---|
   | Volume | the whole mix (master) | top bar, next to BPM |
   | Swing, Humanize | drums and percussion | Drums |
-  | Random fills | which fills the song plays | Song |
-  | Edit Song, Mix Song, tempo (Tap, Song tempo) | the song | Song |
+  | Random fills | the order of the drum fills | Drums |
+  | Edit Song, Mix Song, tempo (Tap, Song tempo) | the song | song bar (always visible) |
   | Kit | the drum sound | Drums |
   | Level, instrument, Bass Line, Bass Follow, Predict | the bass | Bass |
   | On/off, level, instruments, kit, Auto, Shaker Stack, import | percussion | Percussion |
@@ -86,8 +88,10 @@ Done so far:
 - Setup's top row: Live on the left, Settings and Help on the right; the song row below the display keeps
   previous / next, Edit Song, Mix Song and the kit.
 
-- **Tabs** (`Extension/UI/SetupView.swift`): Song (Edit Song, Mix Song, Random fills, Tempo), Drums (Kit, Swing,
-  Humanize), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
+- **Song bar** under the display, always visible: Edit Song, Mix Song, and the tempo in one row (−, BPM, +, TAP,
+  back to the song's tempo).
+- **Tabs** (`Extension/UI/SetupView.swift`): Drums (cards Kit, Fills with Random order, Feel with Swing and
+  Humanize, each with a short note), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
   project ("pedalbeat.setupTab" in the AU state).
 - **Small transport** below the display: Prev, Next, Start/Stop, Fill, Next Part, Pause, Outro, Accent. The big
   pedal is only in Live and Mini now.
