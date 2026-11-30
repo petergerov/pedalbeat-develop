@@ -529,13 +529,18 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     /// because that was the default then, and gets Basic Pitch.
     private let followModelKey = "pedalbeat.followModel"
     private let liveViewKey = "pedalbeat.liveView"
+    private let setupTabKey = "pedalbeat.setupTab"
 
     /// The plugin window shows the Live view (stage) instead of Setup. Kept with the project.
     public var liveView = false {
-        didSet { if liveView != oldValue { onLiveViewChange?(liveView) } }
+        didSet { if liveView != oldValue { onViewStateChange?() } }
     }
-    /// Called (on any thread) when a restored project changes `liveView`.
-    public var onLiveViewChange: ((Bool) -> Void)?
+    /// Setup's open tab (the UI's `SetupTab` raw value). Kept with the project.
+    public var setupTab = 0 {
+        didSet { if setupTab != oldValue { onViewStateChange?() } }
+    }
+    /// Called (on any thread) when `liveView` or `setupTab` changes, e.g. from a restored project.
+    public var onViewStateChange: (() -> Void)?
 
     public override var fullState: [String: Any]? {
         get {
@@ -556,6 +561,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             state[bassLineKey] = Int(engine.parameter(.bassLine))
             state[followModelKey] = Int(engine.parameter(.chordTimbre).rounded())
             state[liveViewKey] = liveView
+            state[setupTabKey] = setupTab
             return state
         }
         set {
@@ -579,6 +585,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             loadShakerLanes()
             liveView = s[liveViewKey] as? Bool ?? false
+            setupTab = s[setupTabKey] as? Int ?? 0
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }

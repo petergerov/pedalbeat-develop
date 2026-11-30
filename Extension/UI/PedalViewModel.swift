@@ -65,6 +65,10 @@ final class PedalViewModel: ObservableObject {
     @Published var liveView = false {
         didSet { if au.liveView != liveView { au.liveView = liveView } }
     }
+    /// Setup's open tab; kept with the project (`PedalBeatAudioUnit.setupTab`).
+    @Published var setupTab = SetupTab.song {
+        didSet { if au.setupTab != setupTab.rawValue { au.setupTab = setupTab.rawValue } }
+    }
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
     /// `ParamAddress.ownOutputs`: the channels on their own output.
     @Published var ownOutputs = 0
@@ -99,10 +103,8 @@ final class PedalViewModel: ObservableObject {
         au.library.onChange = { [weak self] in Task { @MainActor in self?.reloadSongs() } }
         reloadKits()
         au.kits.onChange = { [weak self] in Task { @MainActor in self?.reloadKits() } }
-        liveView = au.liveView
-        au.onLiveViewChange = { [weak self] on in
-            Task { @MainActor in if self?.liveView != on { self?.liveView = on } }
-        }
+        pullViewState()
+        au.onViewStateChange = { [weak self] in Task { @MainActor in self?.pullViewState() } }
         observerToken = au.parameterTree?.token(byAddingParameterObserver: { [weak self] _, _ in
             Task { @MainActor in self?.pullParameters() }
         })
@@ -144,6 +146,13 @@ final class PedalViewModel: ObservableObject {
         }
         bbSongs = bbVersions
         percussionCounts = au.library.percussionCounts
+    }
+
+    /// Live / Setup and Setup's tab from the audio unit (a restored project).
+    private func pullViewState() {
+        if liveView != au.liveView { liveView = au.liveView }
+        let tab = SetupTab(rawValue: au.setupTab) ?? .song
+        if setupTab != tab { setupTab = tab }
     }
 
     func pullParameters() {

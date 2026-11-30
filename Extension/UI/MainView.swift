@@ -53,15 +53,12 @@ struct MainView: View {
                 } else if model.liveView {
                     LiveView(model: model, compact: compact, showHelp: $showHelp)
                 } else if compact {
-                    VStack(spacing: 10) {
-                        PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
-                        SongBrowser(model: model, onImport: { model.showImporter = true })
-                    }
+                    SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true })
                 } else {
                     HStack(spacing: 12) {
                         SongBrowser(model: model, onImport: { model.showImporter = true })
                             .frame(width: min(320, geo.size.width * 0.34))
-                        PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
+                        SetupPanel(model: model, showHelp: $showHelp, compact: false, onImport: { model.showImporter = true })
                     }
                 }
             }
@@ -553,34 +550,6 @@ struct SongRow: View {
 
 // MARK: - Pedal panel
 
-struct PedalPanel: View {
-    @ObservedObject var model: PedalViewModel
-    @Binding var showHelp: Bool
-    var onImport: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            SetupTopBar(model: model, showHelp: $showHelp)
-            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
-                StatusDisplay(model: model, status: model.engine.status)
-            }
-            ControlsRow(model: model)
-            HStack(alignment: .center, spacing: 16) {
-                SideButtons(model: model)
-                PedalButton(model: model)
-                    .frame(maxWidth: 260)
-                TempoBlock(model: model)
-            }
-            .frame(maxHeight: .infinity)
-            MixRow(model: model)
-            BassSection(bass: model.bass, model: model)
-            PercussionSection(model: model)
-        }
-        .padding(12)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
 struct StatusDisplay: View {
     @ObservedObject var model: PedalViewModel
     let status: EngineStatus
@@ -719,30 +688,8 @@ struct SetupTopBar: View {
                 .buttonStyle(PanelButtonStyle(highlight: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
             Spacer()
+            MasterVolume(model: model)
             SettingsButtons(model: model, showHelp: $showHelp)
-        }
-    }
-}
-
-/// The song's controls: previous / next, Edit Song, Mix Song, kit.
-struct ControlsRow: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        HStack(spacing: 8) {
-            Button { model.step(-1) } label: { Image(systemName: "backward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Previous song").accessibilityLabel("Previous song")
-            Button { model.step(1) } label: { Image(systemName: "forward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Next song").accessibilityLabel("Next song")
-            Spacer()
-            if let s = model.currentSong {
-                Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
-                    .buttonStyle(PanelButtonStyle())
-                    .help("Choose which file plays as intro, groove, fills, transition and ending")
-                Button { model.mixSong(s) } label: { Label("Mix Song", systemImage: "slider.vertical.3") }
-                    .buttonStyle(PanelButtonStyle())
-                    .help("Open the mixer for this song — per-voice levels, stored with the song")
-            }
-            KitMenu(model: model)
         }
     }
 }
@@ -1266,21 +1213,6 @@ struct KitManagerView: View {
     }
 }
 
-struct SideButtons: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        VStack(spacing: 8) {
-            Button { model.send(.startStop) } label: { Label("Start / Stop", systemImage: "playpause.fill").frame(maxWidth: .infinity) }
-            Button { model.send(.pauseResume) } label: { Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity) }
-            Button { model.send(.transition) } label: { Label("Next Part", systemImage: "arrow.right.to.line").frame(maxWidth: .infinity) }
-            Button { model.send(.outro) } label: { Label("Outro", systemImage: "flag.checkered").frame(maxWidth: .infinity) }
-            Button { model.send(.accent) } label: { Label("Accent", systemImage: "burst.fill").frame(maxWidth: .infinity) }
-        }
-        .buttonStyle(PanelButtonStyle())
-        .frame(width: 150)
-    }
-}
-
 /// The big footswitch: tap = start / fill / resume, hold = transition, double tap = outro.
 struct PedalButton: View {
     @ObservedObject var model: PedalViewModel
@@ -1382,30 +1314,6 @@ struct TempoBlock: View {
                 .buttonStyle(PanelButtonStyle())
         }
         .frame(width: 140)
-    }
-}
-
-struct MixRow: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 14) {
-                LabeledSlider(title: "Volume", value: Binding(get: { model.volume }, set: { model.volume = $0; model.set(.volume, $0) }),
-                              range: 0...1.5, format: { "\(Int($0 * 100))%" })
-                LabeledSlider(title: "Swing", value: Binding(get: { model.swing }, set: { model.swing = $0; model.set(.swing, $0) }),
-                              range: 0...100, format: { "\(Int($0))%" })
-                LabeledSlider(title: "Humanize", value: Binding(get: { model.humanize }, set: { model.humanize = $0; model.set(.humanize, $0) }),
-                              range: 0...100, format: { "\(Int($0))%" })
-            }
-            HStack(spacing: 16) {
-                Toggle("Random fills", isOn: Binding(get: { model.randomFills }, set: { model.randomFills = $0; model.set(.fillOrder, $0 ? 1 : 0) }))
-                    .help("Parts with several fills play them in order, or at random (never the same twice in a row)")
-                Spacer()
-            }
-            .font(.caption)
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-        }
     }
 }
 
