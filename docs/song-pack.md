@@ -16,6 +16,40 @@ Stand: 23.11.2026. Hier steht alles, was es braucht, um die mitgelieferten Songs
 - **Percussion als eigene Spur:** Sie verhält sich wie der Bass, mit Schalter „Percussion“, Level und je einem Schalter für Shaker, Tambourin und Clap.
 - **Mitgeliefert:** iOS: beide Song-Pakete stecken im Plugin (`PedalBeatAU.appex/Content/SongPack.pbcp`, 2,3 MB, und `Content/bb Songs.pbcp`, 2,7 MB; `ContentPack.builtInPacks` lädt alle `.pbcp` dort nach Dateiname, zusammen ca. 75 ms). Fehlt eines beim Bauen, warnt die Build-Phase „Embed Song Pack“ und baut es nicht ein. macOS: die App enthält nur die Grooves; die Song-Pakete (2,3 MB und 2,7 MB, zusammen ca. 75 ms) kommen mit den Installern.
 
+## 1b. Seit 30.11.2026: geschnitten mit dem MIDISongSplitter der App
+
+`Tools/build-songpack.sh` schneidet die Song-MIDIs jetzt mit `Tools/SongPackSplit` (dem `MIDISongSplitter` der App,
+[midi-split.md](midi-split.md)) statt mit `extract_drums.py` + `laneextract`. Es schreibt dieselben Ordner
+(`drum_songs/…`, `shaker_songs/…` …, je mit `song.json`) nach `pedalbeat-data/build/songpack`; `Tools/SongPack` und
+`Tools/BBSongs` arbeiten unverändert weiter. Der alte Weg: `USE_LANEEXTRACT=1`; nur neu packen: `SKIP_SPLIT=1`.
+
+| | vorher (Python) | jetzt (Splitter) |
+|---|---|---|
+| MIDI Songs | 933 | 1022 |
+| mit Bass | 865 | 1004 |
+| mit Percussion-Spuren | 356 | 345 (421 Spuren: Tambourin 200, Shaker 128, Clap 93) |
+| Teile pro Song | 1–2 (Ø 1,77) | 1–8 (Ø 3,37) |
+| Fills | dieselben für alle Teile | je Teil die eigenen, Übergang |
+| Akkorde, Form, Tonart, Bass-Skalen | laneextract | aus dem Splitter |
+| bb-Versionen | 851 | 954 (327 mit Percussion) |
+
+Percussion-Spuren: ein Instrument, das in einem Achtel der Groove-Takte spielt, wird eine eigene Spur; in Teilen
+ohne das Instrument pausiert die Spur (`PercussionData.make`), damit Teil i der Spur mit Teil i der Drums spielt.
+
+**Eigene Songs** (`pedalbeat-data/cakewalk`, anderer Ordner mit `OWN_SONGS=<Ordner>`): Cakewalk-Projekte (`.cwp`,
+über `CWP2MIDI`, [cwp-import.md](cwp-import.md)) und MIDI-Dateien „Interpret - Titel“ kommen zuerst. Ihr Name wird im
+Song-Index gesucht (Tippfehler, Abkürzungen wie CCR / SRV, fehlender Bindestrich); steht der Song dort, ersetzt er
+die Fassung der MIDI-Sammlung (Songs-Tab), sonst steht er im Beats-Tab unter „Own Songs › Interpret“. Stand
+01.12.2026: 61 eigene Songs aus 58 `.cwp` + 2 `.mid` (3 `.cpr` von Cubase werden nicht gelesen, ein Projekt ohne
+MIDI-Spuren), 29 davon unter „Own Songs“. Das MIDI-Songs-Paket hat damit 1053 Songs.
+
+**Reproduzierbar**: der Splitter liefert bei jedem Lauf dieselben Dateien (Gleichstände werden nach Reihenfolge
+entschieden, nicht nach der von Lauf zu Lauf anderen Reihenfolge von Swift-Dictionaries; geprüft mit drei Läufen).
+
+**Zum Ansehen**: dieselben Song-Ordner liegen auch in `pedalbeat-data/midi-songs/` (`drum_songs/`, `Own Songs/`,
+`shaker_songs/` …, `drum_songs/index.json`, `songpack_report.md`); die alte Python-Ausgabe ist in
+`midi-songs/_python-2026-11/`.
+
 ## 2. Datenfluss
 
 Die Skripte liegen in diesem Repo (`Tools/midi-songs`, `Tools/laneextract`), die Daten in `pedalbeat-data`.

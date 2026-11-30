@@ -48,8 +48,8 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
 8. **Bass**: a GM bass program or a track named "bass", else the lowest part next to the drums if low enough
    and moving (five different notes over a fifth or more: a part with a few fixed notes triggers slices or
    drum sounds); one note at a time. Every section file carries the bass of exactly its bars, fills their own.
-9. **Percussion**: shaker (with cabasa and maracas), tambourine and clap become layers when they play in a
-   quarter of the groove bars (a clap only when there is a snare too; a clap that is the backbeat stays in the
+9. **Percussion**: shaker (with cabasa and maracas), tambourine and clap become layers when they play in an
+   eighth of the groove bars (the layer rests in parts without them) (a clap only when there is a snare too; a clap that is the backbeat stays in the
    drums): they leave the drums and play with their own switch, level and kit. They link
    to the song by its group and title (`SongIndex.layerKey`).
 10. **Bass Follow**: the chord of every beat from the other instruments (fit to the 24 major and minor triads,
@@ -60,6 +60,11 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
 
 The files go through the normal importer (`MIDIWriter` → `MIDIDrumFile` → `makeSong`), so a split song is saved,
 restored and edited like any other import (Edit Song shows its files).
+
+The splitter also builds the **MIDI Songs pack** (`Tools/SongPackSplit`, [song-pack.md](song-pack.md)), and names
+each section's bass with its scales (`bassScales`: M / m / - / ? per note, from the chord it was played over), so
+Bass Follow keeps the notes' degrees. `Summary.partUse` says how many bars each part plays; the longest is the
+song's main groove (the song index compares that one with the factory grooves).
 
 ## Compared with the Python tool (`Tools/midi-songs/extract_drums.py`)
 

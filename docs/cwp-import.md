@@ -25,6 +25,12 @@ notes), 2 (bass), 1 (Stylus RMX slices, notes 36–39 only); 4078 notes. Split: 
 Em–A on the same groove), 6 fills, intro, ending, bass, key Am. A slice track like channel 1 made the splitter
 take it for the bass (lowest part); since then a bass needs five different notes over a fifth or more.
 
+## In the MIDI Songs pack
+
+The projects in `pedalbeat-data/cakewalk` go into the MIDI Songs pack (`Tools/SongPackSplit`,
+[song-pack.md](song-pack.md)): 58 `.cwp` converted, one without MIDI tracks ("Tears in Heaven"); with the folder's
+two `.mid` files 61 songs; 32 match the song index (Songs tab), 29 are "Own Songs" (Beats tab).
+
 ## Not read (yet)
 
 - **Audio tracks**: no MIDI to convert.

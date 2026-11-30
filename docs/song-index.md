@@ -77,6 +77,21 @@ The rules:
 Wikidata's query service may allow only one request a minute and times out on big queries. The tool queries in
 small bands of Wikipedia-article counts, waits 65 s between them and retries after 70 s.
 
+## 4b. Songs from PedalBeat's MIDI files (30.11.2026)
+
+`Tools/SongIndex/MIDIIndex` (Swift, the app's code) → `song-index/midi-index.tsv`: for every song MIDI, tempo and meter
+from the file and the factory groove most like the song's real drums: `MIDISongSplitter` cuts the song, the groove
+it plays longest is compared bar by bar with each factory groove of the same meter (the splitter's similarity),
+less a penalty for the tempo distance. `build_own_index.py` adds these songs (tempo from the bb index, else the
+file; genre from the bb index, else the groove's group) and takes the drum-matched groove for songs already in
+the selection. Note: the MIDI list came from the bb index, so for these songs the selection isn't independent
+(decision 30.11.2026).
+
+Result: 1350 songs in the own index (668 from the MIDI files; 317 grooves taken from the drums). Groove match
+over 1025 songs: alike 0.7 or more 671, 0.6–0.7 125, below 0.6 229. `song-index/nicht-passende-songs.txt` lists the
+songs below 0.6 whose drum skeleton (16th grid, kick / snare / hats / toms, three velocities) fewer than three
+songs share (199); 9 skeletons are shared by 3+ songs (30 songs): candidates for new grooves.
+
 ## 5. Next
 
 1. Read the report: genres, tempo sources, disagreements, grooves; spot-check well-known songs.
