@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: 1, 2, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -30,6 +30,7 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
    per host (Logic, AUM, Loopy Pro). Goes with priority 2 in [plugin-focus.md](plugin-focus.md).
 6. **Collapsible sections.** The Shaker Stack already collapses. The same for Bass and Percussion, with a
    summary when collapsed ("Bass: Song Line · Follow on"). Saves space in AUM / Loopy Pro.
+   Done differently: Bass and Percussion are tabs now, each with a summary line that is always shown (below).
 7. **Help per section.** A small "?" on each section that explains just that, instead of one long help sheet.
    Done (see below).
 
@@ -107,7 +108,12 @@ Done so far:
 - **Volume** (master) in the top bar, next to Settings.
 - The Kit moved from Song to Drums (it is the drum sound).
 
-Next: a summary line on the Bass and Percussion cards.
+- **Summary line** under the Bass and Percussion titles, always visible: what plays with the selected song, with
+  a light that is lit while it plays. Bass: "Song bass line · Electric Jazz Bass · 80% · Follows your chords",
+  "Muted (MIDI only)", "This song has no bass line", "Off: drums only …". Percussion: "Shaker + Tambourine
+  (Auto) · Drum Kit · 100%", or what to do when there is none (import, Auto).
+
+Next: items 3 (touch sizes), 4 (setlist), 5 (Bass Follow check).
 
 ## Order
 
