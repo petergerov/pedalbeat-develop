@@ -164,12 +164,17 @@ public struct PercussionData: Sendable {
             let events = f.events.filter { voices.contains($0.drum) }.map { var e = $0; e.drum = voice; return e }
             return events.isEmpty ? nil : PatternData(events: events, length: f.lengthTicks)
         }
-        let parts = layout.parts.prefix(SongStore.maxParts).compactMap { p -> PercussionPart? in
+        // A part without the instrument (its file has none of its notes, or there is no file) rests, so part i of
+        // the layer still plays with part i of the drums; trailing rests are left out.
+        let rest = PatternData(events: [], length: files.first?.barTicks ?? 1920)
+        var parts = layout.parts.prefix(SongStore.maxParts).map { p -> PercussionPart? in
             guard let main = pattern(p.main) else { return nil }
             return PercussionPart(main: main, fills: p.fills.prefix(SongStore.maxFills).compactMap(pattern))
         }
+        while let last = parts.last, last == nil { parts.removeLast() }
         guard !parts.isEmpty else { return nil }
-        return PercussionData(instrument: instrument, intro: pattern(layout.intro), parts: parts,
+        let aligned = parts.map { $0 ?? PercussionPart(main: rest) }
+        return PercussionData(instrument: instrument, intro: pattern(layout.intro), parts: aligned,
                               transition: pattern(layout.transition), outro: pattern(layout.outro))
     }
 }

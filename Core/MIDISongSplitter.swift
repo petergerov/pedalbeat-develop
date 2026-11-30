@@ -27,6 +27,8 @@ public enum MIDISongSplitter {
         public var bars: Int
         public var parts: Int
         public var partBars: [Int]
+        /// How many bars each part plays in the song (its sections added up): the biggest is the song's main groove.
+        public var partUse: [Int] = []
         public var fills: Int
         public var intro: Bool
         public var transition: Bool
@@ -253,7 +255,10 @@ extension MIDISongSplitter {
                     let from = max(c.0, first), to = min(i + 1 < list.count ? list[i + 1].0 : last, last)
                     if to > from { dur[c.1, default: 0] += to - from }
                 }
-                return dur.max { $0.value < $1.value }?.key ?? list.first!.1
+                // Ties: the one that comes first (dictionary order changes from run to run).
+                var best: (T, Int)?
+                for c in list where dur[c.1] != nil && (best == nil || dur[c.1]! > best!.1) { best = (c.1, dur[c.1]!) }
+                return best?.0 ?? list.first!.1
             }
             struct Meter: Hashable { var num: Int; var den: Int }
             let meter = longest(midi.meters.map { ($0.tick, Meter(num: $0.num, den: $0.den)) }, Meter(num: 4, den: 4))
@@ -320,7 +325,10 @@ extension MIDISongSplitter {
                     let pitches = Set(notes.lazy.filter { $0.channel == ch }.map(\.pitch))
                     return pitches.count >= 5 && (pitches.max() ?? 0) - (pitches.min() ?? 0) >= 7
                 }
-                if let low = sum.filter({ $0.value.1 >= 16 && melodic($0.key) }).min(by: { Double($0.value.0) / Double($0.value.1) < Double($1.value.0) / Double($1.value.1) }),
+                if let low = sum.filter({ $0.value.1 >= 16 && melodic($0.key) }).min(by: { a, b in
+                    let ma = Double(a.value.0) / Double(a.value.1), mb = Double(b.value.0) / Double(b.value.1)
+                    return ma != mb ? ma < mb : a.key < b.key   // ties: the lower channel, the same every run
+                }),
                    Double(low.value.0) / Double(low.value.1) < 52 {
                     picked = notes.filter { $0.channel == low.key }
                 }
@@ -440,7 +448,7 @@ extension MIDISongSplitter {
             }
             func recenter() {
                 var groups = [[Int]](repeating: [], count: medoids.count)
-                for (i, f) in member { groups[f].append(i) }
+                for i in member.keys.sorted() { groups[member[i]!].append(i) }   // same order every run
                 for f in groups.indices where !groups[f].isEmpty {
                     let g = groups[f]
                     medoids[f] = g.max { a, b in
@@ -473,7 +481,7 @@ extension MIDISongSplitter {
             var sizes = [Int](repeating: 0, count: medoids.count)
             for f in member.values { sizes[f] += 1 }
             let minSize = max(3, Int((0.04 * Double(cands.count)).rounded()))
-            let kept = medoids.indices.filter { sizes[$0] >= minSize }.sorted { sizes[$0] > sizes[$1] }
+            let kept = medoids.indices.filter { sizes[$0] >= minSize }.sorted { sizes[$0] != sizes[$1] ? sizes[$0] > sizes[$1] : $0 < $1 }
             guard !kept.isEmpty else { debug("no groove of \(minSize) bars (families \(sizes), candidates \(cands.count))"); return nil }
             // Each groove bar's family (index into `kept`); bars of dropped families go to the closest kept one.
             var family = [Int](repeating: -1, count: n)
@@ -508,7 +516,8 @@ extension MIDISongSplitter {
             // Grooves in the order they come; at most maxParts (the most bars).
             let barsOf: ([Int]) -> Int = { c in c.reduce(0) { $0 + sizes[kept[$1]] } }
             let firstOf: ([Int]) -> Int = { c in (0..<n).first { family[$0] >= 0 && c.contains(family[$0]) } ?? n }
-            chains = Array(chains.sorted { barsOf($0) > barsOf($1) }.prefix(SongStore.maxParts)).sorted { firstOf($0) < firstOf($1) }
+            chains = Array(chains.sorted { barsOf($0) != barsOf($1) ? barsOf($0) > barsOf($1) : firstOf($0) < firstOf($1) }
+                .prefix(SongStore.maxParts)).sorted { firstOf($0) < firstOf($1) }
             var chainOf = [Int](repeating: -1, count: fc)
             for (c, chain) in chains.enumerated() { for f in chain { chainOf[f] = c } }
             for i in 0..<n where family[i] >= 0 {
@@ -571,7 +580,7 @@ extension MIDISongSplitter {
                         }
                         // A part comes back (verse, chorus): a group of one section, and beyond the three biggest
                         // groups, goes to the group it is closest to.
-                        let biggest = Set(groups.indices.sorted { groups[$0].count > groups[$1].count }.prefix(3))
+                        let biggest = Set(groups.indices.sorted { groups[$0].count != groups[$1].count ? groups[$0].count > groups[$1].count : $0 < $1 }.prefix(3))
                         for g in groups.indices.reversed() where groups.count > 1 {
                             if groups[g].count < 2 || !biggest.contains(g) {
                                 let moved = groups.remove(at: g)
@@ -668,7 +677,7 @@ extension MIDISongSplitter {
                 for b in list {
                     if let g = groups.firstIndex(where: { similarity($0[0], b) >= 0.8 }) { groups[g].append(b) } else { groups.append([b]) }
                 }
-                return groups.sorted { $0.count > $1.count }.prefix(limit).map { g in
+                return groups.sorted { $0.count != $1.count ? $0.count > $1.count : $0[0] < $1[0] }.prefix(limit).map { g in
                     g.max { a, b in g.reduce(0) { $0 + similarity(a, $1) } < g.reduce(0) { $0 + similarity(b, $1) } }!
                 }
             }
@@ -686,7 +695,8 @@ extension MIDISongSplitter {
             let lastNote = (0..<n).last { !bars[$0].isEmpty } ?? n - 1
             let ending = lastNote >= lastRun ? (lastRun, min(4, lastNote - lastRun + 1)) : nil
 
-            // 7. Percussion layers: an instrument heard in a quarter of the groove bars or more.
+            // 7. Percussion layers: an instrument heard in an eighth of the groove bars or more (a tambourine only in
+            // the chorus too; its layer rests in the other parts).
             let grooveBars = (0..<n).filter { if case .groove = labels[$0] { return true }; return false }
             var layers: [PercussionInstrument] = []
             // A clap only when there is a snare too: a clap that is the backbeat itself stays in the drums.
@@ -695,12 +705,13 @@ extension MIDISongSplitter {
                 if inst == .clap && Double(withSnare) < 0.5 * Double(grooveBars.count) { continue }
                 let notes = MIDISongSplitter.layerNotes[inst]!
                 let with = grooveBars.filter { b in bars[b].contains { notes.contains($0.gm) } }.count
-                if Double(with) >= 0.25 * Double(grooveBars.count) { layers.append(inst) }
+                if Double(with) >= 0.12 * Double(grooveBars.count) { layers.append(inst) }
             }
             let layerGM = layers.reduce(into: Set<Int>()) { $0.formUnion(MIDISongSplitter.layerNotes[$1]!) }
 
             // 8. Files: drums and bass of each section; the layers' notes in files of the same names.
             var files: [SongLibrary.ImportedFile] = [], percFiles: [SongLibrary.ImportedFile] = []
+            var scales: [String: String] = [:]
             let signature = self.signature()
             func add(_ name: String, bar: Int, bars count: Int, dropCrash: Bool = false) -> Bool {
                 let from = barStart(bar), to = barStart(bar + count)
@@ -720,6 +731,18 @@ extension MIDISongSplitter {
                                      durationTicks: Int32(max(1, min(b.end - from, length) - on)))
                 }
                 let bassPattern = bassEvents.isEmpty ? nil : BassPattern(events: bassEvents, length: length)
+                if let bp = bassPattern, let h = harmony {
+                    // Bass Follow keeps each note's degree in the live chord's scale: the scale of the chord it was
+                    // played over (M major, m minor, - outside it, ? no chord), in time / pitch order.
+                    let major: Set<Int> = [0, 2, 4, 5, 7, 9, 10, 11], minor: Set<Int> = [0, 2, 3, 5, 7, 8, 9, 10]
+                    let beat = MIDISongSplitter.ppq
+                    scales[name] = String(bp.events.sorted { ($0.tick, $0.note) < ($1.tick, $1.note) }.map { e -> Character in
+                        let b = (from + Int(e.tick) - originTick) / beat
+                        guard h.indices.contains(b), h[b] >= 0 else { return "?" }
+                        let isMinor = h[b] >= 12, rel = ((Int(e.note) - h[b] % 12) % 12 + 12) % 12
+                        return (isMinor ? minor : major).contains(rel) ? (isMinor ? "m" : "M") : "-"
+                    })
+                }
                 files.append(.init(name: name, data: MIDIWriter.drumFile(PatternData(events: drumEvents, length: length),
                     tempo: tempo, signature: signature, barTicks: barTicks, beatTicks: MIDISongSplitter.ppq, bass: bassPattern)))
                 if !percEvents.isEmpty {
@@ -745,15 +768,27 @@ extension MIDISongSplitter {
                     let name = "Groove \(letters[f]) Fill \(k + 1).mid"
                     if add(name, bar: b, bars: 1) { fills.append(name); fillBass.append(hasBass(b, 1) ? name : ""); fillCount += 1 }
                 }
-                var part = MIDISongImporter.SongLayout.Part(main: main, fills: fills, fillBass: fillBass.contains { !$0.isEmpty } ? fillBass : nil)
+                // Each section's bass named by its file (the file's own bass), so its scales apply (`bassScales`).
+                var part = MIDISongImporter.SongLayout.Part(main: main, fills: fills, bass: hasBass(w.start, w.length) ? main : nil,
+                                                            fillBass: fillBass.contains { !$0.isEmpty } ? fillBass : nil)
                 part.chords = harmony.map { chordText($0, from: w.start * beatsPerBar, beats: w.length * beatsPerBar) }
                 layoutParts.append(part)
             }
             guard !layoutParts.isEmpty else { return nil }
             var layout = MIDISongImporter.SongLayout(parts: layoutParts)
-            if let (b, c) = intro, add("Intro.mid", bar: b, bars: c) { layout.intro = "Intro.mid" }
-            if let b = transitionBar, add("Transition.mid", bar: b, bars: 1) { layout.transition = "Transition.mid" }
-            if let (b, c) = ending, add("Ending.mid", bar: b, bars: c) { layout.outro = "Ending.mid" }
+            if let (b, c) = intro, add("Intro.mid", bar: b, bars: c) {
+                layout.intro = "Intro.mid"
+                if hasBass(b, c) { layout.introBass = "Intro.mid" }
+            }
+            if let b = transitionBar, add("Transition.mid", bar: b, bars: 1) {
+                layout.transition = "Transition.mid"
+                if hasBass(b, 1) { layout.transitionBass = "Transition.mid" }
+            }
+            if let (b, c) = ending, add("Ending.mid", bar: b, bars: c) {
+                layout.outro = "Ending.mid"
+                if hasBass(b, c) { layout.outroBass = "Ending.mid" }
+            }
+            if !scales.isEmpty { layout.bassScales = scales }
             // The section start crash left the loops: play it after fills (and after the intro, automatic).
             layout.fillCrash = true
 
@@ -777,7 +812,9 @@ extension MIDISongSplitter {
             }
 
             let summary = Summary(title: title, tempo: tempo, signature: signature, bars: n, parts: layoutParts.count,
-                                  partBars: grooveWindows.map(\.length), fills: fillCount, intro: layout.intro != nil,
+                                  partBars: grooveWindows.map(\.length), partUse: (0..<parts).map { p in
+                                      runs.filter { $0.family == p }.reduce(0) { $0 + $1.end - $1.start } },
+                                  fills: fillCount, intro: layout.intro != nil,
                                   transition: layout.transition != nil, ending: layout.outro != nil, bass: !bass.isEmpty,
                                   percussion: layers, key: key, chords: layout.chords?.count ?? 0)
             return Result(title: title, artist: artist, files: files, layout: layout, percussionFiles: percFiles,
