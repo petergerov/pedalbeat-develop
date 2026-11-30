@@ -111,6 +111,31 @@ Sources:
 - [MusiCue (GitHub)](https://github.com/cedarconnor/MusiCue)
 - [EarDrum: import songs](https://ear-drum.app/guides/import-songs-for-drum-play-along/)
 
+## Why nobody seems to do it, and is it needed? (assessment, 30.11.2026)
+
+Neither "nobody thought of it" nor "nobody needs it": a real gap, in a niche.
+
+**The need is there.** BeatBuddy users split songs by hand (one MIDI file per part, fills cut out a bar at a
+time in a DAW), ask again and again for whole-song auto-play, and use third-party helpers (BeatBuilder) that only
+convert. The need is met today with manual work.
+
+**Why it probably hasn't been done:**
+- Business model: Singular Sound sells song packs. A tool that turns any free MIDI file into a playable song would
+  compete with that.
+- The users are few: in a DAW the MIDI file just plays. It takes "live, with a pedal, a song in sections", and that
+  audience is small.
+- It is hard: MIDI files from the web are uneven; finding sections, fills and phrases takes a lot of tuning (see
+  "Temptation" above).
+- Hardware pedals have little computing power and no screen for it; an app suits it much better.
+
+**What isn't known:**
+- The market check wasn't exhaustive; a small tool or a new app may exist that is hard to find.
+- Whether enough people would pay for it: no search answers that.
+
+**Next step for the idea:** test it with real users before investing much more: the BeatBuddy and Loopy Pro forums,
+guitarist groups. Let some import their own MIDI files and ask whether the result is usable and whether they would
+use it live. The real question is how good it sounds with real files.
+
 ## Next
 
 - Listen in the app to songs of many styles; tune the fill rules and the thresholds from what sounds wrong.
