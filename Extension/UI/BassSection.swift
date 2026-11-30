@@ -12,7 +12,6 @@ final class BassControls {
     private(set) var muted = false
     private(set) var kit: BassKit = .electricJazz
     private(set) var follow = false
-    private(set) var timbre: ChordTimbre = .basicPitch
     /// Bass Follow player's root: 0 = Auto, 1…12 = C…B (`ParamAddress.followKey`).
     private(set) var followKey = 0
     /// Bass Follow changes the bass on the beats the song's chord chart predicts.
@@ -29,7 +28,6 @@ final class BassControls {
         muted = engine.parameter(.bassMute) >= 0.5
         kit = BassKit(rawValue: Int(engine.parameter(.bassKit).rounded())) ?? .electricJazz
         follow = engine.parameter(.bassFollow) >= 0.5
-        timbre = ChordTimbre(rawValue: Int(engine.parameter(.chordTimbre).rounded())) ?? .basicPitch
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
         bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
@@ -90,11 +88,6 @@ final class BassControls {
         send(.bassFollow, follow ? 1 : 0)
     }
 
-    func selectTimbre(_ t: ChordTimbre) {
-        timbre = t
-        send(.chordTimbre, Double(t.rawValue))
-    }
-
     /// One line for the folded section.
     var summary: String {
         var parts = [kit.name, muted ? "Muted" : "\(Int(volume * 100))%"]
@@ -150,6 +143,7 @@ private struct BassHeader: View {
             }
             .fixedSize()
             .help("Play the bass line with the drums. Off = drums only (no bass audio or MIDI).")
+            CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
             if bass.isOn && !expanded {
                 Text(bass.summary)
                     .font(.caption2)
@@ -214,9 +208,6 @@ private struct BassFollowRow: View {
             }
             .fixedSize()
             .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. MIDI chords (any channel except 10) also work.")
-            ChordTimbreMenu(bass: bass)
-                .opacity(bass.follow ? 1 : 0.45)
-                .disabled(!bass.follow)
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
                 .fixedSize()
                 .opacity(bass.follow ? 1 : 0.45)
@@ -616,30 +607,3 @@ struct BassKitMenu: View {
     }
 }
 
-private struct ChordTimbreMenu: View {
-    let bass: BassControls
-
-    var body: some View {
-        Menu {
-            item(.basicPitch, "Recommended")
-            Section("Older models") {
-                ForEach(ChordTimbre.allCases.filter { $0 != .basicPitch }, id: \.rawValue) { item($0) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform")
-                Text(bass.timbre.name).lineLimit(1)
-            }
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .help("How PedalBeat hears your chords. Guitar (Basic Pitch) is the best by far; the older models are kept for comparison.")
-    }
-
-    @ViewBuilder private func item(_ t: ChordTimbre, _ note: String? = nil) -> some View {
-        let title = t.name + (note.map { " — \($0)" } ?? "")
-        Button { bass.selectTimbre(t) } label: {
-            if t == bass.timbre { Label(title, systemImage: "checkmark") } else { Text(title) }
-        }
-    }
-}

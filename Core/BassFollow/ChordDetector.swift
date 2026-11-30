@@ -995,7 +995,7 @@ public enum ChordTimbre: Int, CaseIterable, Sendable {
         case .keys: "Keys"
         case .voice: "Voice"
         case .solititoGuitar: "Guitar (Solitito)"
-        case .basicPitch: "Guitar (Basic Pitch)"
+        case .basicPitch: "Basic Pitch"
         }
     }
 

@@ -103,21 +103,27 @@ private struct LiveTopBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button { model.liveView = false } label: { Label("Setup", systemImage: "slider.horizontal.3") }
-                .buttonStyle(PanelButtonStyle())
-                .help("Back to Setup: bass, percussion, mix and settings")
-            SettingsButtons(model: model, showHelp: $showHelp)
-            Spacer()
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(Int(model.engine.status.effectiveTempo.rounded()))")
-                        .font(.system(size: 30, weight: .bold, design: .monospaced))
-                    Text(model.hostSync ? "BPM · HOST" : "BPM").font(.caption.monospaced()).foregroundStyle(Theme.dim)
-                }
+            // Narrow windows: Setup as an icon, then Settings and Help too (their own ViewThatFits).
+            ViewThatFits(in: .horizontal) {
+                leftButtons(text: true)
+                leftButtons(text: false)
             }
-            Button { model.tapTempo() } label: { Text("TAP").bold().frame(minWidth: 52, minHeight: 30) }
-                .buttonStyle(PanelButtonStyle(highlight: true))
+            Spacer()
+            TempoValue(model: model, size: 30, stacked: false)
+            Button { model.tapTempo() } label: { Text("TAP").bold().frame(minWidth: 52) }
+                .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .accessibilityLabel("Tap tempo")
+        }
+    }
+
+    private func leftButtons(text: Bool) -> some View {
+        HStack(spacing: 10) {
+            Button { model.liveView = false } label: { TopLabel("Setup", "slider.horizontal.3", text: text) }
+                .buttonStyle(PanelButtonStyle(large: true))
+                .help("Back to Setup: bass, percussion, mix and settings")
+                .accessibilityLabel("Setup")
+                .fixedSize()
+            SettingsButtons(model: model, showHelp: $showHelp)
         }
     }
 }

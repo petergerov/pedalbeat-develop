@@ -685,7 +685,7 @@ struct SetupTopBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
-                .buttonStyle(PanelButtonStyle(highlight: true))
+                .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
             Spacer()
             MasterVolume(model: model)
@@ -694,21 +694,43 @@ struct SetupTopBar: View {
     }
 }
 
-/// Settings (gear) and Help (?), at the top of Setup and Live.
+/// Settings (gear) and Help (?), at the top of Setup and Live: icon and text, icons only when narrow.
 struct SettingsButtons: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button { model.showMIDISettings = true } label: { Label("Settings", systemImage: "gearshape.fill") }
-                .buttonStyle(PanelButtonStyle())
-                .help("Settings: host tempo and transport, pedals and MIDI (Learn), MIDI out")
-            Button { showHelp = true } label: { Label("Help", systemImage: "questionmark.circle.fill") }
-                .buttonStyle(PanelButtonStyle())
-                .help("How the pedal, MIDI and Bass Follow work")
+        ViewThatFits(in: .horizontal) {
+            buttons(text: true)
+            buttons(text: false)
         }
+    }
+
+    private func buttons(text: Bool) -> some View {
+        HStack(spacing: 6) {
+            Button { model.showMIDISettings = true } label: { TopLabel("Settings", "gearshape.fill", text: text) }
+                .help("Settings: host tempo and transport, pedals and MIDI (Learn), MIDI out")
+                .accessibilityLabel("Settings")
+            Button { showHelp = true } label: { TopLabel("Help", "questionmark.circle.fill", text: text) }
+                .help("How the pedal, MIDI and Bass Follow work")
+                .accessibilityLabel("Help")
+        }
+        .buttonStyle(PanelButtonStyle(large: true))
         .fixedSize()
+    }
+}
+
+/// A top-row button's label: icon and text, or the icon alone where the row is narrow.
+struct TopLabel: View {
+    let title: String
+    let symbol: String
+    var text = true
+    init(_ title: String, _ symbol: String, text: Bool = true) {
+        self.title = title; self.symbol = symbol; self.text = text
+    }
+
+    var body: some View {
+        if text { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
     }
 }
 
@@ -1326,6 +1348,7 @@ private struct PercussionHeader: View {
             .controlSize(.mini)
             .fixedSize()
             .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
+            CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
             if model.percOn {
                 PercussionSummary(here: here, auto: model.currentPercussionIsAuto, anyImported: model.hasPercussionImports)
             }
@@ -1372,7 +1395,6 @@ private struct PercussionPartsRow: View {
 private struct ShakerStackPanel: View {
     @ObservedObject var model: PedalViewModel
     @State private var expanded = false
-    @State private var showingInfo = false
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1419,14 +1441,7 @@ private struct ShakerStackPanel: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } }
-                Button { showingInfo = true } label: { Image(systemName: "info.circle") }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Theme.dim)
-                    .accessibilityLabel("About the shaker settings")
-                    .help("What the shaker settings do")
-                    .popover(isPresented: $showingInfo) {
-                        ShakerStackInfo().presentationCompactAdaptation(.popover)
-                    }
+                CardHelpButton(topic: "the shaker settings") { ShakerStackInfo() }
             }
         }
         .font(.caption)
@@ -1637,10 +1652,13 @@ struct LabeledSlider: View {
 
 struct PanelButtonStyle: ButtonStyle {
     var highlight = false
+    /// The top rows of Setup and Live: a bigger target and text.
+    var large = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.medium))
-            .padding(.vertical, 8).padding(.horizontal, 10)
+            .font(large ? .system(size: 15, weight: .semibold) : .callout.weight(.medium))
+            .padding(.vertical, large ? 11 : 8).padding(.horizontal, large ? 14 : 10)
+            .frame(minHeight: large ? 42 : nil)
             .background((highlight ? Theme.accent.opacity(configuration.isPressed ? 0.6 : 0.85)
                          : Theme.panelHi.opacity(configuration.isPressed ? 0.6 : 1)),
                         in: RoundedRectangle(cornerRadius: 8))

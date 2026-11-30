@@ -56,7 +56,10 @@ public final class AtomicInt: @unchecked Sendable {
 /// Parameter addresses shared by the engine and the AU parameter tree.
 public enum ParamAddress: UInt64, CaseIterable, Sendable {
     case volume = 0, tempo, hostSync, kit, swing, humanize, song, followTransport, fillVolume, fillOrder,
-         midiClockOut, bassVolume, bassMute, bassFollow, bassKit, chordTimbre,
+         midiClockOut, bassVolume, bassMute, bassFollow, bassKit,
+         /// Bass Follow's chord model (`ChordTimbre`). Not in the AU tree: the plugin always uses Basic
+         /// Pitch (the detector's default); kept for the measuring tools.
+         chordTimbre,
          /// Master bass switch: off = no bass audio or MIDI, regardless of the song.
          bassOn,
          /// Master percussion switch (shaker, tambourine, clap layers): off = none of their audio or MIDI.

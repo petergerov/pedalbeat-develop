@@ -223,8 +223,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
             p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count - 1), .indexed,
               strings: BassKit.allCases.map(\.name)),
-            p("chordTimbre", "Follow Source", .chordTimbre, 0, Float(ChordTimbre.count - 1), .indexed,
-              strings: ChordTimbre.allCases.map(\.name)),
             p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
@@ -301,7 +299,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             case .fillOrder: return v >= 0.5 ? "Random" : "In Order"
             case .bassOn, .percOn, .percShaker, .percTambourine, .percClap, .percMaracas, .percAuto: return v >= 0.5 ? "On" : "Off"
             case .bassKit: return BassKit(rawValue: Int(v.rounded()))?.name ?? "Bass"
-            case .chordTimbre: return ChordTimbre(rawValue: Int(v.rounded()))?.name ?? "Mixed"
             case .chordCommitGrid: return ChordCommitGrid(rawValue: Int(v.rounded()))?.name ?? "Strong Beats"
             case .percKit: return PercLayerKit(rawValue: Int(v.rounded()))?.name ?? "Drum Kit"
             case .shakerFeel: return ShakerFeel(rawValue: Int(v.rounded()))?.name ?? "Grid"
@@ -527,7 +524,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let bassLineKey = "pedalbeat.bassLine"
     /// Written since Basic Pitch is the default chord model: a project without it saved Mixed only
     /// because that was the default then, and gets Basic Pitch.
-    private let followModelKey = "pedalbeat.followModel"
     private let liveViewKey = "pedalbeat.liveView"
     private let setupTabKey = "pedalbeat.setupTab"
 
@@ -559,7 +555,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             state[followKeyKey] = Int(engine.parameter(.followKey))
             state[bassLineKey] = Int(engine.parameter(.bassLine))
-            state[followModelKey] = Int(engine.parameter(.chordTimbre).rounded())
             state[liveViewKey] = liveView
             state[setupTabKey] = setupTab
             return state
@@ -589,11 +584,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }
-            if let m = s[followModelKey] as? Int {
-                parameter(.chordTimbre)?.value = Float(m)
-            } else if Int(engine.parameter(.chordTimbre).rounded()) == ChordTimbre.mixed.rawValue {
-                parameter(.chordTimbre)?.value = Float(ChordTimbre.basicPitch.rawValue)
-            }
         }
     }
 

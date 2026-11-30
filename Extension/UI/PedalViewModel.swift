@@ -438,8 +438,11 @@ final class PedalViewModel: ObservableObject {
     func send(_ c: PedalCommand) { engine.send(c) }
     func gotoPart(_ i: Int) { engine.gotoPart(i) }
 
-    func nudgeTempo(_ d: Double) {
-        tempo = min(max((tempo + d).rounded(), 30), 300)
+    func nudgeTempo(_ d: Double) { setTempo(tempo + d) }
+
+    /// A tempo typed in, 30–300 BPM in whole steps.
+    func setTempo(_ bpm: Double) {
+        tempo = min(max(bpm.rounded(), 30), 300)
         set(.tempo, tempo)
     }
 
