@@ -123,12 +123,14 @@ def sparql(query):
             time.sleep(70)
 
 
-def fetch_wikidata(min_links):
-    """Songs and singles with a performer and at least `min_links` sitelinks, in bands of sitelinks."""
-    rows = {}
+def fetch_wikidata(min_links, partial):
+    """Songs and singles with a performer and at least `min_links` sitelinks, in bands of sitelinks.
+    Each band is saved to `partial` as soon as it arrives, so an interrupted run goes on from there."""
+    done = json.loads(partial.read_text()) if partial.exists() else {"bands": {}, "rows": {}}
+    rows = done["rows"]
     # Small bands: one query over all well-known songs times out.
     edges = sorted({min_links, *[n for n in (7, 8, 9, 10, 11, 12, 14, 16, 20, 30) if n > min_links], 1000})
-    bands = list(zip(edges, edges[1:]))
+    bands = [b for b in zip(edges, edges[1:]) if f"{b[0]}-{b[1]}" not in done["bands"]]
     for i, (lo, hi) in enumerate(bands):
         if i:
             time.sleep(65)
@@ -158,6 +160,9 @@ SELECT ?s ?title ?links ?bpm ?ts ?year
                 continue
             r["qid"] = qid
             rows[qid] = r
+        done["bands"][f"{lo}-{hi}"] = time.strftime("%Y-%m-%d %H:%M")
+        partial.write_text(json.dumps(done, ensure_ascii=False))
+        print(f"   {len(rows)} songs so far", flush=True)
     return list(rows.values())
 
 
@@ -225,10 +230,14 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     cache = OUT / "wikidata-songs.json"
+    partial = OUT / "wikidata-songs.partial.json"
+    if args.refresh and partial.exists() and cache.exists():
+        partial.unlink()
     if args.refresh or not cache.exists():
-        rows = fetch_wikidata(args.min_sitelinks)
+        rows = fetch_wikidata(args.min_sitelinks, partial)
         cache.write_text(json.dumps({"min_sitelinks": args.min_sitelinks, "fetched": time.strftime("%Y-%m-%d"),
                                      "license": "CC0 (Wikidata)", "songs": rows}, ensure_ascii=False, indent=1))
+        partial.unlink(missing_ok=True)
     data = json.loads(cache.read_text())
     rows = [r for r in data["songs"] if int(r["links"]) >= args.min_sitelinks]
     grooves = factory_grooves()
