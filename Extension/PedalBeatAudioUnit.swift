@@ -522,9 +522,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let percKitKey = "pedalbeat.percKitID"
     private let followKeyKey = "pedalbeat.followKey"
     private let bassLineKey = "pedalbeat.bassLine"
-    /// Written since Basic Pitch is the default chord model: a project without it saved Mixed only
-    /// because that was the default then, and gets Basic Pitch.
     private let liveViewKey = "pedalbeat.liveView"
+    /// Parameter values by identifier. AUAudioUnit's own copy ("data") is a blob tied to the exact
+    /// parameter tree: restoring it after a parameter was added or removed throws an Objective-C
+    /// exception in `setFullState` and the plugin crashes. So the project keeps them by name instead.
+    private let paramsKey = "pedalbeat.params"
+    private let auParamsBlobKey = "data"
     private let setupTabKey = "pedalbeat.setupTab"
 
     /// The plugin window shows the Live view (stage) instead of Setup. Kept with the project.
@@ -541,6 +544,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public override var fullState: [String: Any]? {
         get {
             var state = super.fullState ?? [:]
+            state.removeValue(forKey: auParamsBlobKey)
+            state[paramsKey] = Dictionary(_parameterTree.allParameters.map { ($0.identifier, $0.value) },
+                                          uniquingKeysWith: { a, _ in a })
             if let s = library.song(at: engine.songParam.value) {
                 state[songKey] = s.key
                 // The user library lives on disk; the project only carries the song it uses
@@ -560,8 +566,19 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             return state
         }
         set {
-            super.fullState = newValue
+            // Never hand AUAudioUnit the blob (see `paramsKey`); a project without our values (an early
+            // test build) opens with the default parameters rather than crashing.
+            var base = newValue
+            base?.removeValue(forKey: auParamsBlobKey)
+            super.fullState = base
             guard let s = newValue else { return }
+            if let values = s[paramsKey] as? [String: Any] {
+                for p in _parameterTree.allParameters {
+                    if let v = (values[p.identifier] as? NSNumber)?.floatValue {
+                        p.value = min(max(v, p.minValue), p.maxValue)
+                    }
+                }
+            }
             if let imports = s[importsKey] as? [[String: Any]] { library.restoreImports(imports) }
             if let key = s[songKey] as? String, let idx = library.index(forKey: key) {
                 parameter(.song)?.value = Float(idx)
