@@ -21,14 +21,22 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
 2. **Grid**: the meter and tempo that last longest. A pickup is found by where kicks and crashes land on the
    one; bars start there. A hit up to 20 ticks early belongs to the next bar.
 3. **Comparing bars**: hits of the same kind at the same place, ±40 ticks, weighted by kind (kick and snare 2,
-   toms 1.5, hats, ride, rim 1, percussion 0.5, crash 0.3). Played (humanized) files repeat too.
+   toms 1.5, closed hat, open hat, ride, rim 1, percussion 0.8, crash 0.3). Played (humanized) files repeat too.
 4. **Fill bars**: busy (3+ toms, a snare run, or 1.7 × the usual density; or a busy second half) and unlike the
-   two bars before.
+   two bars before. Also the bar **before a section start** (a crash on the one) when it is not the groove, be it
+   busier or sparser: a break, a stop, an open hat into the crash. "Not the groove": less alike to the bars one,
+   two or four before than the song's bars usually are to the bar two before. Only where crashes on the one are
+   rare enough to mark sections (not a crash every bar).
 5. **Grooves**: the other bars grouped around typical bars (two passes), groups that are alike (≥ 72 %) merged,
    groups of at least 3 bars and 4 % of the groove bars kept. **Phrases**: a group almost always followed by the
    same other group, which is almost always preceded by it, forms one longer groove with it (2–8 bars of
-   different bars). Otherwise a groove is 1, 2 or 4 bars, by how its bars repeat. At most 8 grooves, in the
-   order they come.
+   different bars). Otherwise a groove is 1, 2 or 4 bars: a longer one when bars that far apart differ at least
+   a fifth less than neighbouring bars (a tambourine every other bar, a 4-bar phrase), and only if bars differ
+   at all (an exact copy each bar stays 1 bar). At most 8 grooves, in the order they come.
+   **Same drums, other harmony**: a groove's runs are cut into sections (at crashes on the one, else in 8-bar
+   phrases) and grouped by their chords; a group that comes back (twice or more; up to 3 per drum groove)
+   becomes a part of its own: the same drum groove with the bass and chords of its sections, so verse and
+   chorus are two parts even when the drummer plays the same beat.
 6. **The pattern** of each groove: its most typical occurrence (real timing and velocities, not quantized).
    A crash on its first beat that most occurrences don't have marks the section start: it leaves the loop, and
    the song plays a crash after fills instead.
@@ -39,10 +47,12 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
 8. **Bass**: a GM bass program or a track named "bass", else the lowest part next to the drums if low enough;
    one note at a time. Every section file carries the bass of exactly its bars, fills their own.
 9. **Percussion**: shaker (with cabasa and maracas), tambourine and clap become layers when they play in a
-   quarter of the groove bars: they leave the drums and play with their own switch, level and kit. They link
+   quarter of the groove bars (a clap only when there is a snare too; a clap that is the backbeat stays in the
+   drums): they leave the drums and play with their own switch, level and kit. They link
    to the song by its group and title (`SongIndex.layerKey`).
-10. **Bass Follow**: the chord of every beat from the other instruments (major and minor triads, the bass note
-    counts more, single-beat passing chords smoothed), the chords of each groove's pattern, the song's chord
+10. **Bass Follow**: the chord of every beat from the other instruments (fit to the 24 major and minor triads,
+    the bass note counts more, sevenths and ninths neither help nor hurt so jazz voicings keep their chord),
+    smoothed by the best chord sequence with a cost per change (Viterbi), the chords of each groove's pattern, the song's chord
     profile, its form (intro, every groove section, ending, with their chords), and its key
     (Krumhansl–Schmuckler) as the bass's root.
 
@@ -64,11 +74,14 @@ restored and edited like any other import (Edit Song shows its files).
 
 Measured on the 1092 song MIDIs in `pedalbeat-data/midi-songs/midis` (local test files, not shipped):
 
-- Split: **1026** (Python: 936). Not split: 66, files with little or no drums (e.g. "Blowin' in the Wind").
-- Grooves per song: 1: 399, 2: 313, 3: 167, 4: 78, 5: 40, 6–8: 29. Groove lengths: 1 bar 1977, 2 bars 233,
-  3–8 bars 36.
-- Fills 3.6 per song; intro 520, ending 643, transition 390; bass 1015; key 1026; layers: tambourine 173,
-  shaker 116, clap 107.
+- Split: **1025** (Python: 936). Not split: 67, files with little or no drums (e.g. "Blowin' in the Wind").
+- Parts per song: 1: 69, 2: 218, 3: 340, 4: 194, 5: 107, 6–8: 97. Groove lengths: 1 bar 2312, 2 bars 784,
+  4 bars 354, others 24.
+- Fills 5.6 per song; intro 534, ending 656, transition 689; bass 1014; key 1025; layers: tambourine 190,
+  shaker 122, clap 90.
+- Example, "Temptation" (Diana Krall; a latin beat that doesn't change all song): first 1 part and no fill;
+  now 2 parts (verse Cm–G, bridge Fm–Cm–G on the same 4-bar groove), 7 fills (the timbale breaks and open hats
+  before the crashes), transition, tambourine as a layer.
 - All 1092 files in about 10 s.
 
 `Tools/RenderTest` checks it on a built song of known shape (intro, verse, chorus with ride, fills, ending, bass,
