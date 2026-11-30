@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1–8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: all ten done (9: Dynamic Type open) in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -83,6 +83,23 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 
 9. **Accessibility.** VoiceOver labels are set almost only on the pedal; icon-only buttons (previous / next)
    need them too.
+   Done. Checked by reading the Mac accessibility tree of Setup (Drums, Bass) and Live in an offscreen window:
+   every control has a name, apart from the scroll bars' own arrows (system).
+   - **The pedal** answers VoiceOver now: it only had a drag gesture. Activate = tap; "Next Part" and "Outro"
+     as actions; the hint says what the next press does.
+   - **Song rows** (Beats, Songs, Setlist) are one element each, a button with title, signature or artist,
+     tempo and "with bass" / percussion, selected when chosen, with an explicit action.
+   - Names for icon-only buttons (song list filters, kit remove, song editor parts, mixer mute and output),
+     the switches (Random fill order, Bass, Bass Follow, Predict chords, Percussion, Auto percussion, each
+     instrument), sliders with their value ("Swing 0 %", shaker level and pan), the search field, the song
+     list's tabs.
+   - Menus are one element with the choice as value ("Studio", "Electric Jazz Bass", "Auto"); on the Mac
+     VoiceOver reads it with the help text, which names the menu.
+   - **Beat dots** read as "Beat 2 of 4" (`BeatDots`, one view for Setup, Live and Mini); meters as "Output
+     level −12 dB"; the tempo as "Tempo 120 BPM" (double-tap to type one).
+   - **Mixer faders** are adjustable ("Kick level +0.0 dB", swipe up / down).
+   - Transport buttons have short names ("Fill") with the explanation as hint.
+   Open: Dynamic Type (fixed font sizes) and a test with VoiceOver on an iPad.
 10. **State not by colour alone.** Fill, Outro and Pause differ mainly by colour (pink, yellow, accent). A
     symbol next to the state helps in bad stage light and with colour blindness.
 
@@ -147,7 +164,7 @@ Done so far:
   "Muted (MIDI only)", "This song has no bass line", "Off: drums only …". Percussion: "Shaker + Tambourine
   (Auto) · Drum Kit · 100%", or what to do when there is none (import, Auto).
 
-Next: item 9 (accessibility, the rest).
+Next: Dynamic Type; a VoiceOver test on the iPad.
 
 ## Order
 
