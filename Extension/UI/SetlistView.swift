@@ -97,6 +97,7 @@ private struct SetlistMenu: View {
                 Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.dim)
             }
             .frame(maxWidth: .infinity)
+            .menuAccessibility("Setlist", value: model.activeSetlist?.name ?? "None")
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
@@ -119,6 +120,7 @@ private struct SetlistList: View {
                 SetlistRow(model: model, index: i, entry: e)
                     .contentShape(Rectangle())
                     .onTapGesture { model.playSetlistEntry(i) }
+                    .accessibilityAction { model.playSetlistEntry(i) }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
                     .contextMenu {
@@ -169,8 +171,9 @@ private struct SetlistRow: View {
             }
             .padding(.vertical, 2)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(index + 1). \(entry.title), \(Int(entry.tempo.rounded())) BPM")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(index + 1). \(entry.title), \(entry.subtitle), \(Int(entry.tempo.rounded())) BPM")
+        .accessibilityAddTraits(.isButton)
     }
 }
 

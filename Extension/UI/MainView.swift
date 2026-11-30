@@ -28,6 +28,12 @@ enum Theme {
 }
 
 extension View {
+    /// A menu's label for VoiceOver: one element with the choice as its value (otherwise the Mac lists its
+    /// icon and its text as two menu buttons). The name is for iOS; the Mac reads the value and the help.
+    func menuAccessibility(_ name: String, value: String) -> some View {
+        accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value)
+    }
+
     /// iOS: at least 44 × 44 pt to tap, the look unchanged (the extra is transparent). macOS: unchanged.
     @ViewBuilder func touchTarget() -> some View {
         #if os(iOS)
@@ -155,7 +161,7 @@ struct SongBrowser: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Picker("", selection: $model.browserMode) {
+            Picker("Song List", selection: $model.browserMode) {
                 Label("Beats", systemImage: "square.grid.2x2").tag(PedalViewModel.BrowserMode.beats)
                 Label("Songs", systemImage: "music.note.list").tag(PedalViewModel.BrowserMode.songs)
                 Label("Setlist", systemImage: "list.number").tag(PedalViewModel.BrowserMode.setlist)
@@ -192,10 +198,11 @@ struct SearchField: View {
     @Binding var text: String
     var body: some View {
         HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim).accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").touchTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
@@ -246,6 +253,7 @@ struct BeatsTab: View {
                                         edited: model.isEditedFactorySong(song), percussion: model.percussion(for: song))
                                     .id(song.id)
                                     .onTapGesture { model.select(song) }
+                                    .accessibilityAction { model.select(song) }
                                     .contextMenu {
                                         AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
@@ -320,6 +328,7 @@ struct SongsTab: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Filter by version and genre")
+            .accessibilityLabel("Filter by version and genre")
 
             Button { pickArtist = true } label: {
                 Image(systemName: model.songArtist == nil ? "person" : "person.fill")
@@ -328,6 +337,7 @@ struct SongsTab: View {
             }
             .buttonStyle(.plain)
             .help("Filter by artist")
+            .accessibilityLabel("Filter by artist")
             .sheet(isPresented: $pickArtist) {
                 ArtistFilterView(artists: model.songFilterArtists, selected: model.songArtist) { artist in
                     model.songArtist = artist
@@ -365,6 +375,7 @@ struct SongsTab: View {
                                      selected: model.loadedRow == row)
                             .id(row.id)
                             .onTapGesture { model.load(row) }
+                            .accessibilityAction { model.load(row) }
                             .contextMenu {
                                 AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: row))
                             }
@@ -500,6 +511,9 @@ struct SongIndexRow: View {
         }
         .contentShape(Rectangle())
         .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .midi ? "original drums" : beatName), \(Int(entry.bpm)) BPM")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var help: String {
@@ -584,6 +598,17 @@ struct SongRow: View {
             if selected { RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3).padding(.vertical, 4) }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var accessibilityText: String {
+        var parts = [song.name.components(separatedBy: " · ").last ?? song.name, song.timeSignature, "\(Int(song.tempo)) BPM"]
+        if song.hasBass { parts.append("with bass") }
+        if !percussion.isEmpty { parts.append("with " + percussion.map { $0.name.lowercased() }.joined(separator: ", ")) }
+        if edited { parts.append("edited") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -621,12 +646,7 @@ struct StatusDisplay: View {
             }
             .opacity(0.8)
             HStack(spacing: 6) {
-                ForEach(0..<max(status.beatsPerBar, 1), id: \.self) { b in
-                    let lit = status.state != .stopped && status.state != .paused && b == status.beat
-                    Circle()
-                        .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
-                        .frame(width: 14, height: 14)
-                }
+                BeatDots(status: status, size: 14, spacing: 6)
                 Spacer()
                 if status.bassFollow {
                     Text("FOLLOW \(status.followChord)")
@@ -640,7 +660,7 @@ struct StatusDisplay: View {
                             .help(input.source == .trackInput
                                   ? "Bass Follow hears this track's own audio."
                                   : "Bass Follow hears the Side Chain.")
-                        LevelMeter(level: status.guitarLevel).frame(width: 40, height: 8)
+                        LevelMeter(level: status.guitarLevel, label: "Guitar level").frame(width: 40, height: 8)
                     } else {
                         Text(noGuitarHint(input))
                             .font(.system(size: Theme.small(11), design: .monospaced))
@@ -654,7 +674,7 @@ struct StatusDisplay: View {
                     Text("BAR \(status.bar + 1)/\(max(status.barsInPattern, 1))")
                         .font(.system(size: 13, design: .monospaced))
                 }
-                LevelMeter(level: status.level).frame(width: 60, height: 8)
+                LevelMeter(level: status.level, label: "Output level").frame(width: 60, height: 8)
             }
             PartSelector(model: model, status: status)
         }
@@ -679,8 +699,32 @@ struct StatusDisplay: View {
     }
 }
 
+/// The beats of the bar, the current one lit (the one accented). VoiceOver: "Beat 2 of 4".
+struct BeatDots: View {
+    let status: EngineStatus
+    var size: CGFloat = 14
+    var spacing: CGFloat = 6
+
+    var body: some View {
+        let count = max(status.beatsPerBar, 1)
+        let running = status.state != .stopped && status.state != .paused
+        HStack(spacing: spacing) {
+            ForEach(0..<count, id: \.self) { b in
+                let lit = running && b == status.beat
+                Circle()
+                    .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
+                    .frame(width: size, height: size)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Beat")
+        .accessibilityValue(running ? "\(status.beat + 1) of \(count)" : "\(count) beats per bar")
+    }
+}
+
 struct LevelMeter: View {
     let level: Float
+    var label = "Level"
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -689,6 +733,9 @@ struct LevelMeter: View {
                     .frame(width: g.size.width * CGFloat(min(level, 1)))
             }
         }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(level > 0.0005 ? "\(Int((20 * log10(Double(level))).rounded())) dB" : "silent")
     }
 }
 
@@ -809,6 +856,7 @@ struct KitMenu: View {
                 Text(model.kitName).lineLimit(1)
                 if model.kitLoading { ProgressView().controlSize(.small) }
             }
+            .menuAccessibility("Drum kit", value: model.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
@@ -1009,6 +1057,8 @@ struct MixerOutputButton: View {
                 .background(output.own ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(output.bus.displayName) output")
+        .accessibilityValue(output.own ? "own output" : "main mix")
         .help(output.own
               ? "\(output.bus.displayName) plays only on its own output \"\(output.bus.displayName)\" (not in the main mix). Click for the main mix."
               : "\(output.bus.displayName) plays in the main mix. Click to put it on its own output \"\(output.bus.displayName)\" for plugins.")
@@ -1056,7 +1106,8 @@ struct MixerChannelStrip: View {
             HStack(alignment: .bottom, spacing: 6) {
                 ChannelLevelMeter(level: level, height: faderHeight)
                     .frame(width: 12, height: faderHeight)
-                VerticalFader(value: $gain, range: gainRange, height: faderHeight)
+                VerticalFader(value: $gain, range: gainRange, height: faderHeight,
+                              accessibilityName: "\(title) level", accessibilityText: muted ? "muted" : "\(gainDbText) dB")
                     .frame(width: 36, height: faderHeight)
                     .opacity(muted ? 0.45 : 1)
             }
@@ -1078,6 +1129,7 @@ struct MixerChannelStrip: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(muted ? Theme.accent : Theme.dim)
                 .help(muted ? "Unmute" : "Mute")
+                .accessibilityLabel(muted ? "Unmute \(title)" : "Mute \(title)")
             }
 
             Text(title)
@@ -1138,6 +1190,9 @@ struct VerticalFader: View {
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...2
     var height: CGFloat = 220
+    /// For VoiceOver: what it sets (the channel) and its value as shown.
+    var accessibilityName = "Level"
+    var accessibilityText = ""
 
     private var span: Double { range.upperBound - range.lowerBound }
 
@@ -1207,6 +1262,17 @@ struct VerticalFader: View {
         }
         .frame(height: height)
         .help("Drag to set level · double-tap for 0 dB")
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(accessibilityText)
+        .accessibilityAdjustableAction { direction in
+            let step = span / 40
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -1244,6 +1310,7 @@ struct KitManagerView: View {
                                 Spacer()
                                 if k.removable {
                                     Button(role: .destructive) { model.removeKit(k) } label: { Image(systemName: "trash") }
+                                        .accessibilityLabel("Remove \(k.name)")
                                         .buttonStyle(.borderless)
                                         .help("Remove this kit")
                                 } else {
@@ -1341,9 +1408,14 @@ struct PedalButton: View {
                     pressStart = nil
                 }
         )
+        // The drag gesture doesn't answer VoiceOver: activate = tap, the others as named actions.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Pedal")
         .accessibilityHint(hints.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.send(.pedalTap) }
+        .accessibilityAction(named: "Next Part") { model.send(.cancelPending); model.send(.transition) }
+        .accessibilityAction(named: "Outro") { model.send(.outro) }
     }
 
     /// What the next press does (see `PedalHint`).
@@ -1393,6 +1465,7 @@ private struct PercussionHeader: View {
             .controlSize(.mini)
             .fixedSize()
             .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
+            .accessibilityLabel("Percussion")
             Spacer(minLength: 4)
             if model.percOn {
                 Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
@@ -1402,6 +1475,7 @@ private struct PercussionHeader: View {
                 .controlSize(.mini)
                 .fixedSize()
                 .help("Beats without percussion of their own play generated shaker, tambourine, maracas or clap, following their hi-hats and backbeats.")
+                .accessibilityLabel("Auto percussion")
                 PercKitMenu(model: model)
             }
             if model.hasPercussionImports { PercussionImportsMenu(model: model) }
@@ -1560,6 +1634,7 @@ private struct ShakerLaneRow: View {
                 .font(.caption)
                 .frame(width: 150, alignment: .leading)
                 .touchTarget()
+                .menuAccessibility("Shaker \(lane + 1) sound", value: source.name)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1567,11 +1642,12 @@ private struct ShakerLaneRow: View {
             .help("Sound of shaker \(lane + 1). Perc Kit = the shaker of the Percussion Kit; Virtuosity plays forward and back strokes.")
             if source != .off {
                 CompactSlider(value: Binding(get: { model.shakerLevels[lane] }, set: { model.setShakerLevel(lane, $0) }),
-                              range: 0...1.5, format: { "\(Int($0 * 100))%" })
+                              range: 0...1.5, format: { "\(Int($0 * 100))%" }, name: "Shaker \(lane + 1) level")
                     .frame(width: 150)
                 CompactSlider(value: Binding(get: { model.shakerPans[lane] }, set: { model.setShakerPan(lane, $0) }),
                               range: -1...1,
-                              format: { v in abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))" })
+                              format: { v in abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))" },
+                              name: "Shaker \(lane + 1) pan")
                     .frame(width: 130)
             } else {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
@@ -1586,10 +1662,15 @@ private struct CompactSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let format: (Double) -> String
+    /// For VoiceOver.
+    var name = ""
     var body: some View {
         HStack(spacing: 6) {
             Slider(value: $value, in: range).tint(Theme.accent).controlSize(.mini)
+                .accessibilityLabel(name)
+                .accessibilityValue(format(value))
             Text(format(value)).font(.caption.monospacedDigit()).frame(width: 36, alignment: .trailing)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -1617,6 +1698,7 @@ private struct PercKitMenu: View {
             }
             .font(.caption)
             .touchTarget()
+            .menuAccessibility("Percussion kit", value: model.percKit.name)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1632,6 +1714,7 @@ private struct PercussionToggle: View {
         Toggle(instrument.name, isOn: Binding(get: { model.percInstruments[instrument.rawValue] },
                                               set: { model.setPercussion(instrument, on: $0) }))
             .help("Play the \(instrument.name.lowercased()) part")
+            .accessibilityLabel(instrument.name)
     }
 }
 
@@ -1650,6 +1733,7 @@ private struct PercussionImportsMenu: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle").foregroundStyle(Theme.dim).touchTarget()
+                .accessibilityLabel("Imported percussion parts")
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1673,7 +1757,10 @@ struct LabeledSlider: View {
                 Spacer()
                 Text(format(value)).font(.caption.monospacedDigit())
             }
+            .accessibilityHidden(true)
             Slider(value: $value, in: range).tint(Theme.accent)
+                .accessibilityLabel(title)
+                .accessibilityValue(format(value))
         }
     }
 }

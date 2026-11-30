@@ -156,6 +156,7 @@ private struct BassHeader: View {
             }
             .fixedSize()
             .help("Play the bass line with the drums. Off = drums only (no bass audio or MIDI).")
+            .accessibilityLabel("Bass")
             Spacer(minLength: 4)
             if bass.isOn {
                 Button {
@@ -218,7 +219,9 @@ private struct BassFollowRow: View {
             }
             .fixedSize()
             .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. MIDI chords (any channel except 10) also work.")
+            .accessibilityLabel("Bass Follow, beta")
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
+                .accessibilityLabel("Predict chords")
                 .fixedSize()
                 .opacity(bass.follow ? 1 : 0.45)
                 .disabled(!bass.follow)
@@ -261,6 +264,7 @@ private struct BassLineMenu: View {
                     Text((simple ? "Simple" : "Song Bass Line") + (choice == .auto ? " (auto)" : "")).lineLimit(1)
                 }
                 .touchTarget()
+                .menuAccessibility("Bass line", value: (simple ? "Simple" : "Song Bass Line") + (choice == .auto ? ", auto" : ""))
                 .onChange(of: choice, initial: true) { _, c in bass.noteBassLine(c) }
             }
         }
@@ -350,6 +354,7 @@ private struct FollowRootRow: View {
                     .lineLimit(1)
                     .frame(minWidth: 50, alignment: .leading)
                     .touchTarget()
+                    .menuAccessibility("Root", value: bass.followKey == 0 ? "Auto" : LiveChord(root: bass.followKey - 1).name)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -611,6 +616,7 @@ struct BassKitMenu: View {
                 Image(systemName: "music.note")
                 Text(bass.kit.name).lineLimit(1)
             }
+            .menuAccessibility("Bass sound", value: bass.kit.name)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())

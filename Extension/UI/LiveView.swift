@@ -160,12 +160,7 @@ private struct LiveDisplay: View {
                 }
             }
             HStack(spacing: compact ? 8 : 12) {
-                ForEach(0..<max(status.beatsPerBar, 1), id: \.self) { b in
-                    let lit = status.state != .stopped && status.state != .paused && b == status.beat
-                    Circle()
-                        .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
-                        .frame(width: compact ? 20 : 28, height: compact ? 20 : 28)
-                }
+                BeatDots(status: status, size: compact ? 20 : 28, spacing: compact ? 8 : 12)
                 Spacer()
                 if let place {
                     Text("SET \(place.number)/\(place.count)")
@@ -322,12 +317,7 @@ private struct MiniDisplay: View {
                 StateBadge(status: status, size: 13)
             }
             HStack(spacing: 8) {
-                ForEach(0..<max(status.beatsPerBar, 1), id: \.self) { b in
-                    let lit = status.state != .stopped && status.state != .paused && b == status.beat
-                    Circle()
-                        .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
-                        .frame(width: 16, height: 16)
-                }
+                BeatDots(status: status, size: 16, spacing: 8)
                 Spacer(minLength: 4)
                 Text("\(Int(status.effectiveTempo.rounded())) BPM")
                     .font(.system(size: 14, weight: .bold, design: .monospaced))

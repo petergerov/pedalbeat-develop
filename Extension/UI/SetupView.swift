@@ -102,7 +102,8 @@ struct TransportBar: View {
         }
         .buttonStyle(TransportButtonStyle())
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(title)
+        .accessibilityHint(help)
     }
 }
 
@@ -198,6 +199,7 @@ private struct DrumsTab: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .font(.caption)
+                    .accessibilityLabel("Random fill order")
                 }
             }
             SetupCard(title: "Feel", help: .feel) {
@@ -441,9 +443,12 @@ struct TempoValue: View {
         .fixedSize()
         .contentShape(Rectangle())
         .onTapGesture { if !editing && !model.hostSync { begin() } }
+        .accessibilityAction { if !editing && !model.hostSync { begin() } }
         .help(model.hostSync ? "The host's tempo (Sync Tempo to Host is on in Settings)"
                              : "PedalBeat's tempo: click to type a new one")
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tempo")
+        .accessibilityValue("\(Int(model.engine.status.effectiveTempo.rounded())) BPM\(model.hostSync ? ", from the host" : "")")
         .accessibilityHint(model.hostSync ? "" : "Double-tap to type a tempo")
         .accessibilityAddTraits(model.hostSync ? [] : .isButton)
     }
