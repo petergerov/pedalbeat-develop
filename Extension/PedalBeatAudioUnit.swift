@@ -98,6 +98,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var _inputBusses: AUAudioUnitBusArray!
     private var _parameterTree: AUParameterTree!
     private var renderFrames = 4096
+    /// The MIDI out channels the last render sent on (render thread only).
+    fileprivate var midiDrumChannelSent = 10
+    fileprivate var midiBassChannelSent = 2
     /// Side Chain audio for analysis (audio-thread only after allocate).
     private var guitarL: UnsafeMutablePointer<Float>!
     private var guitarR: UnsafeMutablePointer<Float>!
@@ -141,17 +144,22 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         library.useUserLibrary(at: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PedalBeat/Library/imports.plist"))
         guitarOnMainInput = componentDescription.componentType == kAudioUnitType_MusicEffect
+        engine.multiOut = !guitarOnMainInput
         try super.init(componentDescription: componentDescription, options: options)
         // Audio FX strips rarely get MIDI Start — follow host Play/Stop by default.
         if guitarOnMainInput { engine.setParameter(.followTransport, 1) }
 
         let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
-        // Music Effect: single stereo out (hosts treat multi-out FX oddly). Instrument: MixBus multi-out.
-        let outBuses: [MixBus] = guitarOnMainInput ? [.master] : MixBus.allCases
-        outputBuses = try outBuses.map { bus in
+        // Music Effect: single stereo out (hosts treat multi-out FX oddly). Instrument: Main, Percussion
+        // and Bass, then silent outputs up to `hostOutputCount` (macOS only, for Logic).
+        let names: [String] = guitarOnMainInput
+            ? [MixBus.main.displayName]
+            : MixBus.allCases.map(\.displayName)
+                + (MixBus.count..<Self.hostOutputCount).map { "Unused \($0 + 1)" }
+        outputBuses = try names.map { name in
             let b = try AUAudioUnitBus(format: format)
             b.maximumChannelCount = 2
-            b.name = bus.displayName
+            b.name = name
             return b
         }
         _outputBusses = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: outputBuses)
@@ -240,6 +248,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
               strings: ShakerFeel.allCases.map(\.name)),
             p("shakerWidth", "Shaker Width", .shakerWidth,
               ShakerStack.widthRange.lowerBound, ShakerStack.widthRange.upperBound, .linearGain),
+            p("ownOutputs", "Own Outputs", .ownOutputs, 0, Float(DrumEngine.ownOutputsMax), .generic),
+            p("midiDrumChannel", "MIDI Drum Channel", .midiDrumChannel, 0, Float(DrumEngine.midiChannelMax), .indexed,
+              strings: Self.midiChannelNames),
+            p("midiBassChannel", "MIDI Bass Channel", .midiBassChannel, 0, Float(DrumEngine.midiChannelMax), .indexed,
+              strings: Self.midiChannelNames),
+            p("drumsMute", "Mute Drums", .drumsMute, 0, 1, .boolean),
         ] + (0..<ShakerStack.laneCount).flatMap { lane -> [AUParameter] in
             let n = lane + 1
             return [
@@ -308,6 +322,18 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
 
     // MARK: Busses / capabilities
 
+    /// MIDI out channel choices: Off, then 1…16.
+    static let midiChannelNames = ["Off"] + (1...DrumEngine.midiChannelMax).map(String.init)
+
+    /// Stereo outputs of the instrument (see init). Logic for Mac offers AUv3 instruments only
+    /// "Multi-Output (25xStereo)" and fails to load one with fewer stereo outputs (tested with three),
+    /// so macOS pads up to 25. iOS keeps PedalBeat's own three, so AUM and Loopy Pro list no unused ones.
+    #if os(macOS)
+    static let hostOutputCount = 25
+    #else
+    static let hostOutputCount = MixBus.count
+    #endif
+
     public override var outputBusses: AUAudioUnitBusArray { _outputBusses }
     public override var inputBusses: AUAudioUnitBusArray { _inputBusses }
     /// Main in/out only; the Side Chain is the separate input bus 1.
@@ -316,7 +342,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public override var channelCapabilities: [NSNumber]? {
         guitarOnMainInput ? [1, 2, 2, 2] : [0, 2, 2, 2]
     }
-    public override var midiOutputNames: [String] { ["Drums"] }
+    /// One MIDI out: the drums (channel 10 by default), the bass (channel 2) and MIDI Clock.
+    public override var midiOutputNames: [String] { ["PedalBeat"] }
 
     public override func allocateRenderResources() throws {
         try super.allocateRenderResources()
@@ -632,30 +659,35 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
 
             if fresh, let out = au.midiOutputEventBlock {
                 let lastFrame = frames - 1
-                engine.forEachClockEvent { offset, b0, b1, b2, length in
+                func send(_ offset: Int, _ b0: UInt8, _ b1: UInt8, _ b2: UInt8, length: Int = 3) {
                     var bytes: (UInt8, UInt8, UInt8) = (b0, b1, b2)
                     withUnsafeBytes(of: &bytes) { raw in
-                        _ = out(AUEventSampleTime(start) + AUEventSampleTime(min(offset, lastFrame)), 0, length,
+                        _ = out(AUEventSampleTime(start) + AUEventSampleTime(min(max(offset, 0), lastFrame)), 0, length,
                                 raw.bindMemory(to: UInt8.self).baseAddress!)
                     }
                 }
-                engine.forEachOutputEvent { offset, note, vel in
-                    var on: (UInt8, UInt8, UInt8) = (0x99, note, vel)
-                    withUnsafeBytes(of: &on) { raw in
-                        _ = out(AUEventSampleTime(start) + AUEventSampleTime(min(offset, lastFrame)), 0, 3,
-                                raw.bindMemory(to: UInt8.self).baseAddress!)
-                    }
-                    var off: (UInt8, UInt8, UInt8) = (0x89, note, 0)
-                    withUnsafeBytes(of: &off) { raw in
-                        _ = out(AUEventSampleTime(start) + AUEventSampleTime(lastFrame), 0, 3,
-                                raw.bindMemory(to: UInt8.self).baseAddress!)
+                engine.forEachClockEvent { offset, b0, b1, b2, length in send(offset, b0, b1, b2, length: length) }
+                // A channel changed or switched off: All Notes Off on the old one, so nothing hangs there.
+                let drumChannel = engine.midiDrumChannel.value, bassChannel = engine.midiBassChannel.value
+                if au.midiDrumChannelSent != drumChannel {
+                    if au.midiDrumChannelSent > 0 { send(0, 0xB0 | UInt8(au.midiDrumChannelSent - 1), 123, 0) }
+                    au.midiDrumChannelSent = drumChannel
+                }
+                if au.midiBassChannelSent != bassChannel {
+                    if au.midiBassChannelSent > 0 { send(0, 0xB0 | UInt8(au.midiBassChannelSent - 1), 123, 0) }
+                    au.midiBassChannelSent = bassChannel
+                }
+                if drumChannel > 0 {
+                    let ch = UInt8(drumChannel - 1)
+                    engine.forEachOutputEvent { offset, note, vel in
+                        send(offset, 0x90 | ch, note, vel)
+                        send(lastFrame, 0x80 | ch, note, 0)
                     }
                 }
-                engine.forEachBassOutputEvent { offset, note, vel in
-                    var msg: (UInt8, UInt8, UInt8) = vel > 0 ? (0x91, note, vel) : (0x81, note, 0)
-                    withUnsafeBytes(of: &msg) { raw in
-                        _ = out(AUEventSampleTime(start) + AUEventSampleTime(min(offset, lastFrame)), 0, 3,
-                                raw.bindMemory(to: UInt8.self).baseAddress!)
+                if bassChannel > 0 {
+                    let ch = UInt8(bassChannel - 1)
+                    engine.forEachBassOutputEvent { offset, note, vel in
+                        send(offset, vel > 0 ? 0x90 | ch : 0x80 | ch, note, vel > 0 ? vel : 0)
                     }
                 }
             }

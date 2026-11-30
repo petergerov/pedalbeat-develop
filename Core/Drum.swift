@@ -111,35 +111,40 @@ public enum Drum: Int, CaseIterable, Sendable {
 /// Pulses per quarter note used throughout the sequencer.
 public let PPQN = 480
 
-/// Stereo output buses for multi-out hosting. Bus 0 is always the full mix;
-/// buses 1… are subgroups so a DAW (or the standalone host) can insert real AU/AUv3
-/// plugins per group. Nesting AUs *inside* the PedalBeat AUv3 appex is not supported.
+/// PedalBeat's outputs (all stereo): Main (the drums, and every channel not on its own output),
+/// Percussion (shaker, tambourine, maracas, cowbell) and Bass. Percussion and Bass on
+/// their own output (`DrumEngine.ownOutputs`) play only there and leave Main; otherwise only in Main,
+/// and their output stays silent. Hosts put plugins on these outputs (nesting AUs inside the AUv3 is
+/// not supported).
 public enum MixBus: Int, CaseIterable, Sendable {
-    case master = 0, kick, snare, hats, toms, cymbals, perc, bass
+    case main = 0, percussion, bass
 
     public static let count = MixBus.allCases.count
 
     public var displayName: String {
         switch self {
-        case .master: "Master"
-        case .kick: "Kick"
-        case .snare: "Snare"
-        case .hats: "Hats"
-        case .toms: "Toms"
-        case .cymbals: "Cymbals"
-        case .perc: "Perc"
+        case .main: "Main"
+        case .percussion: "Percussion"
         case .bass: "Bass"
         }
     }
 
     public static func forDrum(_ drum: Drum) -> MixBus {
         switch drum {
-        case .kick: .kick
-        case .snare, .rim, .clap: .snare
-        case .hatClosed, .hatPedal, .hatOpen: .hats
-        case .tomHigh, .tomMid, .tomLow: .toms
-        case .ride, .rideBell, .crash: .cymbals
-        case .cowbell, .shaker, .tambourine, .brushSweep, .maracas: .perc
+        case .shaker, .tambourine, .maracas, .cowbell: .percussion
+        default: .main
+        }
+    }
+
+    /// The mixer's group for a drum strip (Kick, Snare, Hats, Toms, Cymbals, Perc).
+    public static func group(_ drum: Drum) -> String {
+        switch drum {
+        case .kick: "Kick"
+        case .snare, .rim, .clap: "Snare"
+        case .hatClosed, .hatPedal, .hatOpen: "Hats"
+        case .tomHigh, .tomMid, .tomLow: "Toms"
+        case .ride, .rideBell, .crash: "Cymbals"
+        case .shaker, .cowbell, .tambourine, .brushSweep, .maracas: "Perc"
         }
     }
 

@@ -49,7 +49,7 @@
 					<key>type</key>
 					<string>aumu</string>
 					<key>version</key>
-					<integer>65537</integer>
+					<integer>65541</integer>
 				</dict>
 				<dict>
 					<key>description</key>
@@ -72,7 +72,7 @@
 					<key>type</key>
 					<string>aumf</string>
 					<key>version</key>
-					<integer>65537</integer>
+					<integer>65541</integer>
 				</dict>
 			</array>
 		</dict>

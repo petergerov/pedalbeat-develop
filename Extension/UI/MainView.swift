@@ -11,6 +11,33 @@ enum Theme {
     static let dim = Color.white.opacity(0.55)
 }
 
+/// The plugin's version and build time, shown in the UI (to see which build a host loaded).
+enum BuildInfo {
+    /// The Audio Unit version (`AudioComponents` version, e.g. 65538 = 1.0.2), as hosts see it.
+    static let version: String = {
+        let info = Bundle(for: PedalBeatAudioUnit.self).infoDictionary
+        let ext = info?["NSExtension"] as? [String: Any]
+        let attrs = ext?["NSExtensionAttributes"] as? [String: Any]
+        let comps = attrs?["AudioComponents"] as? [[String: Any]]
+        guard let v = comps?.first?["version"] as? Int else {
+            return info?["CFBundleShortVersionString"] as? String ?? "?"
+        }
+        return "\(v >> 16).\((v >> 8) & 0xFF).\(v & 0xFF)"
+    }()
+
+    /// When the plugin binary was built.
+    static let built: String = {
+        guard let url = Bundle(for: PedalBeatAudioUnit.self).executableURL,
+              let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        else { return "" }
+        let f = DateFormatter()
+        f.dateFormat = "dd.MM.yyyy HH:mm"
+        return f.string(from: date)
+    }()
+
+    static let label = "PedalBeat \(version)" + (built.isEmpty ? "" : " · \(built)")
+}
+
 struct MainView: View {
     @ObservedObject var model: PedalViewModel
     @State private var pendingURLs: [URL] = []
@@ -36,6 +63,13 @@ struct MainView: View {
             }
             .padding(12)
         }
+        .overlay(alignment: .bottomTrailing) {
+            Text(BuildInfo.label)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(Theme.dim.opacity(0.7))
+                .padding(.trailing, 14).padding(.bottom, 2)
+                .allowsHitTesting(false)
+        }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .pedalBeatKit, .folder],
@@ -55,7 +89,7 @@ struct MainView: View {
         }
         .sheet(isPresented: $showHelp) { HelpView(isPresented: $showHelp) }
         .sheet(isPresented: $model.showKitManager) { KitManagerView(model: model) }
-        .sheet(isPresented: $model.showMIDISettings) { MIDISettingsView(engine: model.engine) }
+        .sheet(isPresented: $model.showMIDISettings) { MIDISettingsView(model: model) }
         .sheet(item: $model.songEditor) { SongEditorView(editor: $0, model: model) }
         .sheet(item: $model.songMixer) { SongMixerView(mixer: $0, model: model) }
         .alert(model.importMessage ?? "", isPresented: Binding(get: { model.importMessage != nil },
@@ -818,7 +852,8 @@ struct SongMixerView: View {
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(mixer.voices.enumerated()), id: \.element.rawValue) { i, drum in
                             let bus = MixBus.forDrum(drum)
-                            if i > 0, MixBus.forDrum(mixer.voices[i - 1]) != bus {
+                            let group = MixBus.group(drum)
+                            if i > 0, MixBus.group(mixer.voices[i - 1]) != group {
                                 Rectangle()
                                     .fill(Color.white.opacity(0.12))
                                     .frame(width: 1, height: faderHeight + 110)
@@ -826,14 +861,15 @@ struct SongMixerView: View {
                             }
                             MixerChannelStrip(
                                 title: shortName(drum),
-                                bus: bus.displayName,
+                                bus: group,
                                 gain: Binding(
                                     get: { model.mixGains[drum.rawValue] },
                                     set: { model.setMixGain(drum, $0) }
                                 ),
                                 level: Double(model.engine.channelLevel(drum)),
                                 width: stripWidth,
-                                faderHeight: faderHeight
+                                faderHeight: faderHeight,
+                                output: output(bus)
                             )
                         }
                         if showsBass {
@@ -853,7 +889,8 @@ struct SongMixerView: View {
                             faderHeight: faderHeight,
                             gainRange: 0...1.5,
                             muted: model.bass.muted,
-                            onMuteToggle: { model.bass.setMuted(!model.bass.muted) }
+                            onMuteToggle: { model.bass.setMuted(!model.bass.muted) },
+                            output: output(.bass)
                         )
                         }
                     }
@@ -875,8 +912,17 @@ struct SongMixerView: View {
 
     private var showsBass: Bool { mixer.hasBass && model.bass.isOn }
 
+    /// The channel's output switch: Percussion and Bass (none for the single-output Music Effect).
+    private func output(_ bus: MixBus) -> MixerOutputSwitch? {
+        guard model.hasOwnOutputs, bus != .main else { return nil }
+        return MixerOutputSwitch(bus: bus, own: model.isOwnOutput(bus)) { model.setOwnOutput(bus, $0) }
+    }
+
     private var mixerNote: String {
-        let base = "Levels for the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song. In a DAW, use PedalBeat multi-outs for real AU plugins."
+        var base = "Levels for the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song."
+        if model.hasOwnOutputs {
+            base += " PedalBeat has three outputs: Main (the drums), Percussion and Bass. Main / Own: Percussion or Bass on its own output leaves Main and plays only on its output, for plugins of its own (in a DAW on that output's channel, in the PedalBeat app under Plugins). In Logic: PedalBeat Drums › Multi-Output; Percussion is on outputs 3–4, Bass on 5–6 (the + on the channel strip adds them)."
+        }
         if !mixer.hasBass { return base }
         return model.bass.isOn ? base + " Bass: level, mute, meter, multi-out."
                                : base + " Bass is off in the Bass section — turn it on there to mix the bass bus."
@@ -907,6 +953,33 @@ struct SongMixerView: View {
 }
 
 /// One mixer channel: bus tag, level meter + fader, scribble strip.
+/// A mixer channel's output: Main, or its own output (`MixBus`: Percussion or Bass).
+struct MixerOutputSwitch {
+    let bus: MixBus
+    let own: Bool
+    let set: (Bool) -> Void
+}
+
+/// Main / Own toggle above a channel strip.
+struct MixerOutputButton: View {
+    let output: MixerOutputSwitch
+
+    var body: some View {
+        Button { output.set(!output.own) } label: {
+            Text(output.own ? "OWN" : "MAIN")
+                .font(.system(size: 8, weight: .bold, design: .rounded))
+                .tracking(0.6)
+                .frame(width: 40, height: 15)
+                .foregroundStyle(output.own ? Color.black : Theme.dim)
+                .background(output.own ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(output.own
+              ? "\(output.bus.displayName) plays only on its own output \"\(output.bus.displayName)\" (not in the main mix). Click for the main mix."
+              : "\(output.bus.displayName) plays in the main mix. Click to put it on its own output \"\(output.bus.displayName)\" for plugins.")
+    }
+}
+
 struct MixerChannelStrip: View {
     let title: String
     let bus: String
@@ -917,6 +990,7 @@ struct MixerChannelStrip: View {
     var gainRange: ClosedRange<Double> = 0...2
     var muted: Bool = false
     var onMuteToggle: (() -> Void)? = nil
+    var output: MixerOutputSwitch? = nil
 
     private var gainDbText: String {
         if muted || gain <= 0.0001 { return "−∞" }
@@ -936,6 +1010,8 @@ struct MixerChannelStrip: View {
                 .foregroundStyle(Theme.accent.opacity(0.85))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+
+            if let output { MixerOutputButton(output: output) }
 
             Text(gainDbText)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -1665,6 +1741,7 @@ struct HelpView: View {
     @Binding var isPresented: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Text(BuildInfo.label).font(.caption.monospaced()).foregroundStyle(.secondary)
             Text("Pedal").font(.title2.bold())
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow { Text("Tap").bold(); Text("Start (plays the intro) · fill while playing · resume when paused") }
@@ -1674,7 +1751,7 @@ struct HelpView: View {
             Text("Late presses (less than a beat left in the bar) are queued for the next bar, so fills always land on the downbeat.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Bass").font(.title3.bold())
-            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends MIDI on channel 2.")
+            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in MIDI Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Percussion").font(.title3.bold())
             Text("A separate track like the bass: a song's own shaker, tambourine and clap. Import the folders shaker_songs, tambourine_songs and clap_songs (Artist / Title / Groove A.mid …); each part plays with the song of the same artist and title from drum_songs. The Percussion switch turns them all on or off, and each instrument has its own switch. The kit menu next to Auto picks the samples for those layers (Drum Kit, FreePats or World). Fills and transitions play the part's own fill if it has one, otherwise its groove keeps going.")
@@ -1694,7 +1771,7 @@ struct HelpView: View {
                 GridRow { Text("Note 88"); Text("Brush sweep (sustained until the next sweep)") }
             }
             .font(.callout.monospaced())
-            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync tempo to host off).")
+            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. Change the channels, or switch either off, in MIDI Settings › MIDI Out; Mute Drum Sound there keeps the notes but silences PedalBeat's own drums. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync tempo to host off).")
                 .font(.callout).foregroundStyle(.secondary)
             HStack { Spacer(); Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction) }
         }

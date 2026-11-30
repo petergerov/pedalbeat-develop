@@ -27,6 +27,10 @@ final class PedalViewModel: ObservableObject {
     @Published var followTransport = false
     @Published var randomFills = false
     @Published var midiClockOut = false
+    /// MIDI out channels (0 = not sent) and the drum sound mute.
+    @Published var midiDrumChannel = 10
+    @Published var midiBassChannel = 2
+    @Published var drumsMute = false
     /// Bass track and Bass Follow (beta) settings, observed by `BassSection` and the mixer.
     let bass = BassControls()
     /// Percussion layers (shaker, tambourine, clap): master switch, level, one switch per instrument.
@@ -58,6 +62,10 @@ final class PedalViewModel: ObservableObject {
     @Published var showKitManager = false
     @Published var showMIDISettings = false
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
+    /// `ParamAddress.ownOutputs`: the channels on their own output.
+    @Published var ownOutputs = 0
+    /// False for the Music Effect (one stereo output): no own outputs.
+    var hasOwnOutputs: Bool { engine.multiOut }
     @Published var importing = false
     @Published var songEditor: SongEditor?
     /// Open Mix Song sheet (same pattern as Edit Song).
@@ -131,6 +139,10 @@ final class PedalViewModel: ObservableObject {
     }
 
     func pullParameters() {
+        ownOutputs = Int(engine.parameter(.ownOutputs))
+        midiDrumChannel = Int(engine.parameter(.midiDrumChannel))
+        midiBassChannel = Int(engine.parameter(.midiBassChannel))
+        drumsMute = engine.parameter(.drumsMute) >= 0.5
         tempo = Double(engine.parameter(.tempo))
         volume = Double(engine.parameter(.volume))
         kit = Int(engine.parameter(.kit))
@@ -239,6 +251,16 @@ final class PedalViewModel: ObservableObject {
 
     func set(_ a: ParamAddress, _ v: Double) {
         au.parameter(a)?.setValue(AUValue(v), originator: observerToken)
+    }
+
+    func isOwnOutput(_ bus: MixBus) -> Bool { bus != .main && (ownOutputs >> bus.rawValue) & 1 == 1 }
+
+    /// Puts a mixer channel on its own output (it leaves the main mix) or back in the main mix.
+    func setOwnOutput(_ bus: MixBus, _ own: Bool) {
+        guard bus != .main else { return }
+        let bit = 1 << bus.rawValue
+        ownOutputs = own ? ownOutputs | bit : ownOutputs & ~bit
+        set(.ownOutputs, Double(ownOutputs))
     }
 
     var currentSong: SongInfo? { au.library.song(at: selectedSong) }

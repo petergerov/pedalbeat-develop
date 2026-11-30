@@ -86,6 +86,8 @@ final class Sequencer {
     private(set) var currentFill = 0       // 1-based number of the fill playing (0 = none)
     var swing: Double = 0
     var humanize: Double = 0
+    /// No drum or percussion sound; the hits still go to MIDI out.
+    var drumsMuted = false
     var sampleRate: Double = 44100
     private var rng: UInt32 = 0xA5A5_1234
 
@@ -602,7 +604,7 @@ final class Sequencer {
             off += Int(Double(r2) * humanize * 0.010 * sampleRate)
         }
         vel = min(max(vel, 0.02), 1)
-        synth.trigger(drum, velocity: vel, delay: off, gain: gain, layer: layer, back: back)
+        if !drumsMuted { synth.trigger(drum, velocity: vel, delay: off, gain: gain, layer: layer, back: back) }
         if outCount < outCapacity, let d = Drum(rawValue: drum) {
             outEvents[outCount] = OutEvent(offset: Int32(chunkOffset + off), note: d.gmNote,
                                            velocity: UInt8(min(127, max(1, Int(vel * 127)))))
