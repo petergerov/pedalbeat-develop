@@ -398,7 +398,7 @@ public final class DrumSynth {
 
     public func render(busesL: UnsafeMutablePointer<UnsafeMutablePointer<Float>>?,
                        busesR: UnsafeMutablePointer<UnsafeMutablePointer<Float>>?,
-                       busCount: Int,
+                       busCount: Int, ownMask: Int = 0,
                        left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         let twoPi = 2 * Float.pi
         let chokeCoef = t60(0.03), slowChokeCoef = t60(0.15)
@@ -408,6 +408,9 @@ public final class DrumSynth {
             var v = voices[vi]
             let mg = sampler.mixGain[min(max(v.drum, 0), Drum.count - 1)]
             let bus = multi ? MixBus.forDrumIndex(v.drum).rawValue : 0
+            // A channel on its own output plays only there; the rest only in the main mix.
+            let own = multi && bus > 0 && bus < busCount && (ownMask >> bus) & 1 == 1
+            let outL = own ? busesL![bus] : left, outR = own ? busesR![bus] : right
             var i = 0
             while i < frames {
                 if v.chokeAt >= 0 {
@@ -471,15 +474,11 @@ public final class DrumSynth {
                 s *= v.amp * mg
                 let sl = s * v.gainL
                 let sr = s * v.gainR
-                left[i] += sl
-                right[i] += sr
+                outL[i] += sl
+                outR[i] += sr
                 let di = min(max(v.drum, 0), Drum.count - 1)
                 let pk = max(abs(sl), abs(sr))
                 if pk > sampler.channelPeak[di] { sampler.channelPeak[di] = pk }
-                if multi, bus > 0, bus < busCount {
-                    busesL![bus][i] += sl
-                    busesR![bus][i] += sr
-                }
                 v.age += 1
 
                 if v.age & 63 == 0 {
@@ -495,7 +494,7 @@ public final class DrumSynth {
             }
             voices[vi] = v
         }
-        sampler.render(busesL: busesL, busesR: busesR, busCount: busCount,
+        sampler.render(busesL: busesL, busesR: busesR, busCount: busCount, ownMask: ownMask,
                        left: left, right: right, frames: frames)
     }
 }

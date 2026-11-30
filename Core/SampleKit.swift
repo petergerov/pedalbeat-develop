@@ -538,7 +538,7 @@ final class Sampler {
     /// also writes each hit into its subgroup bus (and bus 0 = master mirrors left/right).
     func render(busesL: UnsafeMutablePointer<UnsafeMutablePointer<Float>>?,
                 busesR: UnsafeMutablePointer<UnsafeMutablePointer<Float>>?,
-                busCount: Int,
+                busCount: Int, ownMask: Int = 0,
                 left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         let chokeStep = 1 / Float(0.025 * outRate)
         let multi = busesL != nil && busesR != nil && busCount > 1
@@ -549,6 +549,9 @@ final class Sampler {
             let last = Double(v.length - 2)
             let mg = mixGain[min(max(v.drum, 0), Drum.count - 1)]
             let bus = multi ? MixBus.forDrumIndex(v.drum).rawValue : 0
+            // A channel on its own output plays only there; the rest only in the main mix.
+            let own = multi && bus > 0 && bus < busCount && (ownMask >> bus) & 1 == 1
+            let outL = own ? busesL![bus] : left, outR = own ? busesR![bus] : right
             while i < frames {
                 if v.chokeAt >= 0 {
                     let cs = v.chokeFade > 0 ? v.chokeFade : chokeStep
@@ -593,14 +596,10 @@ final class Sampler {
                 let e = v.attack * v.fade * mg
                 let sl = l * e * v.gL
                 let sr = r * e * v.gR
-                left[i] += sl
-                right[i] += sr
+                outL[i] += sl
+                outR[i] += sr
                 let pk = max(abs(sl), abs(sr))
                 if pk > channelPeak[v.drum] { channelPeak[v.drum] = pk }
-                if multi, bus > 0, bus < busCount {
-                    busesL![bus][i] += sl
-                    busesR![bus][i] += sr
-                }
                 v.pos += v.step
                 i += 1
             }

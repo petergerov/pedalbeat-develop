@@ -189,7 +189,7 @@ private struct BassLevelRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(bass.muted ? Theme.accent : Theme.dim)
-                .help(bass.muted ? "Unmute the bass" : "Mute the bass (its notes still go out on MIDI channel 2)")
+                .help(bass.muted ? "Unmute the bass" : "Mute the bass (its notes still go out on MIDI)")
             }
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")

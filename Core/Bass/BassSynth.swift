@@ -170,9 +170,7 @@ final class BassSynth {
     }
 
     /// Adds `frames` samples of all voices, times `gain`, to both channels.
-    /// When `busLeft`/`busRight` are set, the same samples are written there too (bass multi-out).
-    func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int, gain: Float,
-                busLeft: UnsafeMutablePointer<Float>? = nil, busRight: UnsafeMutablePointer<Float>? = nil) {
+    func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int, gain: Float) {
         let twoPi = 2 * Float.pi
         let wScale = twoPi / sampleRate
         let maxCut = 0.45 * sampleRate
@@ -225,8 +223,6 @@ final class BassSynth {
                 let s = v.z2 * v.amp * v.att * v.env * gain
                 left[i] += s
                 right[i] += s
-                if let bl = busLeft { bl[i] += s }
-                if let br = busRight { br[i] += s }
                 peak = max(peak, abs(s))
                 v.age += 1
                 if v.releasing && v.env < 0.0001 { v.active = false; break }

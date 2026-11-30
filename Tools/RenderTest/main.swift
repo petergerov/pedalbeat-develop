@@ -827,6 +827,28 @@ do {
     engine.setMIDIMappings(.default)
     check(notesPlayed(0x99, Drum.kick.gmNote, 100) == [Drum.kick.gmNote], "GM drum note plays the kit")
     check(notesPlayed(0x99, Drum.brushSweep.gmNote, 100) == [Drum.brushSweep.gmNote], "note 88 plays the brush sweep")
+    // Mute Drum Sound: no drum audio, the hit still goes to MIDI out.
+    func hitPeak() -> (Float, Set<UInt8>) {
+        let notes = notesPlayed(0x99, Drum.snare.gmNote, 110)
+        var peak: Float = 0
+        for _ in 0..<12 {
+            engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            for i in 0..<frames { peak = max(peak, abs(L[i]), abs(R[i])) }
+        }
+        return (peak, notes)
+    }
+    let (loud, _) = hitPeak()
+    engine.setParameter(.drumsMute, 1)
+    for _ in 0..<40 { engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    let (mutedHit, mutedNotes) = hitPeak()
+    engine.setParameter(.drumsMute, 0)
+    check(loud > 0.01 && mutedHit < loud * 0.01, "Mute Drum Sound silences the drums (\(mutedHit) vs \(loud))")
+    check(mutedNotes == [Drum.snare.gmNote], "muted drums still send MIDI")
+    check(engine.parameter(.midiDrumChannel) == 10 && engine.parameter(.midiBassChannel) == 2,
+          "MIDI out defaults: drums on channel 10, bass on 2")
+    engine.setParameter(.midiBassChannel, 20)
+    check(engine.parameter(.midiBassChannel) == 16, "MIDI channel clamps to 16")
+    engine.setParameter(.midiBassChannel, 2)
     check(notesPlayed(0x90, 6, 100) == accentNotes, "note 6 is the accent")
     var snareAccent = MIDIMappings.default
     snareAccent.assign(MIDITrigger(kind: .note, number: Drum.snare.gmNote), to: .accent)
@@ -1251,7 +1273,8 @@ do {
     let planFiles = plan.groups.first?.files.compactMap { try? MIDIDrumFile(data: $0.data, name: $0.name) } ?? []
     check(plan.groups.count == 1 && plan.skipped.isEmpty
           && MIDISongImporter.layout(for: planFiles)?.parts.map(\.bass) == ["Groove 1 Bass.mid"], "folder import with a bass file")
-    // Mix Song bass bus: multi-out carries the bass when the track is playing.
+    // Mix Song bass bus: on its own output the bass plays there and leaves the main mix.
+    engine.setOwnOutput(.bass, true)
     engine.setParameter(.bassMute, 0)
     engine.setParameter(.bassVolume, 0.8)
     engine.setParameter(.song, Float(bassOnly))
@@ -1259,7 +1282,7 @@ do {
     engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
     engine.synth.reset(); engine.bass.reset()
     engine.send(.start)
-    var busPeak: Float = 0
+    var busPeak: Float = 0, mainPeak: Float = 0
     let busL = UnsafeMutablePointer<Float>.allocate(capacity: frames)
     let busR = UnsafeMutablePointer<Float>.allocate(capacity: frames)
     defer { busL.deallocate(); busR.deallocate() }
@@ -1268,8 +1291,17 @@ do {
         engine.renderBus(MixBus.bass.rawValue, frames: frames, left: busL, right: busR,
                          sampleTime: Float64(b * frames), hostTempo: nil, hostPlaying: nil)
         for i in 0..<frames { busPeak = max(busPeak, abs(busL[i]), abs(busR[i])) }
+        engine.renderBus(MixBus.main.rawValue, frames: frames, left: busL, right: busR,
+                         sampleTime: Float64(b * frames), hostTempo: nil, hostPlaying: nil)
+        for i in 0..<frames { mainPeak = max(mainPeak, abs(busL[i]), abs(busR[i])) }
     }
     check(busPeak > 0.02, "bass MixBus has signal (peak \(busPeak))")
+    // Padding outputs past PedalBeat's own (Logic's 25 stereo outputs) stay silent.
+    busL.update(repeating: 1, count: frames)
+    engine.renderBus(MixBus.count + 2, frames: frames, left: busL, right: busR,
+                     sampleTime: Float64(9_999 * frames), hostTempo: nil, hostPlaying: nil)
+    check((0..<frames).allSatisfy { busL[$0] == 0 && busR[$0] == 0 }, "padding output silent")
+    check(mainPeak < 1e-6, "bass on its own output: not in the main mix (peak \(mainPeak))")
     check(engine.bassChannelLevel() > 0, "bass mixer meter lit")
     // Switched off mid-note, the bass multi-out goes silent too.
     engine.setParameter(.bassOn, 0)
@@ -1283,6 +1315,22 @@ do {
     }
     check(busPeak < 1e-6, "bass off: bass MixBus silent (peak \(busPeak))")
     engine.setParameter(.bassOn, 1)
+    // Back in the main mix: the bass output stays silent.
+    engine.setOwnOutput(.bass, false)
+    engine.synth.reset(); engine.bass.reset()
+    engine.send(.stop); engine.send(.start)
+    busPeak = 0; mainPeak = 0
+    for b in 0..<Int(1.5 * sr / Double(frames)) {
+        let t = Float64((busStart + 100 + b) * frames)
+        engine.beginRender()
+        engine.renderBus(MixBus.bass.rawValue, frames: frames, left: busL, right: busR,
+                         sampleTime: t, hostTempo: nil, hostPlaying: nil)
+        for i in 0..<frames { busPeak = max(busPeak, abs(busL[i]), abs(busR[i])) }
+        engine.renderBus(MixBus.main.rawValue, frames: frames, left: busL, right: busR,
+                         sampleTime: t, hostTempo: nil, hostPlaying: nil)
+        for i in 0..<frames { mainPeak = max(mainPeak, abs(busL[i]), abs(busR[i])) }
+    }
+    check(busPeak < 1e-6 && mainPeak > 0.02, "bass in the main mix: own output silent (\(busPeak), main \(mainPeak))")
     engine.send(.stop)
     print(String(format: "Bass: %.1f dB rms (drum groove %.1f dB); mute, bass switch, fills, transitions, MIDI out, MixBus and import checked",
                  20 * log10(max(on.rms, 1e-9)), 20 * log10(max(drumRMS, 1e-9))))
@@ -2464,7 +2512,8 @@ do {
 //     Maracas are an instrument of their own (GM 70), the shaker is GM 82.
 do {
     check(Drum.fromGM(70) == .maracas && Drum.fromGM(82) == .shaker && Drum.fromGM(69) == .shaker
-          && Drum.shaker.gmNote == 82 && Drum.maracas.gmNote == 70 && MixBus.forDrum(.maracas) == .perc, "maracas and shaker notes")
+          && Drum.shaker.gmNote == 82 && Drum.maracas.gmNote == 70 && MixBus.forDrum(.maracas) == .percussion
+          && MixBus.forDrum(.shaker) == .percussion && MixBus.forDrum(.clap) == .main, "maracas and shaker notes")
     check(PercussionInstrument.maracas.drum == .maracas && PercussionInstrument(pack: "maracas songs") == .maracas, "maracas layers")
     // Old shaker files hold maracas notes too: they stay shaker.
     let shakerMix = try MIDIDrumFile(data: smf([(0, 70), (48, 82), (96, 70)]), name: "Groove A.mid")
@@ -2812,6 +2861,27 @@ do {
     check(energy(l) > 0, "a kit without back strokes plays its shaker for them")
     check(stack([.off, .off, .off]) && energy(l) == 0, "every lane off: silence, no synth shaker")
     check(!stack([.worldEgg, .off, .off]), "a lane whose kit is still loading lets the synth stand in")
+    // Percussion on its own output: the shaker plays only there, not in Main.
+    do {
+        let s = Sampler()
+        s.setSampleRate(44100)
+        s.laneSource = [ShakerSource.worldEgg.rawValue, 0, 0]; s.lanePan = [0, 0, 0]; s.laneGain = [1, 1, 1]
+        s.setLaneKit(0, bits: egg.bits)
+        let buses = (0..<MixBus.count).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: n) }
+        defer { buses.forEach { $0.deallocate() } }
+        for b in buses { b.update(repeating: 0, count: n) }
+        l.update(repeating: 0, count: n); r.update(repeating: 0, count: n)
+        _ = s.triggerShaker(velocity: 1, delay: 0, back: false)
+        var bl = buses, br = buses   // L and R into the same buffer: only where it lands matters
+        bl.withUnsafeMutableBufferPointer { lb in
+            br.withUnsafeMutableBufferPointer { rb in
+                s.render(busesL: lb.baseAddress, busesR: rb.baseAddress, busCount: MixBus.count,
+                         ownMask: 1 << MixBus.percussion.rawValue, left: l, right: r, frames: n)
+            }
+        }
+        check(energy(buses[MixBus.percussion.rawValue]) > 0 && energy(l) == 0 && energy(r) == 0
+              && energy(buses[MixBus.bass.rawValue]) == 0, "shaker on the Percussion output: only there")
+    }
     print("Shaker stack checked")
 } catch { check(false, "shaker stack tests threw \(error)") }
 

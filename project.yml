@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
     DEVELOPMENT_TEAM: C9LBGZNZ6P
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
@@ -55,7 +55,7 @@ targetTemplates:
                 type: aumu
                 subtype: pdbt
                 # Bump on bus / channel-capability changes so Logic re-validates the AU.
-                version: 65537
+                version: 65541
                 sandboxSafe: true
                 factoryFunction: $(PRODUCT_MODULE_NAME).AudioUnitViewController
                 tags:
@@ -67,7 +67,7 @@ targetTemplates:
                 manufacturer: PdBt
                 type: aumf
                 subtype: pdbf
-                version: 65537
+                version: 65541
                 sandboxSafe: true
                 factoryFunction: $(PRODUCT_MODULE_NAME).AudioUnitViewController
                 tags:
@@ -125,6 +125,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.usb: true
+        # The Side Chain input (Audio settings) for Bass Follow.
+        com.apple.security.device.audio-input: true
         # Songs and kits the PedalBeat installers put in place (InstalledContent).
         com.apple.security.temporary-exception.files.absolute-path.read-only:
           - "/Library/Application Support/PedalBeat/"
@@ -139,7 +141,7 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
-        NSMicrophoneUsageDescription: "PedalBeat doesn't record audio; this is required by the audio engine."
+        NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
 
   PedalBeatAU-macOS:
     templates: [AUExtension]
@@ -261,6 +263,7 @@ targets:
               public.filename-extension: [pbkit]
         UIBackgroundModes: [audio]
         NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in MIDI Settings."
+        NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait

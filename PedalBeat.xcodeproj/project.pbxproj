@@ -33,6 +33,7 @@
 		3458DC11052EB3ED479E1BD9 /* ChordPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */; };
 		36ABF2F4B59A56B8923A162B /* SampleKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D96DB03A8626D986BC7989 /* SampleKit.swift */; };
 		3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE1CC96F51187EDDC4608FD /* ContentPack.swift */; };
+		37CDDA04E80F77A2E19A9CC4 /* PedalBeatHostUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */; };
 		3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		3AD47CEDBD2931DB9662CCB1 /* libonnxruntime.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */; };
 		3CA031F6BD568C8A79EA0545 /* SolititoChord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */; };
@@ -45,6 +46,7 @@
 		50DFBCB47DAF6159B0E9ECCA /* SongChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E25748B16910C49DAC3541 /* SongChords.swift */; };
 		527975B572BAD050567E0FA8 /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		5387DB600088B2BC697DB6FC /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
+		539BCABD0DE1B17772BFA93A /* AudioIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */; };
 		5453FB642C0350283814CCD2 /* BassSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6B3BC3B58821D01C8A859C /* BassSection.swift */; };
 		602F6091545A9141D454B360 /* MIDIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43DF6A410CDC471080E98F64 /* MIDIControl.swift */; };
 		6F3F2EBBA9F4EFED7ABEF9E1 /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
@@ -57,12 +59,14 @@
 		8405ECADDE6A3F88D81C9BCA /* FactoryLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CBF9EE074D2082860F6E85 /* FactoryLibrary.swift */; };
 		849DE81C615E7548146F529A /* BassSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B460CA4E267295434D1E14E /* BassSynth.swift */; };
 		87050EAAE81305AFCC38062D /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
+		93082E3BC8E5D5F6998E778E /* AudioIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */; };
 		938D2498CB814B880899103D /* PedalBeatAU-macOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B61EE7B91181D0E205CD5270 /* PedalBeatAU-macOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		96C48D4E759CB99DBD9F3B65 /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
 		9DD6BC9D99F46CD2AB3B70AF /* ChordML.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */; };
 		9FFBA037D46622683817CB7B /* PatternDSL.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1CF70D63C9BA2BA732C630E /* PatternDSL.swift */; };
 		A36D45E43B8D9DD8855F10B0 /* ShakerStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */; };
 		A4300E5BEDDDA9290522CE3C /* ChordMLWeights+Trained.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */; };
+		A4F0BB73CF928C70BBD03F61 /* PedalBeatHostUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */; };
 		A9371C3A210A786FF0D3B47E /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
 		AAD574C92E87C0FBB4012EB2 /* BassFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */; };
 		AC9B77D4BDED088113327B37 /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
@@ -161,6 +165,7 @@
 		2E7DA613164442F53BAF50B2 /* PedalBeatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatApp.swift; sourceTree = "<group>"; };
 		32D96DB03A8626D986BC7989 /* SampleKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleKit.swift; sourceTree = "<group>"; };
 		33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordDetector.swift; sourceTree = "<group>"; };
+		3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioIO.swift; sourceTree = "<group>"; };
 		3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordML.swift; sourceTree = "<group>"; };
 		3F7C8977294FA631FD0EE940 /* onnxruntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = onnxruntime.xcframework; path = ThirdParty/onnxruntime/ios/onnxruntime.xcframework; sourceTree = "<group>"; };
 		4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassFollow.swift; sourceTree = "<group>"; };
@@ -174,6 +179,7 @@
 		8B460CA4E267295434D1E14E /* BassSynth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassSynth.swift; sourceTree = "<group>"; };
 		9A6B3BC3B58821D01C8A859C /* BassSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassSection.swift; sourceTree = "<group>"; };
 		A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatAudioUnit.swift; sourceTree = "<group>"; };
+		A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatHostUnit.swift; sourceTree = "<group>"; };
 		A4226508DB2BF382654F7690 /* Drum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drum.swift; sourceTree = "<group>"; };
 		AE8DAC52DCDBF415A6C1C32A /* SongIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongIndex.swift; sourceTree = "<group>"; };
 		B1CF70D63C9BA2BA732C630E /* PatternDSL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatternDSL.swift; sourceTree = "<group>"; };
@@ -336,8 +342,10 @@
 			isa = PBXGroup;
 			children = (
 				D3B84A81CB1402E12D709690 /* Assets.xcassets */,
+				3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */,
 				C24F25298BB0AF37923AEF31 /* HostModel.swift */,
 				2E7DA613164442F53BAF50B2 /* PedalBeatApp.swift */,
+				A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -674,8 +682,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				539BCABD0DE1B17772BFA93A /* AudioIO.swift in Sources */,
 				0852AE0AF6B4D37593A3B6D2 /* HostModel.swift in Sources */,
 				C29C7BDA1DD3F643946C08A1 /* PedalBeatApp.swift in Sources */,
+				A4F0BB73CF928C70BBD03F61 /* PedalBeatHostUnit.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -775,8 +785,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				93082E3BC8E5D5F6998E778E /* AudioIO.swift in Sources */,
 				2A584311B4362D58540B9BD8 /* HostModel.swift in Sources */,
 				CDEFE6F3F807F57C0838CC2B /* PedalBeatApp.swift in Sources */,
+				37CDDA04E80F77A2E19A9CC4 /* PedalBeatHostUnit.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -878,7 +890,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = C9LBGZNZ6P;
@@ -1005,7 +1017,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = C9LBGZNZ6P;

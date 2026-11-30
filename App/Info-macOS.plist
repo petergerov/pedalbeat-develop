@@ -23,7 +23,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>PedalBeat doesn't record audio; this is required by the audio engine.</string>
+	<string>PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

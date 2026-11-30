@@ -81,7 +81,15 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          /// Bass Follow: change the bass on the beats the song's chord chart predicts (default on).
          followPredict,
          /// The bass line (`BassLineChoice`): 0 Auto, 1 Simple, 2 Advanced. Kept per song.
-         bassLine
+         bassLine,
+         /// The channels on their own output (bit n = `MixBus(rawValue: n)`; Main's bit unused). A channel
+         /// on its own output leaves the main mix; hosts put plugins on that output.
+         ownOutputs,
+         /// MIDI out channels for the drums (default 10) and the bass (default 2); 0 = not sent.
+         midiDrumChannel, midiBassChannel,
+         /// Mutes the drum and percussion sounds; their notes still go out on MIDI (another drum
+         /// plugin plays them).
+         drumsMute
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -193,6 +201,15 @@ public final class DrumEngine: @unchecked Sendable {
     public let followPredict = AtomicInt(1)
     /// The bass line choice (`BassLineChoice`), kept per song like the root.
     public let bassLine = AtomicInt(0)
+    /// `ParamAddress.ownOutputs`: bit n = `MixBus` n plays only on its own output.
+    public let ownOutputs = AtomicInt(0)
+    /// MIDI out channels (1…16; 0 = not sent) and the drum sound mute (`ParamAddress`).
+    public let midiDrumChannel = AtomicInt(10)
+    public let midiBassChannel = AtomicInt(2)
+    public let drumsMute = AtomicInt(0)
+    public static let midiChannelMax = 16
+    /// False for a single-output unit (the Music Effect): every channel stays in the main mix.
+    public var multiOut = true
     private let songBassLines: UnsafeMutablePointer<Int8>
     /// The line playing now is the simple one (UI).
     private let simpleBassPub = AtomicInt(0)
@@ -220,6 +237,12 @@ public final class DrumEngine: @unchecked Sendable {
     private var busL: UnsafeMutablePointer<UnsafeMutablePointer<Float>>!
     private var busR: UnsafeMutablePointer<UnsafeMutablePointer<Float>>!
     private var lpL: Float = 0, lpR: Float = 0
+    /// Kit tone filter state per own output (L, R per `MixBus`).
+    private let busLP: UnsafeMutablePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 2 * MixBus.count)
+        p.initialize(repeating: 0, count: 2 * MixBus.count)
+        return p
+    }()
     private var wasHostPlaying = false
 
     /// So the next host-playing edge can start the drums (e.g. after allocate while Logic is already rolling).
@@ -284,6 +307,7 @@ public final class DrumEngine: @unchecked Sendable {
         scratchL.deallocate(); scratchR.deallocate()
         channelMeter.deallocate()
         channelHold.deallocate()
+        busLP.deallocate()
         clockEvents.deallocate()
     }
 
@@ -297,7 +321,7 @@ public final class DrumEngine: @unchecked Sendable {
         busL = .allocate(capacity: MixBus.count)
         busR = .allocate(capacity: MixBus.count)
         for i in 0..<MixBus.count {
-            if i == MixBus.master.rawValue {
+            if i == MixBus.main.rawValue {
                 busL[i] = scratchL
                 busR[i] = scratchR
             } else {
@@ -311,7 +335,7 @@ public final class DrumEngine: @unchecked Sendable {
 
     private func freeBuses() {
         guard busL != nil else { return }
-        for i in 0..<MixBus.count where i != MixBus.master.rawValue {
+        for i in 0..<MixBus.count where i != MixBus.main.rawValue {
             busL[i].deallocate(); busR[i].deallocate()
         }
         busL.deallocate(); busR.deallocate()
@@ -486,6 +510,11 @@ public final class DrumEngine: @unchecked Sendable {
         case .followKey:
             followKey.value = min(max(Int(value.rounded()), 0), 12)
             setFollowRoot(followKey.value, forSong: songParam.value)
+        case .ownOutputs:
+            ownOutputs.value = min(max(Int(value.rounded()), 0), Self.ownOutputsMax)
+        case .midiDrumChannel: midiDrumChannel.value = min(max(Int(value.rounded()), 0), Self.midiChannelMax)
+        case .midiBassChannel: midiBassChannel.value = min(max(Int(value.rounded()), 0), Self.midiChannelMax)
+        case .drumsMute: drumsMute.value = value >= 0.5 ? 1 : 0
         }
     }
 
@@ -531,7 +560,27 @@ public final class DrumEngine: @unchecked Sendable {
         case .followKey: Float(followKey.value)
         case .followPredict: Float(followPredict.value)
         case .bassLine: Float(bassLine.value)
+        case .ownOutputs: Float(ownOutputs.value)
+        case .midiDrumChannel: Float(midiDrumChannel.value)
+        case .midiBassChannel: Float(midiBassChannel.value)
+        case .drumsMute: Float(drumsMute.value)
         }
+    }
+
+    /// Largest `ownOutputs` value (every channel's bit).
+    public static let ownOutputsMax = (1 << MixBus.count) - 1
+
+    /// True when `bus` plays only on its own output (never for Main, or a single-output unit).
+    public func isOwnOutput(_ bus: MixBus) -> Bool {
+        multiOut && bus != .main && (ownOutputs.value >> bus.rawValue) & 1 == 1
+    }
+
+    /// Puts `bus` on its own output (`true`) or back in the main mix.
+    public func setOwnOutput(_ bus: MixBus, _ own: Bool) {
+        guard bus != .main else { return }
+        let bit = 1 << bus.rawValue
+        let v = ownOutputs.value
+        setParameter(.ownOutputs, Float(own ? v | bit : v & ~bit))
     }
 
     /// UI: Bass Follow listens for the root of the next note or chord played (sets `followKey`).
@@ -645,6 +694,8 @@ public final class DrumEngine: @unchecked Sendable {
     public func beginRender() {
         sequencerLock.lock()
         sequencer.beginBuffer()
+        // Before this buffer's MIDI: a note played live follows the mute too.
+        sequencer.drumsMuted = drumsMute.value == 1
         clockCount = 0
         while let c = commands.pop() { sequencer.handle(c) }
         sequencerLock.unlock()
@@ -663,13 +714,19 @@ public final class DrumEngine: @unchecked Sendable {
         !(sampleTime == lastBusRenderTime && frames == lastBusRenderFrames && !sampleTime.isNaN)
     }
 
-    /// Ensures all MixBus buffers are filled for this host render cycle, then copies `bus` out.
+    /// Ensures all MixBus buffers are filled for this host render cycle, then copies `bus` out
+    /// (silence for a bus past `MixBus.count`).
     public func renderBus(_ bus: Int, frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
                           sampleTime: Float64, hostTempo: Double?, hostPlaying: Bool?) {
         _ = renderAllBuses(frames: frames, sampleTime: sampleTime, hostTempo: hostTempo, hostPlaying: hostPlaying)
-        let b = min(max(bus, 0), MixBus.count - 1)
-        left.update(from: busL[b], count: frames)
-        right.update(from: busR[b], count: frames)
+        // Outputs past PedalBeat's own (padding for hosts) are silent.
+        guard bus >= 0, bus < MixBus.count else {
+            left.update(repeating: 0, count: frames)
+            right.update(repeating: 0, count: frames)
+            return
+        }
+        left.update(from: busL[bus], count: frames)
+        right.update(from: busR[bus], count: frames)
     }
 
     /// Renders master + subgroups into internal bus buffers. Returns false if `frames` is too large.
@@ -749,6 +806,7 @@ public final class DrumEngine: @unchecked Sendable {
         sequencer.swing = Double(swing.value) / 100
         sequencer.fillOrder = fillOrder.value
         sequencer.humanize = Double(humanize.value) / 100
+        sequencer.drumsMuted = drumsMute.value == 1
         sequencer.percGain = percVolume.value
         var bpm = Double(tempo.value)
         if hostSync.value == 1, let ht = hostTempo, ht > 0 { bpm = ht }
@@ -763,6 +821,8 @@ public final class DrumEngine: @unchecked Sendable {
 
         synth.sampler.beatFrames = sampleRate * 60 / max(bpm, 1)
         let bassGain: Float = (bassOn.value == 0 || bassMute.value == 1) ? 0 : bassVolume.value
+        let ownMask = multiOut ? ownOutputs.value & ~1 : 0
+        let ownBass = (ownMask >> MixBus.bass.rawValue) & 1 == 1
         let chunk = 64
         var done = 0
         while done < frames {
@@ -778,12 +838,12 @@ public final class DrumEngine: @unchecked Sendable {
             chunkL.withUnsafeMutableBufferPointer { lBuf in
                 chunkR.withUnsafeMutableBufferPointer { rBuf in
                     synth.render(busesL: lBuf.baseAddress, busesR: rBuf.baseAddress, busCount: MixBus.count,
-                                 left: scratchL + done, right: scratchR + done, frames: n)
+                                 ownMask: ownMask, left: scratchL + done, right: scratchR + done, frames: n)
                 }
             }
             let b = MixBus.bass.rawValue
-            bass.render(left: scratchL + done, right: scratchR + done, frames: n, gain: bassGain,
-                        busLeft: busL[b] + done, busRight: busR[b] + done)
+            bass.render(left: (ownBass ? busL[b] : scratchL) + done, right: (ownBass ? busR[b] : scratchR) + done,
+                        frames: n, gain: bassGain)
             done += n
         }
 
@@ -802,13 +862,21 @@ public final class DrumEngine: @unchecked Sendable {
             scratchL[i] = l; scratchR[i] = r
             peak = max(peak, abs(l), abs(r))
         }
-        // Soft-clip subgroups with the same master volume so inserts sit at a usable level.
-        for b in 1..<MixBus.count {
+        // Own outputs: the same tone filter, volume and soft clip as the main mix (the others are silent).
+        for b in 1..<MixBus.count where (ownMask >> b) & 1 == 1 {
             let bl = busL[b], br = busR[b]
+            var fl = busLP[2 * b], fr = busLP[2 * b + 1]
             for i in 0..<frames {
-                bl[i] = softClip(bl[i] * vol)
-                br[i] = softClip(br[i] * vol)
+                var l = bl[i], r = br[i]
+                if lpCoef < 1 {
+                    fl += lpCoef * (l - fl); fr += lpCoef * (r - fr)
+                    l = fl; r = fr
+                }
+                l = softClip(l * vol); r = softClip(r * vol)
+                bl[i] = l; br[i] = r
+                peak = max(peak, abs(l), abs(r))
             }
+            busLP[2 * b] = fl; busLP[2 * b + 1] = fr
         }
         levelMeter = max(peak, levelMeter * 0.85)
         // Channel meters: instant attack, ~350 ms peak hold, ~1.2 s for a 20 dB fall.

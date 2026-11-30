@@ -94,9 +94,11 @@ struct MIDISettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingProgramChangeInfo = false
     @State private var showingBluetooth = false
+    @ObservedObject private var model: PedalViewModel
 
-    init(engine: DrumEngine) {
-        _midi = StateObject(wrappedValue: MIDISettingsModel(engine: engine))
+    init(model: PedalViewModel) {
+        self.model = model
+        _midi = StateObject(wrappedValue: MIDISettingsModel(engine: model.engine))
     }
 
     var body: some View {
@@ -144,6 +146,8 @@ struct MIDISettingsView: View {
                 } footer: {
                     Text("PedalBeat responds to the MIDI that reaches the plugin. In Loopy Pro, AUM or a DAW, route your controller to PedalBeat; the PedalBeat app listens to every device.")
                 }
+
+                MIDIOutSection(model: model)
 
                 Section {
                     Button("Reset to Defaults") { midi.resetToDefaults() }
@@ -233,3 +237,41 @@ private struct BluetoothMIDIView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CABTMIDICentralViewController, context: Context) {}
 }
 #endif
+
+/// MIDI out: which channels the drums and the bass go out on, the drum sound mute, MIDI Clock.
+/// Kept with the project (host parameters), unlike the mappings above.
+private struct MIDIOutSection: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        Section {
+            channelPicker("Drums", value: model.midiDrumChannel) {
+                model.midiDrumChannel = $0
+                model.set(.midiDrumChannel, Double($0))
+            }
+            channelPicker("Bass", value: model.midiBassChannel) {
+                model.midiBassChannel = $0
+                model.set(.midiBassChannel, Double($0))
+            }
+            Toggle("Mute Drum Sound", isOn: Binding(get: { model.drumsMute }, set: {
+                model.drumsMute = $0
+                model.set(.drumsMute, $0 ? 1 : 0)
+            }))
+            Toggle("MIDI Clock Out", isOn: Binding(get: { model.midiClockOut }, set: {
+                model.midiClockOut = $0
+                model.set(.midiClockOut, $0 ? 1 : 0)
+            }))
+        } header: {
+            Text("MIDI Out")
+        } footer: {
+            Text("PedalBeat's MIDI out sends every drum hit (GM notes) and the bass line, to play another drum plugin or your own bass synth. In the host, route PedalBeat's MIDI out to that instrument. Mute Drum Sound silences PedalBeat's drums and percussion but keeps their notes; the bass has its own Mute. These settings are kept with the project.")
+        }
+    }
+
+    private func channelPicker(_ title: String, value: Int, set: @escaping (Int) -> Void) -> some View {
+        Picker(title, selection: Binding(get: { value }, set: set)) {
+            Text("Off").tag(0)
+            ForEach(1...DrumEngine.midiChannelMax, id: \.self) { Text("Channel \($0)").tag($0) }
+        }
+    }
+}
