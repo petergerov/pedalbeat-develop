@@ -158,14 +158,16 @@ struct SongBrowser: View {
             Picker("", selection: $model.browserMode) {
                 Label("Beats", systemImage: "square.grid.2x2").tag(PedalViewModel.BrowserMode.beats)
                 Label("Songs", systemImage: "music.note.list").tag(PedalViewModel.BrowserMode.songs)
+                Label("Setlist", systemImage: "list.number").tag(PedalViewModel.BrowserMode.setlist)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("Beats: browse grooves by style. Songs: find a popular song and load a matching beat at its tempo.")
+            .help("Beats: browse grooves by style. Songs: find a popular song and load a matching beat at its tempo. Setlist: your song order for a gig.")
 
             switch model.browserMode {
             case .beats: BeatsTab(model: model)
             case .songs: SongsTab(model: model)
+            case .setlist: SetlistTab(model: model)
             }
 
             Button(action: onImport) {
@@ -245,6 +247,7 @@ struct BeatsTab: View {
                                     .id(song.id)
                                     .onTapGesture { model.select(song) }
                                     .contextMenu {
+                                        AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
                                         Button("Mix Song…") { model.mixSong(song) }
                                         if model.isEditedFactorySong(song) {
@@ -362,6 +365,9 @@ struct SongsTab: View {
                                      selected: model.loadedRow == row)
                             .id(row.id)
                             .onTapGesture { model.load(row) }
+                            .contextMenu {
+                                AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: row))
+                            }
                     }
                     if matches.isEmpty {
                         Text("No songs match.").font(.callout).foregroundStyle(Theme.dim)
@@ -1718,7 +1724,7 @@ struct HelpView: View {
                 ForEach(MIDIAction.allCases) { action in
                     GridRow { Text(MIDIMappings.default.triggers[action]?.title ?? "–"); Text(action.title) }
                 }
-                GridRow { Text("Program change"); Text("Select song by number (can be turned off)") }
+                GridRow { Text("Program change"); Text("Select song by number: in the setlist when one is on (can be turned off)") }
                 GridRow { Text("GM drum notes"); Text("Play the kit live (35–82)") }
                 GridRow { Text("Note 88"); Text("Brush sweep (sustained until the next sweep)") }
             }

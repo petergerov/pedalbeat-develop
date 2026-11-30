@@ -10,7 +10,7 @@ final class PedalViewModel: ObservableObject {
     @Published var songs: [SongInfo] = []
     @Published var selectedSong: Int = 0
     @Published var search = ""
-    enum BrowserMode: String, CaseIterable { case beats = "Beats", songs = "Songs" }
+    enum BrowserMode: String, CaseIterable { case beats = "Beats", songs = "Songs", setlist = "Setlist" }
     @Published var browserMode: BrowserMode = .beats
     @Published var songSearch = ""
     /// Genre filter in the Songs tab (nil = all).
@@ -116,6 +116,7 @@ final class PedalViewModel: ObservableObject {
     }
 
     func reloadSongs() {
+        au.applySetlist()   // imports added or removed: setlist songs may have come or gone
         songs = au.library.visibleSongs
         var bb: [String: SongInfo] = [:]
         // Imported .BBS beats, or the built-in ones (an import of the same name wins).
@@ -151,6 +152,7 @@ final class PedalViewModel: ObservableObject {
     /// Live / Setup and Setup's tab from the audio unit (a restored project).
     private func pullViewState() {
         if liveView != au.liveView { liveView = au.liveView }
+        pullSetlists()
         let tab = SetupTab(rawValue: au.setupTab) ?? .drums
         if setupTab != tab { setupTab = tab }
     }
@@ -184,6 +186,139 @@ final class PedalViewModel: ObservableObject {
         shakerFeel = ShakerFeel(rawValue: Int(engine.parameter(.shakerFeel))) ?? .grid
         shakerWidth = Double(engine.parameter(.shakerWidth))
         selectedSong = Int(engine.parameter(.song))
+    }
+
+    // MARK: Setlist
+
+    @Published private(set) var setlists: [Setlist] = []
+    @Published private(set) var activeSetlistID: UUID?
+    var activeSetlist: Setlist? { setlists.first { $0.id == activeSetlistID } }
+    var setlistEntries: [SetlistEntry] { activeSetlist?.entries ?? [] }
+    /// Where the gig is in the setlist (the pedal moves it too: read it in a TimelineView).
+    var setlistPosition: Int { engine.setlistPosition }
+
+    func pullSetlists() {
+        let lists = au.setlists.setlists
+        if setlists != lists { setlists = lists }
+        if activeSetlistID != au.activeSetlistID { activeSetlistID = au.activeSetlistID }
+    }
+
+    /// Plays through `id` (nil: the library order again).
+    func activateSetlist(_ id: UUID?) {
+        au.activeSetlistID = id
+        pullSetlists()
+    }
+
+    func newSetlist(named name: String) {
+        let list = Setlist(name: Self.cleanName(name, fallback: "Setlist \(setlists.count + 1)"))
+        au.setlists.update { $0.append(list) }
+        au.activeSetlistID = list.id
+        engine.setSetlistPosition(0)
+        pullSetlists()
+    }
+
+    func renameSetlist(_ id: UUID, to name: String) {
+        let clean = Self.cleanName(name, fallback: "")
+        guard !clean.isEmpty else { return }
+        changeSetlist(id) { $0.name = clean }
+    }
+
+    func deleteSetlist(_ id: UUID) {
+        if au.activeSetlistID == id { au.activeSetlistID = nil }
+        au.setlists.update { $0.removeAll { $0.id == id } }
+        au.applySetlist()
+        pullSetlists()
+    }
+
+    /// Adds what plays now (the selected beat, or the Songs-tab song with its tempo) at the end.
+    func addCurrentToSetlist() {
+        guard let e = currentSetlistEntry else { return }
+        addToSetlist(e)
+    }
+
+    func addToSetlist(_ e: SetlistEntry) {
+        guard let id = activeSetlistID else { return }
+        changeSetlist(id) { $0.entries.append(e) }
+    }
+
+    func removeFromSetlist(at offsets: IndexSet) {
+        guard let id = activeSetlistID else { return }
+        changeSetlist(id) { $0.entries.remove(atOffsets: offsets) }
+    }
+
+    func moveInSetlist(from source: IndexSet, to destination: Int) {
+        guard let id = activeSetlistID else { return }
+        let pos = setlistPosition
+        let playingEntry = setlistEntries.indices.contains(pos) ? setlistEntries[pos].id : nil
+        changeSetlist(id) { $0.entries.move(fromOffsets: source, toOffset: destination) }
+        // The gig stays on the same song.
+        if let e = playingEntry, let i = setlistEntries.firstIndex(where: { $0.id == e }) { engine.setSetlistPosition(i) }
+    }
+
+    /// Selects setlist song `i` at its tempo; the pedal's Next / Previous Song go on from there.
+    func playSetlistEntry(_ i: Int) {
+        guard setlistEntries.indices.contains(i) else { return }
+        let e = setlistEntries[i]
+        guard let song = au.song(for: e) else {
+            importMessage = "“\(e.title)” is no longer in the library."
+            return
+        }
+        select(song)
+        tempo = min(max(e.tempo, 30), 300)
+        set(.tempo, tempo)
+        engine.setSetlistPosition(i)
+    }
+
+    /// The setlist song `step(delta)` goes to. Off the setlist (a song chosen in Beats or Songs), the
+    /// first step goes back to where the gig was.
+    private func setlistTarget(_ delta: Int) -> Int? {
+        let entries = setlistEntries
+        guard !entries.isEmpty else { return nil }
+        let i = min(max(setlistPosition, 0), entries.count - 1)
+        guard au.song(for: entries[i])?.id == selectedSong else { return i }
+        let j = i + delta
+        return entries.indices.contains(j) ? j : nil
+    }
+
+    /// The setlist song `song` is, when it is the one the gig is at: its title (a Songs-tab song's own,
+    /// not its beat's), position and the setlist's length.
+    func setlistPlace(of song: SongInfo?) -> (title: String, number: Int, count: Int)? {
+        let entries = setlistEntries
+        let i = setlistPosition
+        guard let song, entries.indices.contains(i), au.song(for: entries[i])?.id == song.id else { return nil }
+        return (entries[i].title, i + 1, entries.count)
+    }
+
+    /// The setlist entry for what plays now.
+    var currentSetlistEntry: SetlistEntry? {
+        if let row = loadedRow, let e = setlistEntry(for: row, tempo: tempo) { return e }
+        return currentSong.map { setlistEntry(for: $0, tempo: tempo) }
+    }
+
+    func setlistEntry(for song: SongInfo, tempo: Double? = nil) -> SetlistEntry {
+        let parts = song.name.components(separatedBy: " · ")
+        return SetlistEntry(key: song.key, tempo: tempo ?? song.tempo, title: parts.last ?? song.name,
+                            subtitle: parts.count > 1 ? parts.dropLast().joined(separator: " · ") : song.genre)
+    }
+
+    /// A Songs-tab song as `load` plays it: its beat (with the song's bass and percussion on a .BBS
+    /// beat) at the song's tempo.
+    func setlistEntry(for row: SongRow, tempo: Double? = nil) -> SetlistEntry? {
+        guard let (beat, _, original, extras) = resolve(row) else { return nil }
+        let bpm = tempo ?? SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: beat.tempo, ownDrums: original)
+        return SetlistEntry(key: beat.key, layerKey: original ? nil : extras?.key, tempo: min(max(bpm, 30), 300),
+                            title: row.entry.title, subtitle: row.entry.artist)
+    }
+
+    private func changeSetlist(_ id: UUID, _ change: (inout Setlist) -> Void) {
+        au.setlists.update(id: id, change)
+        au.applySetlist()
+        pullSetlists()
+    }
+
+    private static func cleanName(_ s: String, fallback: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? fallback : String(t.prefix(60))
     }
 
     // MARK: Percussion
@@ -439,15 +574,22 @@ final class PedalViewModel: ObservableObject {
         }
     }
 
-    /// The song `step(delta)` would select (nil at either end of the list).
-    func song(step delta: Int) -> SongInfo? {
+    /// The name of the song `step(delta)` would select (nil at either end): the setlist's when one is on.
+    func stepTitle(_ delta: Int) -> String? {
+        if let j = setlistTarget(delta) { return setlistEntries[j].title }
+        if !setlistEntries.isEmpty { return nil }
         let list = genres.flatMap(\.1)
         guard let i = list.firstIndex(where: { $0.id == selectedSong }) else { return nil }
         let j = i + delta
-        return list.indices.contains(j) ? list[j] : nil
+        return list.indices.contains(j) ? list[j].name.components(separatedBy: " · ").last : nil
     }
 
+    /// Previous / next song: through the active setlist, else the library list.
     func step(_ delta: Int) {
+        if !setlistEntries.isEmpty {
+            if let j = setlistTarget(delta) { playSetlistEntry(j) }
+            return
+        }
         let list = genres.flatMap(\.1)
         guard let i = list.firstIndex(where: { $0.id == selectedSong }) else {
             if let f = list.first { select(f) }

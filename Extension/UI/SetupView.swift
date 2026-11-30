@@ -367,10 +367,10 @@ struct SongBar: View {
         return HStack(spacing: 8) {
             HStack(spacing: 2) {
                 Button { model.step(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 16) }
-                    .help("Previous song")
+                    .help("Previous song (in the setlist when one is on)")
                     .accessibilityLabel("Previous song")
                 Button { model.step(1) } label: { Image(systemName: "forward.end.fill").frame(width: 16) }
-                    .help("Next song")
+                    .help("Next song (in the setlist when one is on)")
                     .accessibilityLabel("Next song")
             }
             if let s = model.currentSong {

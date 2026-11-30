@@ -137,9 +137,10 @@ private struct LiveDisplay: View {
     var body: some View {
         let playing = status.song >= 0 && status.state != .stopped ? model.au.library.song(at: status.song) : nil
         let shown = playing ?? model.currentSong
+        let place = model.setlistPlace(of: shown)
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             HStack(alignment: .center) {
-                Text(Self.title(shown))
+                Text(place?.title ?? Self.title(shown))
                     .font(.system(size: compact ? 28 : 40, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Spacer()
@@ -166,6 +167,12 @@ private struct LiveDisplay: View {
                         .frame(width: compact ? 20 : 28, height: compact ? 20 : 28)
                 }
                 Spacer()
+                if let place {
+                    Text("SET \(place.number)/\(place.count)")
+                        .font(.system(size: compact ? 14 : 18, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.lcdText.opacity(0.7))
+                        .accessibilityLabel("Setlist song \(place.number) of \(place.count)")
+                }
                 if status.state != .stopped {
                     Text("BAR \(status.bar + 1)/\(max(status.barsInPattern, 1))")
                         .font(.system(size: compact ? 16 : 20, weight: .bold, design: .monospaced))
@@ -240,9 +247,13 @@ private struct LiveSongButton: View {
     var minHeight: CGFloat = 88
 
     var body: some View {
-        let song = model.song(step: delta)
-        let name = song?.name.components(separatedBy: " · ").last
-        Button { model.step(delta) } label: {
+        // Refreshed with the pedal: it moves through the setlist too.
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in button }
+    }
+
+    private var button: some View {
+        let name = model.stepTitle(delta)
+        return Button { model.step(delta) } label: {
             VStack(spacing: 6) {
                 Image(systemName: delta < 0 ? "backward.end.fill" : "forward.end.fill").font(.system(size: 26))
                 Text(name ?? "—")
@@ -252,7 +263,7 @@ private struct LiveSongButton: View {
             .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity)
         }
         .buttonStyle(PanelButtonStyle())
-        .disabled(song == nil)
+        .disabled(name == nil)
         .accessibilityLabel(delta < 0 ? "Previous song" : "Next song")
         .accessibilityValue(name ?? "none")
     }
@@ -304,7 +315,7 @@ private struct MiniDisplay: View {
         let shown = playing ?? model.currentSong
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                Text(shown?.name.components(separatedBy: " · ").last ?? "—")
+                Text(model.setlistPlace(of: shown)?.title ?? shown?.name.components(separatedBy: " · ").last ?? "—")
                     .font(.system(size: 22, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Spacer(minLength: 4)

@@ -205,7 +205,7 @@ private struct ProgramChangeInfo: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Program Change Selects Song").font(.headline)
-                Text("Jump straight to a song: Program Change 0 selects the first song in PedalBeat's list, 1 the second, and so on. While a song plays, the new one takes over at the next bar.")
+                Text("Jump straight to a song: Program Change 0 selects the first song in PedalBeat's list, 1 the second, and so on. With a setlist on (Setlist in the song list), they select the setlist's songs, each at its tempo. While a song plays, the new one takes over at the next bar.")
                 Text("Turn it off if your controller or Loopy Pro sends Program Changes for something else, such as plugin presets — otherwise songs change unexpectedly. A Program Change you assign to an action with Learn always does that action.")
                 Text("Many devices count from 1: their \"Program 1\" arrives as Program Change 0. Last Received shows what really arrives.")
                     .foregroundStyle(.secondary)

@@ -90,6 +90,25 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public let engine = DrumEngine()
     public let library: SongLibrary
     public let kits: KitManager
+    /// The user's setlists (shared by the app and every host), next to the user library.
+    public let setlists = SetlistStore(url: PedalBeatAudioUnit.libraryFolder.appendingPathComponent("setlists.json"))
+    /// The setlist Next / Previous Song follow (nil = the library order). Kept with the project; a new
+    /// instance starts with the one used last.
+    public var activeSetlistID: UUID? = PedalBeatAudioUnit.lastActiveSetlist {
+        didSet {
+            guard activeSetlistID != oldValue else { return }
+            PedalBeatAudioUnit.lastActiveSetlist = activeSetlistID
+            applySetlist()
+            onViewStateChange?()
+        }
+    }
+    static let libraryFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("PedalBeat/Library")
+    private static let lastSetlistDefaultsKey = "pedalbeat.lastActiveSetlist"
+    private static var lastActiveSetlist: UUID? {
+        get { UserDefaults.standard.string(forKey: lastSetlistDefaultsKey).flatMap(UUID.init(uuidString:)) }
+        set { UserDefaults.standard.set(newValue?.uuidString ?? "", forKey: lastSetlistDefaultsKey) }
+    }
 
     private var outputBuses: [AUAudioUnitBus] = []
     private var _outputBusses: AUAudioUnitBusArray!
@@ -141,8 +160,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             let n = library.loadContentPack(at: pack)
             Self.log.notice("Song pack \(pack.lastPathComponent, privacy: .public): \(n) songs in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
         }
-        library.useUserLibrary(at: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PedalBeat/Library/imports.plist"))
+        library.useUserLibrary(at: Self.libraryFolder.appendingPathComponent("imports.plist"))
         guitarOnMainInput = componentDescription.componentType == kAudioUnitType_MusicEffect
         engine.multiOut = !guitarOnMainInput
         try super.init(componentDescription: componentDescription, options: options)
@@ -183,6 +201,28 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         engine.setMIDIMappings(.load())
         NotificationCenter.default.addObserver(self, selector: #selector(midiMappingsChanged),
                                                name: MIDIMappings.didChange, object: nil)
+        if setlists.setlist(id: activeSetlistID) == nil { activeSetlistID = nil }
+        applySetlist()
+    }
+
+    // MARK: Setlist
+
+    public var activeSetlist: Setlist? { setlists.setlist(id: activeSetlistID) }
+
+    /// The library song a setlist entry plays (a Songs-tab song with a .BBS beat is built here, as
+    /// the Songs tab does). Nil when it is no longer in the library.
+    public func song(for entry: SetlistEntry) -> SongInfo? {
+        guard let i = library.index(forKey: entry.key), let base = library.song(at: i) else { return nil }
+        guard let layerKey = entry.layerKey else { return base }
+        guard let j = library.index(forKey: layerKey), let layer = library.song(at: j) else { return base }
+        return library.beat(base, withBassAndPercussionOf: layer) ?? base
+    }
+
+    /// Hands the active setlist to the engine (after a change to it, to the library, or another one
+    /// was chosen), so the pedal and MIDI follow it even with the plugin window closed.
+    public func applySetlist() {
+        let entries = activeSetlist?.entries ?? []
+        engine.setSetlist(entries.map { (song(for: $0)?.id ?? -1, $0.tempo) })
     }
 
     /// MIDI Settings are shared by every project and host, so each instance follows a change.
@@ -523,6 +563,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let followKeyKey = "pedalbeat.followKey"
     private let bassLineKey = "pedalbeat.bassLine"
     private let liveViewKey = "pedalbeat.liveView"
+    /// The active setlist's id ("" = none).
+    private let setlistKey = "pedalbeat.setlistID"
     /// Parameter values by identifier. AUAudioUnit's own copy ("data") is a blob tied to the exact
     /// parameter tree: restoring it after a parameter was added or removed throws an Objective-C
     /// exception in `setFullState` and the plugin crashes. So the project keeps them by name instead.
@@ -562,6 +604,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             state[followKeyKey] = Int(engine.parameter(.followKey))
             state[bassLineKey] = Int(engine.parameter(.bassLine))
             state[liveViewKey] = liveView
+            state[setlistKey] = activeSetlistID?.uuidString ?? ""
             state[setupTabKey] = setupTab
             return state
         }
@@ -601,6 +644,11 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }
+            if let id = s[setlistKey] as? String {
+                let uuid = UUID(uuidString: id)
+                activeSetlistID = setlists.setlist(id: uuid) == nil ? nil : uuid
+            }
+            applySetlist()   // the restored imports may hold setlist songs
         }
     }
 

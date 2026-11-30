@@ -418,12 +418,45 @@ public final class DrumEngine: @unchecked Sendable {
         defer { sequencerLock.unlock() }
         while let c = commands.pop() {
             sequencer.handle(c)
-            if c == PedalCommand.nextSong.rawValue || c == PedalCommand.prevSong.rawValue {
-                songParam.value = sequencer.requestedSong
-            }
+            if c == PedalCommand.nextSong.rawValue || c == PedalCommand.prevSong.rawValue { songStepped() }
         }
         publishPlayStatus()
     }
+
+    /// After Next / Previous Song or a Program Change (sequencer lock held): the song parameter follows,
+    /// and a setlist song brings its tempo (unless the host sets the tempo).
+    private func songStepped() {
+        songParam.value = sequencer.requestedSong
+        guard !sequencer.setlist.isEmpty else { return }
+        let slot = sequencer.setlist[min(max(sequencer.setlistPos, 0), sequencer.setlist.count - 1)]
+        setlistPosPub.value = sequencer.setlistPos
+        if hostSync.value == 0, slot.song == sequencer.requestedSong, slot.tempo > 0 {
+            tempo.value = min(max(slot.tempo, 30), 300)
+        }
+    }
+
+    /// The active setlist: per song its store index (-1 = missing) and tempo. Empty = none.
+    /// Next / Previous Song and Program Change then follow it, also without the plugin window.
+    public func setSetlist(_ slots: [(song: Int, tempo: Double)]) {
+        let new = slots.map { Sequencer.SetlistSlot(song: $0.song, tempo: Float($0.tempo)) }
+        sequencerLock.lock()
+        sequencer.setlist = new
+        sequencer.setlistPos = min(sequencer.setlistPos, max(new.count - 1, 0))
+        setlistPosPub.value = sequencer.setlistPos
+        sequencerLock.unlock()
+    }
+
+    /// The UI chose setlist song `i` (it selects the song and tempo itself).
+    public func setSetlistPosition(_ i: Int) {
+        sequencerLock.lock()
+        sequencer.setlistPos = max(i, 0)
+        setlistPosPub.value = sequencer.setlistPos
+        sequencerLock.unlock()
+    }
+
+    /// Where the gig is in the setlist (read by the UI).
+    public var setlistPosition: Int { setlistPosPub.value }
+    private let setlistPosPub = AtomicInt(0)
 
     private func publishPlayStatus(bpm: Double? = nil) {
         let s = sequencer
@@ -671,7 +704,7 @@ public final class DrumEngine: @unchecked Sendable {
         if let command = midiControl.command(status: status, data1: d1, data2: d2) {
             sequencerLock.lock()
             sequencer.handle(command.rawValue)
-            if command == .nextSong || command == .prevSong { songParam.value = sequencer.requestedSong }
+            if command == .nextSong || command == .prevSong { songStepped() }
             publishPlayStatus()
             sequencerLock.unlock()
             return
@@ -687,7 +720,19 @@ public final class DrumEngine: @unchecked Sendable {
                 sequencerLock.unlock()
             }
         case 0xC0:
-            if midiControl.programChangeSelectsSong, Int(d1) < store.count { songParam.value = Int(d1) }
+            guard midiControl.programChangeSelectsSong else { break }
+            // With a setlist, Program Change n is its song n; else the library's.
+            sequencerLock.lock()
+            if !sequencer.setlist.isEmpty {
+                if Int(d1) < sequencer.setlist.count, sequencer.setlist[Int(d1)].song >= 0 {
+                    sequencer.setlistPos = Int(d1)
+                    sequencer.requestedSong = sequencer.setlist[Int(d1)].song
+                    songStepped()
+                }
+            } else if Int(d1) < store.count {
+                songParam.value = Int(d1)
+            }
+            sequencerLock.unlock()
         default:
             break
         }
