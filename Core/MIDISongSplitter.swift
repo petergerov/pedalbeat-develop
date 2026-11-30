@@ -199,15 +199,16 @@ extension MIDISongSplitter {
     static let layerNotes: [PercussionInstrument: Set<Int>] = [.shaker: [69, 70, 82], .tambourine: [54], .clap: [39]]
 
     /// What a drum hit counts for when bars are compared.
-    enum Voice: Int, CaseIterable { case kick, snare, rim, hat, ride, crash, tom, perc }
-    static let voiceWeight: [Double] = [2, 2, 1, 1, 1, 0.3, 1.5, 0.5]
+    enum Voice: Int, CaseIterable { case kick, snare, rim, hat, openHat, ride, crash, tom, perc }
+    static let voiceWeight: [Double] = [2, 2, 1, 1, 1, 1, 0.3, 1.5, 0.8]
 
     static func voice(_ gm: Int) -> Voice {
         switch gm {
         case 35, 36: .kick
         case 38, 40: .snare
         case 37, 39: .rim
-        case 42, 44, 46: .hat
+        case 42, 44: .hat
+        case 46: .openHat
         case 51, 53, 59: .ride
         case 49, 52, 55, 57: .crash
         case 41, 43, 45, 47, 48, 50: .tom
@@ -398,6 +399,25 @@ extension MIDISongSplitter {
                 for k in 1...2 where i - k >= 0 && musical(i - k) { prev = max(prev, similarity(i, i - k)) }
                 if (busy || busyEnd) && prev < 0.7 && i > 0 { labels[i] = .fill }
             }
+            // Also a fill: the bar before a section start (a crash on the one) that is not the groove, be it busier
+            // or sparser (a break, a stop, an open hat into the crash). "Not the groove": less alike to the bars one,
+            // two or four before than the song's bars usually are to the bar two before.
+            func crashOnOne(_ b: Int) -> Bool { bars[b].contains { MIDISongSplitter.voice($0.gm) == .crash && $0.offset < 60 } }
+            var usual: [Double] = []
+            for i in 2..<n where !bars[i].isEmpty && !bars[i - 2].isEmpty { usual.append(similarity(i, i - 2)) }
+            usual.sort()
+            let typical = usual.isEmpty ? 0.85 : usual[usual.count / 2]
+            let threshold = min(0.92, max(0.6, typical - 0.06))
+            // Only where a crash on the one is rare enough to mark sections (not a crash played every bar).
+            let crashBars = (0..<n).filter(crashOnOne).count
+            let marksSections = Double(crashBars) <= 0.25 * Double(max(1, (0..<n).filter { !bars[$0].isEmpty }.count))
+            for i in 1..<max(1, n - 1) where marksSections && labels[i] == .other && crashOnOne(i + 1) {
+                var ref = 0.0
+                for k in [1, 2, 4] where i - k >= 0 && !bars[i - k].isEmpty && labels[i - k] != .fill {
+                    ref = max(ref, similarity(i, i - k))
+                }
+                if ref < threshold { labels[i] = .fill }
+            }
 
             // 2. Groove families (greedy around medoids, two passes).
             let cands = (0..<n).filter { labels[$0] == .other && musical($0) }
@@ -488,7 +508,7 @@ extension MIDISongSplitter {
             for i in 0..<n where family[i] >= 0 {
                 if chainOf[family[i]] >= 0 { labels[i] = .groove(chainOf[family[i]]) }
             }
-            let parts = chains.count
+            var parts = chains.count
             debug("families \(kept.map { sizes[$0] }) of \(cands.count) groove bars; chains \(chains)")
 
             // 3. Runs of a groove (a fill, an empty or another bar ends a run).
@@ -503,6 +523,74 @@ extension MIDISongSplitter {
                 } else { i += 1 }
             }
             guard !runs.isEmpty else { return nil }
+
+            // 3b. Same drums, other harmony: a groove's runs cut where a section starts (a crash on the one, at
+            // least 4 bars apart) and the sections grouped by their chords. A group of other chords becomes a part
+            // of its own: the same drum groove with the bass and chords of its sections (verse and chorus).
+            if let h = harmony {
+                let beatsPerBar = barTicks / MIDISongSplitter.ppq
+                var sections: [Run] = []
+                for r in runs {
+                    var cut = r.start
+                    for b in (r.start + 1)..<max(r.start + 1, r.end) where marksSections && crashOnOne(b) && b - cut >= 4 && r.end - b >= 4 {
+                        sections.append(Run(family: r.family, start: cut, end: b)); cut = b
+                    }
+                    sections.append(Run(family: r.family, start: cut, end: r.end))
+                }
+                // Long sections (no crash marks the change): 8-bar phrases.
+                sections = sections.flatMap { sec -> [Run] in
+                    guard sec.end - sec.start >= 12 else { return [sec] }
+                    return stride(from: sec.start, to: sec.end, by: 8).map { Run(family: sec.family, start: $0, end: min($0 + 8, sec.end)) }
+                }
+                func chordSim(_ a: Run, _ b: Run) -> Double {
+                    let len = min(a.end - a.start, b.end - b.start, 8) * beatsPerBar
+                    var both = 0, same = 0
+                    for k in 0..<len {
+                        let x = h[min(a.start * beatsPerBar + k, h.count - 1)], y = h[min(b.start * beatsPerBar + k, h.count - 1)]
+                        if x >= 0 && y >= 0 { both += 1; if x == y { same += 1 } }
+                    }
+                    return both < 8 ? 1 : Double(same) / Double(both)
+                }
+                var newParts: [(family: Int, sections: [Int])] = []
+                for f in 0..<parts {
+                    let mine = sections.indices.filter { sections[$0].family == f }
+                    var groups: [[Int]] = []
+                    let total = mine.reduce(0) { $0 + sections[$1].end - sections[$1].start }
+                    if mine.count >= 3 && total >= 16 {
+                        for si in mine {
+                            if let g = groups.indices.max(by: { chordSim(sections[groups[$0][0]], sections[si]) < chordSim(sections[groups[$1][0]], sections[si]) }),
+                               chordSim(sections[groups[g][0]], sections[si]) >= 0.5 {
+                                groups[g].append(si)
+                            } else { groups.append([si]) }
+                        }
+                        // A part comes back (verse, chorus): a group of one section, and beyond the three biggest
+                        // groups, goes to the group it is closest to.
+                        let biggest = Set(groups.indices.sorted { groups[$0].count > groups[$1].count }.prefix(3))
+                        for g in groups.indices.reversed() where groups.count > 1 {
+                            if groups[g].count < 2 || !biggest.contains(g) {
+                                let moved = groups.remove(at: g)
+                                let to = groups.indices.max { chordSim(sections[groups[$0][0]], sections[moved[0]]) < chordSim(sections[groups[$1][0]], sections[moved[0]]) }!
+                                groups[to] += moved
+                            }
+                        }
+                    } else { groups = [mine] }
+                    for g in groups where !g.isEmpty { newParts.append((f, g.sorted())) }
+                }
+                if newParts.count > parts && newParts.count <= SongStore.maxParts {
+                    newParts.sort { sections[$0.sections[0]].start < sections[$1.sections[0]].start }
+                    var newRuns: [Run] = []
+                    for (p, part) in newParts.enumerated() {
+                        for si in part.sections {
+                            newRuns.append(Run(family: p, start: sections[si].start, end: sections[si].end))
+                            for b in sections[si].start..<sections[si].end { labels[b] = .groove(p) }
+                        }
+                    }
+                    debug("harmony: \(parts) drum grooves → \(newParts.count) parts")
+                    chains = newParts.map { chains[$0.family] }
+                    runs = newRuns.sorted { $0.start < $1.start }
+                    parts = newParts.count
+                }
+            }
 
             // 4. Each groove's pattern: period 1, 2 or 4 bars, its most typical occurrence.
             var grooveWindows: [(start: Int, length: Int, dropCrash: Bool)] = []
@@ -533,11 +621,17 @@ extension MIDISongSplitter {
                     }
                     return cnt >= 2 ? sum / Double(cnt) : nil
                 }
+                // The period: bars a period apart differ clearly less (by a fifth or more) than bars one apart, and they
+                // do differ (a tambourine every other bar makes a 2-bar groove, an exact copy each bar a 1-bar one).
                 var period = 1
-                if let l1 = lag(1), let l2 = lag(2), l2 - l1 >= 0.08 { period = 2
-                    if let l4 = lag(4), l4 - l2 >= 0.08 { period = 4 }
+                let m1 = lag(1).map { 1 - $0 }, m2 = lag(2).map { 1 - $0 }, m4 = lag(4).map { 1 - $0 }
+                debug("part \(f): mismatch at 1, 2, 4 bars \(m1 ?? -1), \(m2 ?? -1), \(m4 ?? -1)")
+                if let m1, let m2, m1 >= 0.03, m2 <= 0.8 * m1 {
+                    period = 2
+                    if let m4, m2 >= 0.03, m4 <= 0.8 * m2 { period = 4 }
+                } else if let m1, let m4, m1 >= 0.03, m4 <= 0.64 * m1 {
+                    period = 4
                 }
-                if let l1 = lag(1), let l4 = lag(4), period == 1, l4 - l1 >= 0.12 { period = 4 }
                 while period > 1 && !fr.contains(where: { $0.end - $0.start >= period }) { period /= 2 }
                 var windows: [Int] = []
                 for r in fr { var s = r.start; while s + period <= r.end { windows.append(s); s += period } }
@@ -549,7 +643,6 @@ extension MIDISongSplitter {
                     windows.reduce(0) { $0 + ($1 == a ? 0 : windowSim(a, $1)) } < windows.reduce(0) { $0 + ($1 == b ? 0 : windowSim(b, $1)) }
                 }!
                 // A crash on the one that most occurrences don't have: it marks the section start, not the loop.
-                func crashOnOne(_ b: Int) -> Bool { bars[b].contains { MIDISongSplitter.voice($0.gm) == .crash && $0.offset < 60 } }
                 let withCrash = windows.filter { crashOnOne($0) }.count
                 grooveWindows.append((pick, period, crashOnOne(pick) && Double(withCrash) < 0.6 * Double(windows.count)))
             }
@@ -590,9 +683,12 @@ extension MIDISongSplitter {
             // 7. Percussion layers: an instrument heard in a quarter of the groove bars or more.
             let grooveBars = (0..<n).filter { if case .groove = labels[$0] { return true }; return false }
             var layers: [PercussionInstrument] = []
+            // A clap only when there is a snare too: a clap that is the backbeat itself stays in the drums.
+            let withSnare = grooveBars.filter { count($0, .snare) > 0 }.count
             for inst in [PercussionInstrument.shaker, .tambourine, .clap] {
+                if inst == .clap && Double(withSnare) < 0.5 * Double(grooveBars.count) { continue }
                 let notes = MIDISongSplitter.layerNotes[inst]!
-                let with = grooveBars.filter { b in bars[b].filter { notes.contains($0.gm) }.count >= 2 }.count
+                let with = grooveBars.filter { b in bars[b].contains { notes.contains($0.gm) } }.count
                 if Double(with) >= 0.25 * Double(grooveBars.count) { layers.append(inst) }
             }
             let layerGM = layers.reduce(into: Set<Int>()) { $0.formUnion(MIDISongSplitter.layerNotes[$1]!) }
@@ -717,26 +813,43 @@ extension MIDISongSplitter {
                     b += 1
                 }
             }
-            var chords = [Int](repeating: -1, count: beats)
+            // Each beat's fit to the 24 triads (0…1; sevenths and ninths neither help nor hurt, so jazz voicings
+            // keep their chord), then the chord sequence with the best fit minus a cost per change (Viterbi):
+            // stable chords instead of one per passing note.
+            let states = 25   // 0…23 chords, 24 = no chord
+            var fit = [[Double]](repeating: [Double](repeating: 0, count: states), count: beats)
             for b in 0..<beats {
                 let c = chroma[b], total = c.reduce(0, +)
-                guard total >= 0.5 else { continue }
-                var best = -1, bestScore = 0.0
+                guard total >= 0.5 else { fit[b][24] = 1; continue }
                 for root in 0..<12 {
                     for minor in [false, true] {
                         let third = (root + (minor ? 3 : 4)) % 12, fifth = (root + 7) % 12
+                        let neutral = [(root + 10) % 12, (root + 11) % 12, (root + 2) % 12]
                         let inChord = c[root] + 0.8 * c[third] + 0.7 * c[fifth]
-                        let outside = total - c[root] - c[third] - c[fifth]
-                        var score = inChord - 0.35 * outside
-                        if lowest[b] < 128 && lowest[b] % 12 == root { score += 0.4 * total / 3 }
-                        if score > bestScore { bestScore = score; best = root + (minor ? 12 : 0) }
+                        let outside = total - c[root] - c[third] - c[fifth] - neutral.reduce(0) { $0 + c[$1] }
+                        var score = (inChord - 0.5 * outside) / total
+                        if lowest[b] < 128 && lowest[b] % 12 == root { score += 0.25 }
+                        fit[b][root + (minor ? 12 : 0)] = max(0, score)
                     }
                 }
-                chords[b] = bestScore > 0.3 * total ? best : -1
+                fit[b][24] = 0.2
             }
-            // A chord for a single beat between two equal ones is a passing note.
-            for b in 1..<max(1, beats - 1) where chords[b - 1] == chords[b + 1] && chords[b] != chords[b - 1] {
-                chords[b] = chords[b - 1]
+            let change = 0.35
+            var best = fit[0], back = [[Int]](repeating: [Int](repeating: 0, count: states), count: beats)
+            for b in 1..<max(1, beats) {
+                let top = best.indices.max { best[$0] < best[$1] }!
+                var next = [Double](repeating: 0, count: states)
+                for c in 0..<states {
+                    let stay = best[c], move = best[top] - change
+                    if stay >= move { next[c] = stay + fit[b][c]; back[b][c] = c } else { next[c] = move + fit[b][c]; back[b][c] = top }
+                }
+                best = next
+            }
+            var chords = [Int](repeating: -1, count: beats)
+            var state = best.indices.max { best[$0] < best[$1] }!
+            for b in stride(from: beats - 1, through: 0, by: -1) {
+                chords[b] = state == 24 ? -1 : state
+                state = back[b][state]
             }
             return chords.contains { $0 >= 0 } ? chords : nil
         }()
