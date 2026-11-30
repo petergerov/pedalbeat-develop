@@ -106,7 +106,7 @@ struct MainView: View {
         }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .pedalBeatKit, .folder],
+        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 model.importAny(urls) { pendingURLs = $0; askImportMode = true }
@@ -139,7 +139,7 @@ struct MainView: View {
         for p in providers {
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
-                if let url, ["mid", "midi", "smf", "pbkit"].contains(url.pathExtension.lowercased())
+                if let url, ["mid", "midi", "smf", "cwp", "pbkit"].contains(url.pathExtension.lowercased())
                     || PedalViewModel.isDirectory(url) {
                     lock.lock(); urls.append(url); lock.unlock()
                 }
@@ -823,6 +823,10 @@ struct TopLabel: View {
 }
 
 extension UTType {
+    /// Cakewalk SONAR / Cakewalk by BandLab project: its MIDI is imported (`CWP2MIDI`). A hidden feature: the
+    /// picker and drag and drop take it, the UI doesn't mention it.
+    static let cakewalkProject = UTType(filenameExtension: "cwp", conformingTo: .data) ?? .data
+
     /// PedalBeat drum kit (.pbkit): a CAF file with an embedded kit manifest.
     static let pedalBeatKit = UTType(exportedAs: "com.pedalbeat.kit", conformingTo: .data)
 }

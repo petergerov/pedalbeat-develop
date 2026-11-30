@@ -903,7 +903,7 @@ final class PedalViewModel: ObservableObject {
         if !songFolders.isEmpty { importFolders(songFolders) }
         let urls = urls.filter { !folders.contains($0) }
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
-        let midi = urls.filter { ["mid", "midi", "smf"].contains($0.pathExtension.lowercased()) }
+        let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }
         else if midi.count > 1 { askMode(midi) }

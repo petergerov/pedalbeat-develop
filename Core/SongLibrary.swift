@@ -139,6 +139,13 @@ public final class SongLibrary: @unchecked Sendable {
     @discardableResult
     public func importMIDI(_ files: [ImportedFile], asOneSong: Bool, songName: String? = nil,
                            genre: String = "My Songs", split: Bool = true) throws -> [SongInfo] {
+        // Cakewalk projects (.cwp): their MIDI first (CWP2MIDI), then on like any song MIDI.
+        let files = try files.map { f -> ImportedFile in
+            let isMIDI = f.data.prefix(4) == Data("MThd".utf8)
+            guard (f.name as NSString).pathExtension.lowercased() == "cwp" || (!isMIDI && CWP2MIDI.isProject(f.data)) else { return f }
+            guard let midi = CWP2MIDI.convert(f.data) else { throw CWP2MIDI.ConvertError.noMIDI(f.name) }
+            return ImportedFile(name: ((f.name as NSString).deletingPathExtension as NSString).appendingPathExtension("mid") ?? f.name, data: midi)
+        }
         let groups: [[ImportedFile]] = asOneSong ? [files] : files.map { [$0] }
         var added: [SongInfo] = []
         var firstError: Error?

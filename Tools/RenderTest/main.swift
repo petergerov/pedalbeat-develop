@@ -2938,5 +2938,40 @@ do {
     print("Whole-song split checked")
 } catch { check(false, "split tests threw \(error)") }
 
+// MARK: Cakewalk project → MIDI (CWP2MIDI)
+
+do {
+    // A minimal project as SONAR writes it: header, the tempo record (86 BPM × 100, twice), then a drum track
+    // (kick, snare, hat; 24 bars) and a bass track, each a run of 17-byte note records at 960 PPQ.
+    func le(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24 & 0xFF)] }
+    var bytes: [UInt8] = le(1000) + [0, 0, 0, 0, 2, 0, 0, 0x10] + le(990) + [0, 0, 0, 0, 2, 0, 0, 0x10]
+    bytes += Array("Cakewalk_SONAR".utf8) + [UInt8](repeating: 0, count: 40)
+    bytes += [3, 0, 0, 0] + le(8600) + le(0) + le(8600) + [UInt8](repeating: 0, count: 16)
+    func note(_ t: Int, _ status: UInt8, _ key: UInt8, _ vel: UInt8, _ dur: Int) -> [UInt8] {
+        le(t) + [0xFF, 0xFF, status, key, vel] + le(dur) + [0, 0, 0, 0]
+    }
+    var drums: [UInt8] = []
+    for bar in 0..<24 {
+        let t = bar * 3840
+        for k in 0..<8 { drums += note(t + k * 480, 0x99, 42, 80, 100) }
+        drums += note(t, 0x99, 36, 110, 100) + note(t + 960, 0x99, 38, 110, 100) + note(t + 1920, 0x99, 36, 110, 100)
+            + note(t + 2880, 0x99, 38, 110, 100)
+    }
+    // Records sorted by time within the track, as SONAR stores them.
+    var drumRecs = stride(from: 0, to: drums.count, by: 17).map { Array(drums[$0..<$0 + 17]) }
+    drumRecs.sort { (Int($0[0]) | Int($0[1]) << 8 | Int($0[2]) << 16) < (Int($1[0]) | Int($1[1]) << 8 | Int($1[2]) << 16) }
+    bytes += drumRecs.flatMap { $0 } + [UInt8](repeating: 0, count: 32)
+    for k in 0..<(24 * 4) { bytes += note(k * 960, 0x91, UInt8([40, 43, 45, 47][k % 4]), 90, 900) }
+    let project = Data(bytes)
+    let p = CWP2MIDI.read(project)
+    check(p?.tempo == 86 && p?.tracks.map(\.channel) == [9, 1] && p?.noteCount == 24 * 12 + 96,
+          "cwp: tempo, tracks and notes (got \(p.map { "\($0.tempo) \($0.tracks.map(\.channel)) \($0.noteCount)" } ?? "nil"))")
+    let lib = SongLibrary(store: SongStore())
+    let added = try lib.importMIDI([.init(name: "Test.cwp", data: project)], asOneSong: true)
+    check(added.first.map { $0.hasBass && abs($0.tempo - 86) < 0.5 } ?? false, "cwp: imports as a song with bass at 86 BPM")
+    check(CWP2MIDI.read(Data("MThd not a project".utf8)) == nil, "cwp: other files are no project")
+    print("Cakewalk import checked")
+} catch { check(false, "cwp tests threw \(error)") }
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
