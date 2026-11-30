@@ -114,14 +114,14 @@ private struct TransportTile: View {
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .frame(minWidth: 40, maxWidth: TransportBar.maxSide)
+            .frame(minWidth: max(40, Theme.touch), maxWidth: TransportBar.maxSide)
             .overlay {
                 GeometryReader { g in
                     let side = min(g.size.width, g.size.height)
                     VStack(spacing: side * 0.06) {
                         Image(systemName: symbol).font(.system(size: side * 0.3))
                         Text(title)
-                            .font(.system(size: max(9, side * 0.14), weight: .medium))
+                            .font(.system(size: max(Theme.small(9), side * 0.14), weight: .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                     }
@@ -153,8 +153,8 @@ struct SetupCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(title).font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+                Spacer(minLength: 4)
                 if let help { CardHelpButton(topic: title) { CardHelpText(help: help) } }
-                Spacer(minLength: 0)
             }
             content
         }
@@ -189,7 +189,6 @@ private struct DrumsTab: View {
                 SetupCard(title: "Kit", help: .kit) {
                     KitMenu(model: model)
                         .fixedSize()
-                    CardNote("The drum sound. The menu also imports and manages kits.")
                 }
                 SetupCard(title: "Fills", help: .fills) {
                     Toggle("Random order", isOn: Binding(get: { model.randomFills }, set: {
@@ -199,7 +198,6 @@ private struct DrumsTab: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .font(.caption)
-                    CardNote("A part with several fills plays them in order, or at random (never the same twice in a row).")
                 }
             }
             SetupCard(title: "Feel", help: .feel) {
@@ -209,7 +207,6 @@ private struct DrumsTab: View {
                 LabeledSlider(title: "Humanize",
                               value: Binding(get: { model.humanize }, set: { model.humanize = $0; model.set(.humanize, $0) }),
                               range: 0...100, format: { "\(Int($0))%" })
-                CardNote("Swing delays the off-beats. Humanize varies timing and strength a little. Both act on drums and percussion.")
             }
         }
     }
@@ -235,19 +232,6 @@ struct SummaryLine: View {
     }
 }
 
-/// A short explanation under a card's controls.
-private struct CardNote: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(Theme.dim)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 // MARK: - Help per card
 
 /// What a card does: a title, then short paragraphs, each with a bold lead.
@@ -256,7 +240,7 @@ struct CardHelp {
     let items: [(lead: String, text: LocalizedStringKey)]
 }
 
-/// The "?" in a card's title row: opens that card's help in a popover.
+/// The "?" at the right end of a card's title row: opens that card's help in a popover.
 struct CardHelpButton<Content: View>: View {
     let topic: String
     @ViewBuilder var content: Content
@@ -268,6 +252,7 @@ struct CardHelpButton<Content: View>: View {
                 .font(.system(size: 14))
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
+                .touchTarget()
         }
         .buttonStyle(.plain)
         .foregroundStyle(shown ? Theme.accent : Theme.dim)
@@ -450,7 +435,7 @@ struct TempoValue: View {
                 }
             }
             Text(editing ? "BPM ↵" : model.hostSync ? "BPM · HOST" : "BPM")
-                .font(.system(size: stacked ? 9 : 11, design: .monospaced))
+                .font(.system(size: Theme.small(stacked ? 9 : 11), design: .monospaced))
                 .foregroundStyle(editing ? Theme.accent : Theme.dim)
         }
         .fixedSize()

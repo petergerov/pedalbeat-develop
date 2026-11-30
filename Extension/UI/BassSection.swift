@@ -155,7 +155,6 @@ private struct BassHeader: View {
             }
             .fixedSize()
             .help("Play the bass line with the drums. Off = drums only (no bass audio or MIDI).")
-            CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
             Spacer(minLength: 4)
             if bass.isOn {
                 Button {
@@ -165,11 +164,14 @@ private struct BassHeader: View {
                         .rotationEffect(.degrees(expanded ? 0 : -90))
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())
+                        .touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.dim)
                 .help(expanded ? "Fold the bass controls" : "Show the bass controls")
+                .accessibilityLabel(expanded ? "Fold the bass controls" : "Show the bass controls")
             }
+            CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
         }
     }
 }
@@ -185,11 +187,12 @@ private struct BassLevelRow: View {
                               range: 0...1.5, format: { bass.muted ? "Muted" : "\(Int($0 * 100))%" })
                     .opacity(bass.muted ? 0.5 : 1)
                 Button { bass.setMuted(!bass.muted) } label: {
-                    Image(systemName: bass.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18)
+                    Image(systemName: bass.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18).touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(bass.muted ? Theme.accent : Theme.dim)
                 .help(bass.muted ? "Unmute the bass" : "Mute the bass (its notes still go out on MIDI)")
+                .accessibilityLabel(bass.muted ? "Unmute bass" : "Mute bass")
             }
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")
@@ -227,7 +230,7 @@ private struct BassFollowRow: View {
 struct BetaBadge: View {
     var body: some View {
         Text("BETA")
-            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .font(.system(size: Theme.small(9), weight: .bold, design: .rounded))
             .padding(.horizontal, 5).padding(.vertical, 1)
             .foregroundStyle(Theme.accent)
             .overlay(Capsule().stroke(Theme.accent.opacity(0.7), lineWidth: 1))
@@ -256,6 +259,7 @@ private struct BassLineMenu: View {
                     Image(systemName: simple ? "minus" : "waveform.path")
                     Text((simple ? "Simple" : "Song Bass Line") + (choice == .auto ? " (auto)" : "")).lineLimit(1)
                 }
+                .touchTarget()
                 .onChange(of: choice, initial: true) { _, c in bass.noteBassLine(c) }
             }
         }
@@ -344,6 +348,7 @@ private struct FollowRootRow: View {
                 Text(bass.followKey == 0 ? "Auto" : LiveChord(root: bass.followKey - 1, minor: info?.minorKey ?? false).name)
                     .lineLimit(1)
                     .frame(minWidth: 50, alignment: .leading)
+                    .touchTarget()
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -354,7 +359,7 @@ private struct FollowRootRow: View {
                 Button {
                     engine.learnFollowKey(!learning)
                 } label: {
-                    Label(learning ? "Play the root…" : "Learn", systemImage: "ear")
+                    Label(learning ? "Play the root…" : "Learn", systemImage: "ear").touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(learning ? Theme.accent : Theme.lcdText)

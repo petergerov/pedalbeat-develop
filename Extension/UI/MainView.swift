@@ -9,6 +9,33 @@ enum Theme {
     static let lcdText = Color(red: 0.45, green: 1.0, blue: 0.72)
     static let accent = Color(red: 1.0, green: 0.62, blue: 0.18)
     static let dim = Color.white.opacity(0.55)
+
+    #if os(iOS)
+    /// Apple's minimum touch target (44 × 44 pt). On the Mac (pointer) controls stay compact.
+    static let touch: CGFloat = 44
+    #else
+    static let touch: CGFloat = 0
+    #endif
+
+    /// A small fixed font size (9–11 pt), 2 pt larger on iOS: readable from a metre away on stage.
+    static func small(_ size: CGFloat) -> CGFloat {
+        #if os(iOS)
+        size + 2
+        #else
+        size
+        #endif
+    }
+}
+
+extension View {
+    /// iOS: at least 44 × 44 pt to tap, the look unchanged (the extra is transparent). macOS: unchanged.
+    @ViewBuilder func touchTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: Theme.touch, minHeight: Theme.touch).contentShape(Rectangle())
+        #else
+        self
+        #endif
+    }
 }
 
 /// The plugin's version and build time, shown in the UI (to see which build a host loaded).
@@ -168,8 +195,9 @@ struct SearchField: View {
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").touchTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .accessibilityLabel("Clear search")
             }
         }
         .padding(8)
@@ -201,6 +229,7 @@ struct BeatsTab: View {
                                 Text("\(songs.count)").font(.caption).foregroundStyle(Theme.dim)
                             }
                             .padding(.vertical, 7).padding(.horizontal, 6)
+                            .frame(minHeight: Theme.touch)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -281,6 +310,7 @@ struct SongsTab: View {
                 Image(systemName: model.songGenre == nil && model.songSource == nil
                   ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .foregroundStyle(model.songGenre == nil && model.songSource == nil ? Theme.dim : Theme.accent)
+                    .touchTarget()
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -291,6 +321,7 @@ struct SongsTab: View {
             Button { pickArtist = true } label: {
                 Image(systemName: model.songArtist == nil ? "person" : "person.fill")
                     .foregroundStyle(model.songArtist == nil ? Theme.dim : Theme.accent)
+                    .touchTarget()
             }
             .buttonStyle(.plain)
             .help("Filter by artist")
@@ -305,7 +336,7 @@ struct SongsTab: View {
             Text(summary(matches.count)).font(.caption).foregroundStyle(Theme.dim)
             Spacer()
             if let a = model.songArtist {
-                Button { model.songArtist = nil } label: { Label(a, systemImage: "xmark").font(.caption).lineLimit(1) }
+                Button { model.songArtist = nil } label: { Label(a, systemImage: "xmark").font(.caption).lineLimit(1).touchTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.accent)
             }
             if let g = model.songGenre {
@@ -384,6 +415,7 @@ private struct ArtistFilterView: View {
                     if selected == nil { Image(systemName: "checkmark") }
                 }
                 .padding(.vertical, 6).padding(.horizontal, 8)
+                .frame(minHeight: Theme.touch)
                 .background(selected == nil ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -400,6 +432,7 @@ private struct ArtistFilterView: View {
                                 if selected == name { Image(systemName: "checkmark") }
                             }
                             .padding(.vertical, 6).padding(.horizontal, 8)
+                            .frame(minHeight: Theme.touch)
                             .background(selected == name ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                         }
@@ -450,7 +483,7 @@ struct SongIndexRow: View {
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 0) {
                 Text("\(Int(entry.bpm))").font(.callout.monospacedDigit())
-                Text("BPM").font(.system(size: 9)).foregroundStyle(Theme.dim)
+                Text("BPM").font(.system(size: Theme.small(9))).foregroundStyle(Theme.dim)
             }
             .frame(width: 34, alignment: .trailing)
         }
@@ -478,7 +511,7 @@ private struct VersionBadge: View {
     let version: PedalViewModel.SongVersion
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .bold, design: .monospaced))
+            .font(.system(size: Theme.small(9), weight: .bold, design: .monospaced))
             .padding(.horizontal, 4).padding(.vertical, 1)
             .foregroundStyle(version == .similar ? Theme.dim : Theme.accent)
             .overlay(RoundedRectangle(cornerRadius: 3).stroke(version == .similar ? Theme.dim : Theme.accent, lineWidth: 0.5))
@@ -596,7 +629,7 @@ struct StatusDisplay: View {
                     let input = model.au.inputStatus
                     if status.guitarLevel > 0.02 {
                         Text(input.source == .trackInput ? "GTR · IN" : "GTR · SC")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .font(.system(size: Theme.small(11), weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .help(input.source == .trackInput
                                   ? "Bass Follow hears this track's own audio."
@@ -604,7 +637,7 @@ struct StatusDisplay: View {
                         LevelMeter(level: status.guitarLevel).frame(width: 40, height: 8)
                     } else {
                         Text(status.state == .stopped ? "tap PEDAL · Side Chain → Guitar track" : noGuitarHint(input))
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(size: Theme.small(11), design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -659,17 +692,19 @@ struct PartSelector: View {
     var body: some View {
         let count = status.state == .stopped ? (model.currentSong?.partCount ?? 1) : max(status.partCount, 1)
         HStack(spacing: 6) {
-            Text("PARTS").font(.system(size: 11, weight: .bold, design: .monospaced)).opacity(0.6)
+            Text("PARTS").font(.system(size: Theme.small(11), weight: .bold, design: .monospaced)).opacity(0.6)
             ForEach(0..<count, id: \.self) { i in
                 let active = status.state != .stopped && status.part == i
                 Button { model.gotoPart(i) } label: {
                     Text("\(i + 1)")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .frame(width: 34, height: 24)
+                        .font(.system(size: Theme.touch > 0 ? 17 : 14, weight: .bold, design: .monospaced))
+                        .frame(width: max(34, Theme.touch), height: Theme.touch > 0 ? 36 : 24)
                         .background(active ? Theme.lcdText : Theme.lcdText.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
                         .foregroundStyle(active ? Theme.lcd : Theme.lcdText)
+                        .touchTarget()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Part \(i + 1)\(active ? ", playing" : "")")
                 .help("Transition to part \(i + 1)")
             }
             Spacer()
@@ -1352,7 +1387,6 @@ private struct PercussionHeader: View {
             .controlSize(.mini)
             .fixedSize()
             .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
-            CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
             Spacer(minLength: 4)
             if model.percOn {
                 Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
@@ -1365,6 +1399,7 @@ private struct PercussionHeader: View {
                 PercKitMenu(model: model)
             }
             if model.hasPercussionImports { PercussionImportsMenu(model: model) }
+            CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
         }
     }
 }
@@ -1442,6 +1477,7 @@ private struct ShakerStackPanel: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } }
+                Spacer(minLength: 4)
                 CardHelpButton(topic: "the shaker settings") { ShakerStackInfo() }
             }
         }
@@ -1517,6 +1553,7 @@ private struct ShakerLaneRow: View {
                 }
                 .font(.caption)
                 .frame(width: 150, alignment: .leading)
+                .touchTarget()
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1573,6 +1610,7 @@ private struct PercKitMenu: View {
                 Text(model.percKit.name).lineLimit(1)
             }
             .font(.caption)
+            .touchTarget()
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1605,7 +1643,7 @@ private struct PercussionImportsMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle").foregroundStyle(Theme.dim)
+            Image(systemName: "ellipsis.circle").foregroundStyle(Theme.dim).touchTarget()
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1642,7 +1680,7 @@ struct PanelButtonStyle: ButtonStyle {
         configuration.label
             .font(large ? .system(size: 15, weight: .semibold) : .callout.weight(.medium))
             .padding(.vertical, large ? 11 : 8).padding(.horizontal, large ? 14 : 10)
-            .frame(minHeight: large ? 42 : nil)
+            .frame(minHeight: large ? max(42, Theme.touch) : (Theme.touch > 0 ? Theme.touch : nil))
             .background((highlight ? Theme.accent.opacity(configuration.isPressed ? 0.6 : 0.85)
                          : Theme.panelHi.opacity(configuration.isPressed ? 0.6 : 1)),
                         in: RoundedRectangle(cornerRadius: 8))
