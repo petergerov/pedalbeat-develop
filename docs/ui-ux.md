@@ -68,7 +68,8 @@ Plan: a slim top bar, tabs below, one-time settings in their own place.
   | Volume | the whole mix (master) | top bar, next to BPM |
   | Swing, Humanize | drums and percussion | Drums |
   | Random fills | which fills the song plays | Song |
-  | Edit Song, Mix Song, Kit, tempo (Tap, Song tempo) | the song | Song |
+  | Edit Song, Mix Song, tempo (Tap, Song tempo) | the song | Song |
+  | Kit | the drum sound | Drums |
   | Level, instrument, Bass Line, Bass Follow, Predict | the bass | Bass |
   | On/off, level, instruments, kit, Auto, Shaker Stack, import | percussion | Percussion |
   | Sync Tempo to Host, Start / Stop with Host, MIDI Clock Out, MIDI Out, pedal mappings (Learn) | host and MIDI | Settings |
@@ -85,7 +86,15 @@ Done so far:
 - Setup's top row: Live on the left, Settings and Help on the right; the song row below the display keeps
   previous / next, Edit Song, Mix Song and the kit.
 
-Next: the tabs (Song, Drums, Bass, Percussion) and the small transport, then the big pedal leaves Setup.
+- **Tabs** (`Extension/UI/SetupView.swift`): Song (Edit Song, Mix Song, Random fills, Tempo), Drums (Kit, Swing,
+  Humanize), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
+  project ("pedalbeat.setupTab" in the AU state).
+- **Small transport** below the display: Prev, Next, Start/Stop, Fill, Next Part, Pause, Outro, Accent. The big
+  pedal is only in Live and Mini now.
+- **Volume** (master) in the top bar, next to Settings.
+- The Kit moved from Song to Drums (it is the drum sound).
+
+Next: "?" per card (item 7), and a summary line on the Bass and Percussion cards.
 
 ## Order
 
