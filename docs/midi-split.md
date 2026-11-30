@@ -12,7 +12,8 @@ and its key. The user brings their own file; PedalBeat only brings the tool ([ri
 
 A single imported file whose name is no section name (Intro, Fill, Ending, Transition: those stay sections), with
 at least 48 drum hits, 8 bars and a groove that repeats. Anything else imports as before (the whole file as one
-pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own layout.
+pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own layout. Cakewalk projects (.cwp) are converted to MIDI first
+([cwp-import.md](cwp-import.md)).
 
 ## How
 
@@ -44,8 +45,9 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
    to 4); a groove without fills gets the song's most used ones. **Transition**: the fill used most between
    different grooves. **Intro**: the bars before the first groove (up to 8). **Ending**: the bars after the
    last groove (up to 4).
-8. **Bass**: a GM bass program or a track named "bass", else the lowest part next to the drums if low enough;
-   one note at a time. Every section file carries the bass of exactly its bars, fills their own.
+8. **Bass**: a GM bass program or a track named "bass", else the lowest part next to the drums if low enough
+   and moving (five different notes over a fifth or more: a part with a few fixed notes triggers slices or
+   drum sounds); one note at a time. Every section file carries the bass of exactly its bars, fills their own.
 9. **Percussion**: shaker (with cabasa and maracas), tambourine and clap become layers when they play in a
    quarter of the groove bars (a clap only when there is a snare too; a clap that is the backbeat stays in the
    drums): they leave the drums and play with their own switch, level and kit. They link

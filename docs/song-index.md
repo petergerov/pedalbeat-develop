@@ -22,9 +22,10 @@ So the own index needs **its own selection of songs** and **its own groove assig
 
 | Part | Decision |
 |---|---|
-| Which songs | Wikidata (CC0): songs and singles with a performer and at least N Wikipedia articles. N is our own measure of how well known a song is. |
+| Which songs | Wikidata (CC0): songs and singles with a performer and at least N Wikipedia articles (since 30.11.2026 N = 3; was 6). N is our own measure of how well known a song is. |
 | Title, artist, year, genre, meter | Wikidata. |
-| Tempo | A fact about the song, not protected. In this order: Wikidata's tempo; the tempo the current index gives the song; the tempo in PedalBeat's own MIDI file of the song. Only for songs of the own selection; single values, not the current index as a whole. (Decision 30.11.2026.) |
+| Tempo | A fact about the song, not protected. In this order: Wikidata's tempo; the tempo the current index (the bb index) gives the song; the tempo in PedalBeat's own MIDI file of the song. Only for songs of the own selection; single values, not the current index as a whole. (Decisions 30.11.2026: tempos from the bb index are used wherever a song of the own selection is in it.) |
+| Genre | Wikidata's; else the genre the current index gives the song (a fact too). |
 | Groove | Own rules (section 4), no BeatBuddy beat names. |
 | Beat style column | Dropped. |
 
@@ -45,7 +46,7 @@ So the own index needs **its own selection of songs** and **its own groove assig
 `Tools/SongIndex/build_own_index.py` → `pedalbeat-data/song-index/`:
 
 ```sh
-python3 -I Tools/SongIndex/build_own_index.py                  # at least 8 Wikipedia articles per song
+python3 -I Tools/SongIndex/build_own_index.py                  # at least 3 Wikipedia articles per song
 python3 -I Tools/SongIndex/build_own_index.py --min-sitelinks 6
 python3 -I Tools/SongIndex/build_own_index.py --refresh        # fetch from Wikidata again
 python3 -I Tools/SongIndex/build_own_index.py --no-old-index   # no tempos from the current index
@@ -56,6 +57,11 @@ python3 -I Tools/SongIndex/build_own_index.py --no-old-index   # no tempos from 
 - `own-index-report.md`: counts (songs considered, in the index, tempo per source, left out and why), genres,
   the grooves used most, **songs whose tempo sources disagree** (not even at half or double time), the best-known
   30 songs, and how many songs are also in the current index (for information only).
+
+Matching a Wikidata song to the current index and the MIDI files: the same title (normalised: case, accents,
+"(…)", "feat.", a leading "The") with any of the song's performers, where the artist is the same, contains the
+other's name, shares half its words ("Crosby, Stills & Nash" / "Crosby, Stills, Nash & Young") or is spelled nearly
+the same ("Alannah Myles" / "Alannah Miles"; the current index has typos).
 
 The rules:
 
