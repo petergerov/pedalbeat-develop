@@ -50,6 +50,43 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 10. **State not by colour alone.** Fill, Outro and Pause differ mainly by colour (pink, yellow, accent). A
     symbol next to the state helps in bad stage light and with colour blindness.
 
+## Setup: structured instead of many controls on one screen
+
+Today Setup shows the big pedal, five transport buttons, the mix row (sound sliders next to one-time host
+switches), and long Bass and Percussion rows, each laid out differently.
+
+Plan: a slim top bar, tabs below, one-time settings in their own place.
+
+- **Top bar** (always visible): Live on the left, Settings (gear) and Help on the right; below, the display
+  (song, state, beat, parts, BPM) and a small transport. The big pedal only in Live.
+- **Tabs**: Song · Drums · Bass · Percussion (the song list stays a sidebar on macOS, a tab on iPad / narrow
+  windows). The last open tab is kept with the project.
+- **Each control goes where it acts:**
+
+  | Control | Acts on | Goes to |
+  |---|---|---|
+  | Volume | the whole mix (master) | top bar, next to BPM |
+  | Swing, Humanize | drums and percussion | Drums |
+  | Random fills | which fills the song plays | Song |
+  | Edit Song, Mix Song, Kit, tempo (Tap, Song tempo) | the song | Song |
+  | Level, instrument, Bass Line, Bass Follow, Predict | the bass | Bass |
+  | On/off, level, instruments, kit, Auto, Shaker Stack, import | percussion | Percussion |
+  | Sync Tempo to Host, Start / Stop with Host, MIDI Clock Out, MIDI Out, pedal mappings (Learn) | host and MIDI | Settings |
+
+- **Same layout everywhere**: cards with a title and "?" (item 7), label left and value right on sliders, switches
+  stacked, at most two cards side by side.
+- Note: Swing doesn't act on the bass today (`emitBass` plays it straight). Open whether it should.
+
+Done so far:
+- **Settings** (gear, top right of Setup and Live) with its own Host section (Sync Tempo to Host, Start / Stop
+  with Host), then Pedal & MIDI Control (Learn), Devices and MIDI Out (with MIDI Clock Out). These switches and
+  the small "MIDI Settings" and "Help" links are gone from the row at the bottom.
+- **Help** as a labelled button next to Settings.
+- Setup's top row: Live on the left, Settings and Help on the right; the song row below the display keeps
+  previous / next, Edit Song, Mix Song and the kit.
+
+Next: the tabs (Song, Drums, Bass, Percussion) and the small transport, then the big pedal leaves Setup.
+
 ## Order
 
 1 and 2 first (most for live), then 8 (so the live view fits the AUM / Loopy Pro window), then 5 (goes with
