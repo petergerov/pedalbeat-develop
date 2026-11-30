@@ -645,7 +645,15 @@ final class PedalViewModel: ObservableObject {
                 select(first)
                 expandedGenre = first.genre
             }
-            importMessage = added.count == 1 ? "Imported “\(added[0].name)”" : "Imported \(added.count) songs"
+            // Whole songs were cut into intro, grooves, fills, ending (MIDISongSplitter): say what came out.
+            let split = au.library.lastSplitSummaries
+            if added.count == 1, let one = split.first {
+                importMessage = "Imported “\(added[0].name)”: \(one.text)"
+            } else if added.count == 1 {
+                importMessage = "Imported “\(added[0].name)”"
+            } else {
+                importMessage = "Imported \(added.count) songs" + (split.isEmpty ? "" : " (\(split.count) cut into intro, grooves, fills and ending)")
+            }
         } catch {
             importMessage = "Import failed: \(error.localizedDescription)"
         }

@@ -2885,5 +2885,58 @@ do {
     print("Shaker stack checked")
 } catch { check(false, "shaker stack tests threw \(error)") }
 
+// MARK: Whole-song MIDI split (MIDISongSplitter)
+
+do {
+    // A song of known shape: 2-bar intro, verse groove (8 bars, its fill on bar 8), chorus groove with
+    // ride (8 bars, fill on bar 8), verse again (4 bars), a 1-bar ending; bass on every beat; shaker.
+    let bar = 1920
+    func e(_ t: Int, _ d: Drum, _ v: UInt8 = 100) -> SeqEvent { SeqEvent(tick: Int32(t), drum: UInt8(d.rawValue), velocity: v) }
+    func groove(_ at: Int, ride: Bool) -> [SeqEvent] {
+        var ev: [SeqEvent] = []
+        for k in 0..<8 { ev.append(e(at + k * 240, ride ? .ride : .hatClosed, 80)) }
+        ev += [e(at, .kick), e(at + 960, .kick), e(at + 1200, .kick), e(at + 480, .snare), e(at + 1440, .snare)]
+        for k in 0..<8 { ev.append(e(at + k * 240 + 120, .shaker, 60)) }
+        return ev
+    }
+    func fill(_ at: Int) -> [SeqEvent] {
+        [e(at, .kick), e(at + 480, .snare)] + (0..<8).map { e(at + 960 + $0 * 120, $0 < 4 ? .tomHigh : .tomLow) }
+    }
+    var ev: [SeqEvent] = [e(0, .hatClosed), e(480, .hatClosed), e(960, .hatClosed), e(1440, .snare),
+                          e(bar, .snare), e(bar + 480, .snare), e(bar + 960, .snare), e(bar + 1200, .snare), e(bar + 1440, .tomLow)]
+    var b = 2
+    for (len, ride) in [(8, false), (8, true), (4, false)] {
+        for k in 0..<len { ev += k == len - 1 && len == 8 ? fill((b + k) * bar) : groove((b + k) * bar, ride: ride) }
+        b += len
+    }
+    ev += [e(b * bar, .crash, 120), e(b * bar, .kick, 120)]
+    let total = (b + 1) * bar
+    let bassLine = BassPattern(events: (0..<(total / 480)).map { BassEvent(tick: Int32($0 * 480), note: 40, velocity: 90, durationTicks: 400) }, length: total)
+    let songMid = MIDIWriter.drumFile(PatternData(events: ev, length: total), tempo: 112, signature: "4/4", bass: bassLine)
+    if let r = MIDISongSplitter.split(songMid, name: "Test Band - Split Song.mid") {
+        let l = r.layout
+        check(r.title == "Split Song" && r.artist == "Test Band", "split: title and artist from the file name")
+        check(l.parts.count == 2, "split: verse and chorus grooves (got \(l.parts.count))")
+        check(l.intro != nil && l.outro != nil, "split: intro and ending")
+        check(l.parts.allSatisfy { !$0.fills.isEmpty }, "split: each groove has a fill")
+        check(r.summary.bass && r.percussion == [.shaker], "split: bass, shaker as a layer (got \(r.percussion))")
+        check(abs(r.summary.tempo - 112) < 0.5 && r.summary.signature == "4/4", "split: tempo and meter")
+        let parsed = r.files.compactMap { try? MIDIDrumFile(data: $0.data, name: $0.name) }
+        let song = MIDISongImporter.makeSong(name: r.title, files: parsed, layout: l, key: "split-test", genre: "My Songs")
+        check(song.map { $0.parts.count == 2 && $0.hasBass && $0.intro != nil } ?? false, "split: imports as a song")
+        // The grooves keep no shaker (it plays as the layer) and no section crash.
+        let groove = parsed.first { $0.name == l.parts[0].main }
+        check(groove.map { !$0.events.contains { $0.drum == UInt8(Drum.shaker.rawValue) } } ?? false, "split: shaker left the drums")
+    } else {
+        check(false, "split: the test song was not split")
+    }
+    let lib = SongLibrary(store: SongStore())
+    let added = try lib.importMIDI([.init(name: "Test Band - Split Song.mid", data: songMid)], asOneSong: true)
+    check(added.first.map { $0.partCount == 2 && lib.percussion(for: $0) == [.shaker] } ?? false, "split: library import with its shaker layer")
+    let loopOnly = try lib.importMIDI([.init(name: "Loop.mid", data: MIDIWriter.drumFile(PatternData(events: groove(0, ride: false), length: bar), tempo: 100, signature: "4/4"))], asOneSong: true)
+    check(loopOnly.first?.partCount == 1 && lib.lastSplitSummaries.isEmpty, "split: a one-bar loop imports as before")
+    print("Whole-song split checked")
+} catch { check(false, "split tests threw \(error)") }
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

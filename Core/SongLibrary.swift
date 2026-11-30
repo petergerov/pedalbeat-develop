@@ -110,7 +110,7 @@ public final class SongLibrary: @unchecked Sendable {
                             timeSignature: song.timeSignature, partCount: song.parts.count,
                             hasIntro: song.intro != nil, hasOutro: song.outro != nil, kitHint: song.kitHint,
                             isUser: song.isUser, key: song.key, hasBass: song.hasBass)
-        let link = SongIndex.linkKey(genre: song.genre, name: song.name)
+        let link = SongIndex.layerKey(genre: song.genre, name: song.name)
         lock.lock()
         _songs.append(info)
         var layers: [PercussionInstrument: PercLayer] = [:]
@@ -129,15 +129,26 @@ public final class SongLibrary: @unchecked Sendable {
         return "user/" + h.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// What the last `importMIDI` made of whole-song files (`MIDISongSplitter`), one line each.
+    public private(set) var lastSplitSummaries: [MIDISongSplitter.Summary] = []
+
     /// Imports MIDI files. `asOneSong` groups them as parts of one song
     /// (intro/fill/outro detected from file names); otherwise each file is a song.
+    /// A single file that holds a whole song (not a groove, fill or other section by its name) is cut into
+    /// a full PedalBeat song by `MIDISongSplitter`; `split: false` imports it as one pattern.
     @discardableResult
     public func importMIDI(_ files: [ImportedFile], asOneSong: Bool, songName: String? = nil,
-                           genre: String = "My Songs") throws -> [SongInfo] {
+                           genre: String = "My Songs", split: Bool = true) throws -> [SongInfo] {
         let groups: [[ImportedFile]] = asOneSong ? [files] : files.map { [$0] }
         var added: [SongInfo] = []
         var firstError: Error?
+        lastSplitSummaries = []
         for group in groups {
+            if split, group.count == 1, MIDISongImporter.role(for: group[0].name) == .main,
+               let info = importSplit(group[0], genre: genre, name: songName) {
+                added.append(info)
+                continue
+            }
             let baseName = songName ?? (group.count == 1
                 ? (group[0].name as NSString).deletingPathExtension
                 : commonName(group.map(\.name)))
@@ -149,6 +160,23 @@ public final class SongLibrary: @unchecked Sendable {
         save()
         onChange?()
         return added
+    }
+
+    /// A whole song in one file, cut into its sections; nil if it isn't one (then it imports as before).
+    private func importSplit(_ file: ImportedFile, genre: String, name: String?) -> SongInfo? {
+        guard let r = MIDISongSplitter.split(file.data, name: file.name) else { return nil }
+        let title = name ?? r.title
+        let key = SongLibrary.hashKey([file], salt: "split")
+        guard let info = try? addImport(name: title, genre: genre, files: r.files, layout: r.layout, key: key) else { return nil }
+        // The percussion layers play with the song (linked by genre and title, see `SongIndex.linkKey`).
+        for inst in r.percussion {
+            _ = try? addPercussionImport(name: title, genre: inst.pack + " › " + genre, files: r.percussionFiles,
+                                         layout: r.layout, key: SongLibrary.hashKey([file], salt: "split/" + inst.pack))
+        }
+        var summary = r.summary
+        summary.title = title
+        lastSplitSummaries.append(summary)
+        return info
     }
 
     /// Imports a folder tree (see `MIDIFolderImport`): one browser group per pack/style folder.
@@ -232,7 +260,7 @@ public final class SongLibrary: @unchecked Sendable {
 
     /// Instruments with a layer for this song (by artist + title; songs from "drum songs" folders).
     public func percussion(for song: SongInfo) -> [PercussionInstrument] {
-        guard let link = SongIndex.linkKey(genre: song.genre, name: song.name) else { return [] }
+        guard let link = SongIndex.layerKey(genre: song.genre, name: song.name) else { return [] }
         lock.lock(); defer { lock.unlock() }
         return (_percussion[link] ?? [:]).keys.sorted { $0.rawValue < $1.rawValue }
     }
@@ -290,7 +318,7 @@ public final class SongLibrary: @unchecked Sendable {
 
     /// The percussion imports that play with a song (a host project keeps them with the song).
     public func percussionPropertyList(for song: SongInfo) -> [[String: Any]] {
-        guard let link = SongIndex.linkKey(genre: song.genre, name: song.name) else { return [] }
+        guard let link = SongIndex.layerKey(genre: song.genre, name: song.name) else { return [] }
         lock.lock(); let keys = Set((_percussion[link] ?? [:]).values.map(\.importKey)); lock.unlock()
         return SongLibrary.plist(imports.filter { keys.contains($0.key) })
     }

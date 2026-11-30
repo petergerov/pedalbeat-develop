@@ -186,7 +186,7 @@ struct SongBrowser: View {
             }
             .buttonStyle(PanelButtonStyle())
             .disabled(model.importing)
-            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder or a .pbkit kit. You can also drag them here.")
+            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder or a .pbkit kit. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
         }
         .padding(10)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))

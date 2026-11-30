@@ -113,6 +113,17 @@ extension SongIndex {
     }
 }
 
+extension SongIndex {
+    /// The key a song finds its percussion layers by: `linkKey` for songs of a song pack, else its group and
+    /// title (the user's own songs: a whole-song MIDI cut by `MIDISongSplitter` keeps its percussion as layers
+    /// "shaker songs › My Songs" / title, whose `linkKey` is the same).
+    public static func layerKey(genre: String, name: String) -> String? {
+        if let link = linkKey(genre: genre, name: name) { return link }
+        guard !genre.isEmpty else { return nil }
+        return songKey(artist: genre.components(separatedBy: " › ").joined(separator: " "), title: name)
+    }
+}
+
 /// One part of a percussion layer: its groove and fills.
 public struct PercussionPart: Sendable {
     public var main: PatternData
