@@ -1,7 +1,7 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
-pedal hint). Not yet tested in a host. The rest is planned.
+Status: 1, 2, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
 tempo, the mix row, the Bass section and the Percussion section. That suits setting up a song, but not the
@@ -37,6 +37,11 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 8. **View sizes for iOS hosts.** The plugin offers no `supportedViewConfigurations`. AUM and Loopy Pro ask for
    them and offer matching sizes, e.g. a compact view with only the display and the pedal. Without them every
    window gets the same squeezed layout. Most useful together with item 1.
+   - Done: the plugin accepts every offered size from 400 × 180 up (and "any size"). Windows lower than
+     440 pt show the Mini view: the display (song, state, beat, tempo, chord, parts), the pedal and, from 560 pt
+     wide, previous / next song. Higher windows show Live or Setup as chosen.
+   - Logic for Mac offers no sizes; its plugin window is resized by hand, and a low window shows the Mini view
+     too.
 
 ## Smaller
 
