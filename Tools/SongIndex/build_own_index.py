@@ -223,6 +223,28 @@ def midi_tempos():
     return out
 
 
+GROUP_GENRE = {"Rock": "Rock", "Hard Rock & Metal": "Metal", "Pop": "Pop", "Funk": "Funk", "Blues": "Blues",
+               "Jazz": "Jazz", "Latin": "Latin", "Reggae & Ska": "Reggae", "Country": "Country",
+               "Hip-Hop & R&B": "Hip-Hop", "Electronic": "Electronic", "Disco & Soul": "Soul", "Punk": "Punk",
+               "Folk & Acoustic": "Folk", "Gospel & Shuffle": "Gospel"}
+
+
+def midi_index():
+    """Songs with PedalBeat's own MIDI file (Tools/SongIndex/MIDIIndex → song-index/midi-index.tsv): title, artist,
+    bpm and meter from the file, the factory groove most like the song's drums and how alike (0…1)."""
+    path = OUT / "midi-index.tsv"
+    out = []
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if line.startswith("#"):
+                continue
+            f = line.split("\t")
+            if len(f) >= 7:
+                out.append({"title": f[0], "artist": f[1], "bpm": float(f[2]), "meter": f[3], "group": f[4],
+                            "groove": f[5], "sim": float(f[6])})
+    return out
+
+
 def old_index_tempos():
     """{(norm title, norm artist): (bpm, genre)} from the current index (Core/SongIndexData.swift)."""
     path = ROOT / "Core/SongIndexData.swift"
@@ -358,6 +380,27 @@ def main():
                         "group": target[0], "groove": target[1], "meter": meter or "4/4",
                         "qid": r["qid"], "bpm_source": src, "links": int(r["links"]), "year": r.get("year")}
 
+    # Songs with PedalBeat's own MIDI file: the groove from their drums (better than genre and tempo rules),
+    # and the songs not in the Wikidata selection as entries of their own (tempo: the current index's, else the
+    # file's; genre: the current index's, else the groove's group).
+    midi_added = midi_grooves = 0
+    for m in midi_index():
+        key = (norm(m["title"]), norm(m["artist"]))
+        e = entries.get(key)
+        if e is None:
+            old_hit = lookup(old_tempos, old_by_title, key[0], [key[1]]) if old_tempos else None
+            bpm, src = (old_hit[0], "index") if old_hit else (m["bpm"], "midi")
+            genre = (genre_of([old_hit[1]]) if old_hit else None) or (GROUP_GENRE.get(m["group"], "Pop"), m["group"])
+            entries[key] = {"title": m["title"], "artist": m["artist"], "bpm": round(bpm), "genre": genre[0],
+                            "group": m["group"], "groove": m["groove"], "meter": m["meter"], "qid": "",
+                            "bpm_source": src, "links": 0, "year": None}
+            bpm_source[src] += 1
+            midi_added += 1
+        elif m["sim"] >= 0.5:
+            e["group"], e["groove"] = m["group"], m["groove"]
+            midi_grooves += 1
+    print(f"MIDI files: {midi_added} songs added, {midi_grooves} grooves from the drums")
+
     songs = sorted(entries.values(), key=lambda e: (e["title"].lower(), e["artist"].lower()))
     with (OUT / "own-index.tsv").open("w") as f:
         f.write("# PedalBeat song index: own selection (Wikidata, CC0), tempo from Wikidata or PedalBeat's MIDI\n")
@@ -385,6 +428,8 @@ def main():
         f"- In the index: **{len(songs)}** (tempo from Wikidata {bpm_source['wikidata']}, from the current "
         f"index {bpm_source['index']}, from PedalBeat's MIDI files {bpm_source['midi']})",
         *[f"- Left out, {k}: {v}" for k, v in skipped.most_common() if v],
+        f"- From PedalBeat's MIDI files (`midi-index.tsv`): {midi_added} songs added, {midi_grooves} grooves taken "
+        f"from the song's drums",
         f"- Also in the current index (same title and artist): {overlap}", "",
         "## Genres", "", *[f"- {g}: {n}" for g, n in by_genre.most_common()], "",
         "## Grooves used most", "", *[f"- {g}: {n}" for g, n in by_groove.most_common(25)], "",
