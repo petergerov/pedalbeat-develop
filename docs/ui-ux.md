@@ -1,6 +1,6 @@
 # UI / UX: what can be clearer and friendlier
 
-Status: 1, 2, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
+Status: 1, 2, 3, 6, 7, 8 and 10 done in the code (`Extension/UI/LiveView.swift`), 9 in part (previous / next song, parts,
 pedal hint). 1 and 2 are in Logic (Setup › "Live"), 8 not yet tested in a host. The rest is planned.
 
 The plugin's window today stacks everything in one panel: the display, the song controls, the pedal, the
@@ -20,6 +20,12 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
    state, e.g. while playing "Tap Fill · Hold Next Part · 2× Outro", when stopped "Tap Start".
 3. **Larger touch targets on iPad.** The part buttons are 34×24 pt, Apple's minimum is 44×44 pt. Many labels
    are 9–11 pt, unreadable from a metre away on stage.
+   Done for Setup, Live and the song list (iOS only; the Mac stays compact): `Theme.touch` (44 pt) and
+   `.touchTarget()` give small buttons and menus (the "?", fold, mute, Bass Line, Root, Learn, percussion kit,
+   shaker sounds, search and filter) a 44 × 44 pt tap area without changing their look; part buttons
+   44 × 36 pt; buttons and song rows at least 44 pt high; fixed 9–11 pt labels 2 pt larger (`Theme.small`).
+   Checked in the iPad mini simulator. Not yet: the Mini view's parts (36 pt, to fit 180 pt high windows) and
+   the Mix Song console.
 4. **Setlist.** Today songs are stepped through in the song list. A setlist with its own order per gig would
    go with the live view (and a pedal for "next song").
 
@@ -98,7 +104,7 @@ Done so far:
 - **Tempo typed in**: click the BPM number (Setup and Live), type, Return; Esc cancels. With Sync Tempo to Host
   on it only shows the host's tempo.
 - **Tabs** (`Extension/UI/SetupView.swift`): Drums (cards Kit, Fills with Random order, Feel with Swing and
-  Humanize, each with a short note), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
+  Humanize; their explanations only behind the "?"), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
   project ("pedalbeat.setupTab" in the AU state).
 - **Transport** below the display: Start/Stop, Pause, Fill, Next Part, Outro, Accent as square buttons that grow
   with the window (up to 84 pt). Previous / next song are in the song bar, as they pick the song. The big pedal is
@@ -113,7 +119,7 @@ Done so far:
   "Muted (MIDI only)", "This song has no bass line", "Off: drums only …". Percussion: "Shaker + Tambourine
   (Auto) · Drum Kit · 100%", or what to do when there is none (import, Auto).
 
-Next: items 3 (touch sizes), 4 (setlist), 5 (Bass Follow check).
+Next: items 4 (setlist), 5 (Bass Follow check).
 
 ## Order
 
