@@ -511,6 +511,14 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     /// Written since Basic Pitch is the default chord model: a project without it saved Mixed only
     /// because that was the default then, and gets Basic Pitch.
     private let followModelKey = "pedalbeat.followModel"
+    private let liveViewKey = "pedalbeat.liveView"
+
+    /// The plugin window shows the Live view (stage) instead of Setup. Kept with the project.
+    public var liveView = false {
+        didSet { if liveView != oldValue { onLiveViewChange?(liveView) } }
+    }
+    /// Called (on any thread) when a restored project changes `liveView`.
+    public var onLiveViewChange: ((Bool) -> Void)?
 
     public override var fullState: [String: Any]? {
         get {
@@ -530,6 +538,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             state[followKeyKey] = Int(engine.parameter(.followKey))
             state[bassLineKey] = Int(engine.parameter(.bassLine))
             state[followModelKey] = Int(engine.parameter(.chordTimbre).rounded())
+            state[liveViewKey] = liveView
             return state
         }
         set {
@@ -552,6 +561,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 parameter(.percKit)?.value = Float(choice.rawValue)
             }
             loadShakerLanes()
+            liveView = s[liveViewKey] as? Bool ?? false
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }

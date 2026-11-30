@@ -48,7 +48,9 @@ struct MainView: View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
             Group {
-                if compact {
+                if model.liveView {
+                    LiveView(model: model, compact: compact)
+                } else if compact {
                     VStack(spacing: 10) {
                         PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
                         SongBrowser(model: model, onImport: { model.showImporter = true })
@@ -590,12 +592,7 @@ struct StatusDisplay: View {
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Spacer()
-                Text(status.state == .fill && status.fillCount > 1
-                     ? "\(status.state.label) \(status.fillNumber)/\(status.fillCount)" : status.state.label)
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(stateColor.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(stateColor)
+                StateBadge(status: status)
             }
             HStack(spacing: 10) {
                 if let e = model.loadedEntry, shown?.id == model.selectedSong {
@@ -656,16 +653,6 @@ struct StatusDisplay: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lcdText.opacity(0.18)))
     }
 
-    private var stateColor: Color {
-        switch status.state {
-        case .stopped: Theme.dim
-        case .paused: .yellow
-        case .fill, .transition: Theme.accent
-        case .outro: .pink
-        default: Theme.lcdText
-        }
-    }
-
     private func noGuitarHint(_ input: InputStatus) -> String {
         switch input.sideChainResult {
         case nil: "no GTR · host sends no audio input"
@@ -723,10 +710,13 @@ struct ControlsRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Button { model.step(-1) } label: { Image(systemName: "backward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Previous song")
+                .buttonStyle(PanelButtonStyle()).help("Previous song").accessibilityLabel("Previous song")
             Button { model.step(1) } label: { Image(systemName: "forward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Next song")
+                .buttonStyle(PanelButtonStyle()).help("Next song").accessibilityLabel("Next song")
             Spacer()
+            Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
+                .buttonStyle(PanelButtonStyle(highlight: true))
+                .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
             if let s = model.currentSong {
                 Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
                     .buttonStyle(PanelButtonStyle())
@@ -1259,6 +1249,8 @@ struct SideButtons: View {
 /// The big footswitch: tap = start / fill / resume, hold = transition, double tap = outro.
 struct PedalButton: View {
     @ObservedObject var model: PedalViewModel
+    /// The Live view's pedal: larger symbol and labels.
+    var large = false
     @State private var pressed = false
     @State private var pressStart: Date?
     @State private var holdFired = false
@@ -1272,12 +1264,19 @@ struct PedalButton: View {
                 .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 4))
                 .overlay(Circle().inset(by: 10).stroke(Color.white.opacity(0.12), lineWidth: 2))
                 .shadow(color: .black.opacity(0.6), radius: pressed ? 2 : 10, y: pressed ? 1 : 6)
-            VStack(spacing: 4) {
-                Image(systemName: "shoe.fill").font(.system(size: 28))
-                Text("PEDAL").font(.system(size: 15, weight: .heavy, design: .rounded))
-                Text("tap · hold · double").font(.system(size: 10, design: .rounded)).opacity(0.7)
+            VStack(spacing: large ? 6 : 4) {
+                Image(systemName: "shoe.fill").font(.system(size: large ? 40 : 28))
+                Text("PEDAL").font(.system(size: large ? 22 : 15, weight: .heavy, design: .rounded))
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    VStack(spacing: 1) {
+                        ForEach(hints, id: \.self) { Text($0) }
+                    }
+                    .font(.system(size: large ? 14 : 10, weight: .medium, design: .rounded))
+                    .opacity(0.75)
+                }
             }
             .foregroundStyle(.white.opacity(0.85))
+            .minimumScaleFactor(0.6)
         }
         .aspectRatio(1, contentMode: .fit)
         .scaleEffect(pressed ? 0.97 : 1)
@@ -1313,7 +1312,15 @@ struct PedalButton: View {
                 }
         )
         .accessibilityLabel("Pedal")
+        .accessibilityHint(hints.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// What the next press does (see `PedalHint`).
+    private var hints: [String] {
+        let status = model.engine.status
+        let parts = status.state == .stopped ? (model.currentSong?.partCount ?? 1) : status.partCount
+        return PedalHint.actions(state: status.state, partCount: parts)
     }
 }
 

@@ -61,6 +61,10 @@ final class PedalViewModel: ObservableObject {
     @Published var showImporter = false
     @Published var showKitManager = false
     @Published var showMIDISettings = false
+    /// Live view (stage) or Setup; kept with the project (`PedalBeatAudioUnit.liveView`).
+    @Published var liveView = false {
+        didSet { if au.liveView != liveView { au.liveView = liveView } }
+    }
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
     /// `ParamAddress.ownOutputs`: the channels on their own output.
     @Published var ownOutputs = 0
@@ -95,6 +99,10 @@ final class PedalViewModel: ObservableObject {
         au.library.onChange = { [weak self] in Task { @MainActor in self?.reloadSongs() } }
         reloadKits()
         au.kits.onChange = { [weak self] in Task { @MainActor in self?.reloadKits() } }
+        liveView = au.liveView
+        au.onLiveViewChange = { [weak self] on in
+            Task { @MainActor in if self?.liveView != on { self?.liveView = on } }
+        }
         observerToken = au.parameterTree?.token(byAddingParameterObserver: { [weak self] _, _ in
             Task { @MainActor in self?.pullParameters() }
         })
@@ -397,6 +405,14 @@ final class PedalViewModel: ObservableObject {
         if songMixer != nil {
             songMixer = makeMixer(for: song)
         }
+    }
+
+    /// The song `step(delta)` would select (nil at either end of the list).
+    func song(step delta: Int) -> SongInfo? {
+        let list = genres.flatMap(\.1)
+        guard let i = list.firstIndex(where: { $0.id == selectedSong }) else { return nil }
+        let j = i + delta
+        return list.indices.contains(j) ? list[j] : nil
     }
 
     func step(_ delta: Int) {
