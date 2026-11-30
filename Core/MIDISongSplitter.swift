@@ -314,7 +314,13 @@ extension MIDISongSplitter {
             if picked.isEmpty {
                 var sum: [Int: (Int, Int)] = [:]
                 for n in notes { let s = sum[n.channel] ?? (0, 0); sum[n.channel] = (s.0 + n.pitch, s.1 + 1) }
-                if let low = sum.filter({ $0.value.1 >= 16 }).min(by: { Double($0.value.0) / Double($0.value.1) < Double($1.value.0) / Double($1.value.1) }),
+                // A bass line moves: five different notes over a fifth or more. A low part with a handful of
+                // fixed notes triggers loop slices or drum sounds, it is no bass.
+                func melodic(_ ch: Int) -> Bool {
+                    let pitches = Set(notes.lazy.filter { $0.channel == ch }.map(\.pitch))
+                    return pitches.count >= 5 && (pitches.max() ?? 0) - (pitches.min() ?? 0) >= 7
+                }
+                if let low = sum.filter({ $0.value.1 >= 16 && melodic($0.key) }).min(by: { Double($0.value.0) / Double($0.value.1) < Double($1.value.0) / Double($1.value.1) }),
                    Double(low.value.0) / Double(low.value.1) < 52 {
                     picked = notes.filter { $0.channel == low.key }
                 }
