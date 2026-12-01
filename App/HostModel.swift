@@ -2,6 +2,7 @@ import AVFoundation
 import AudioToolbox
 import CoreAudioKit
 import CoreMIDI
+import os
 import SwiftUI
 
 /// The audio unit's UI as delivered by `requestViewController`. When the extension runs out of
@@ -119,6 +120,7 @@ final class HostModel: ObservableObject {
     private var invalidationObserver: NSObjectProtocol?
     /// The plugins and their settings, kept across launches.
     private static let insertsKey = "host.inserts.v2"
+    private static let log = Logger(subsystem: "com.pedalbeat.app", category: "host")
 
     static let description = AudioComponentDescription(
         componentType: kAudioUnitType_MusicDevice,
@@ -153,12 +155,18 @@ final class HostModel: ObservableObject {
     private func didInstantiate(_ avUnit: AVAudioUnit?, inner: AUAudioUnit?, _ error: Error?) {
         guard let avUnit, let inner else {
             attempts += 1
-            if attempts < 5 {
-                // The extension may still be registering on first launch.
+            // The extension may still be registering on first launch (on an iPad after an install this can take
+            // a while): try for about 20 s, then say why, with the error code.
+            if attempts < 12 {
                 message = "Registering audio unit… (\(attempts))"
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.load() }
+                let wait = min(1.0 + Double(attempts) * 0.25, 3)
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.load() }
             } else {
-                message = "Couldn't load the PedalBeat audio unit: \(error?.localizedDescription ?? "not found")"
+                let found = AVAudioUnitComponentManager.shared().components(matching: Self.description).isEmpty
+                    ? "not registered" : "registered"
+                let detail = (error as NSError?).map { "\($0.localizedDescription) (\($0.domain) \($0.code))" } ?? "not found"
+                message = "Couldn't load the PedalBeat audio unit (\(found)): \(detail). Restart the device after installing, or reinstall."
+                Self.log.error("PedalBeat audio unit: \(found, privacy: .public), \(detail, privacy: .public)")
             }
             return
         }
