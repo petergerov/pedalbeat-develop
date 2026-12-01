@@ -67,7 +67,9 @@ if command -v xcodegen >/dev/null; then
   xcodegen generate
 fi
 
-rm -rf "${PACKAGE_DIR}"
+# Finder may write a .DS_Store into the folder while it is open there: retry the removal a few times.
+for _ in 1 2 3 4 5; do rm -rf "${PACKAGE_DIR}" 2>/dev/null && break; sleep 1; done
+[[ -e "${PACKAGE_DIR}" ]] && find "${PACKAGE_DIR}" -name .DS_Store -delete
 KIT_LICENSE=(python3 -I "$ROOT/Tools/kit-license.py")
 
 # One edition: free or license (see the top). Sets BUILD_DIR, ARCHIVE, COMPONENTS for the steps below.
