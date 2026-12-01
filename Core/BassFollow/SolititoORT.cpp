@@ -6,7 +6,11 @@
 #include <string>
 #include <vector>
 
+// ONNX Runtime's headers have doc comments clang's -Wdocumentation flags (empty \param): not ours to fix.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdocumentation"
 #include "onnxruntime_cxx_api.h"
+#pragma clang diagnostic pop
 
 struct SolititoORTSession {
     Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "solitito"};

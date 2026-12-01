@@ -1,5 +1,7 @@
-import AVFoundation
-import AudioToolbox
+// AVFoundation / AudioToolbox types (AVAudioUnitComponent, AUAudioUnit) aren't marked Sendable yet; they are only
+// handed from their completion callbacks to the main actor here.
+@preconcurrency import AVFoundation
+@preconcurrency import AudioToolbox
 import CoreAudioKit
 import CoreMIDI
 import os
