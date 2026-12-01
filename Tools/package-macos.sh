@@ -15,6 +15,8 @@
 #   PedalBeat-bb-Kits-<v>.pkg          (license) the kits decoded from bb drumsets
 #   PedalBeat-Complete-<v>.pkg         all of the above in one installer (each part can be deselected)
 #   PedalBeat-Uninstall-<v>.pkg        removes the app and the installed content (the user's own data optional)
+#   Content/Songs/*.pbcp, Content/Kits/*.pbkit   the same content as plain files (no installer), e.g. to import
+#                                      by hand, copy to an iPad or to another Mac; the same split per edition
 #
 # Content goes to /Library/Application Support/PedalBeat (Songs/*.pbcp, Kits/*.pbkit), which the sandboxed
 # app and plug-in read at launch (InstalledContent; read-only entitlement). The import stays for the
@@ -141,6 +143,8 @@ content_pkg() {
   # No extended attributes (e.g. com.apple.provenance): pkgbuild would ship them as ._ files.
   xattr -cr "${root}"
   chmod -R u=rwX,go=rX "${root}"
+  # The same files unpacked next to the installers (Content/Songs, Content/Kits).
+  ditto "${root}" "${BUILD_DIR}/Content"
   pkgbuild --root "${root}" --install-location "${CONTENT_ROOT}" --identifier "com.pedalbeat.pkg.${id}" \
     --version "${VERSION}" "${COMPONENTS}/${id}.pkg" >/dev/null
   COMPONENT_IDS+=("${id}")
@@ -200,8 +204,8 @@ title_of() {
 about_of() {
   case "$1" in
     app) echo "The PedalBeat app with its Audio Unit plug-in (PedalBeat Drums, PedalBeat Drums FX), in Applications." ;;
-    midisongs) echo "933 popular songs with their own drums from the MIDI files, with bass lines and percussion (shaker, tambourine, clap). In the Songs tab as MIDI." ;;
-    bbsongs) echo "240 bb beats (Beats tab, BBS › Genre) and 851 songs played with their bb beat, with the song's bass and percussion. In the Songs tab as BB." ;;
+    midisongs) echo "1022 popular songs with their own drums from the MIDI files and 56 own songs, with bass lines and percussion (shaker, tambourine, clap). In the Songs tab as MIDI and OWN." ;;
+    bbsongs) echo "240 bb beats (Beats tab, BBS › Genre) and 954 songs played with their bb beat, with the song's bass and percussion. In the Songs tab as BB." ;;
     kits) echo "${KITS_ABOUT}" ;;
     bbkits) echo "12 sampled drum kits from the bb drumsets." ;;
   esac
@@ -347,4 +351,7 @@ echo
 for edition in ${EDITIONS}; do
   echo "Installers ready in ${PACKAGE_DIR}/${edition}:"
   ls -lh "${PACKAGE_DIR}/${edition}"/*.pkg | awk '{print "  " $5 "\t" $NF}'
+  if [[ -d "${PACKAGE_DIR}/${edition}/Content" ]]; then
+    echo "  Content: $(find "${PACKAGE_DIR}/${edition}/Content" -name "*.pbcp" | wc -l | tr -d ' ') song packs, $(find "${PACKAGE_DIR}/${edition}/Content" -name "*.pbkit" | wc -l | tr -d ' ') kits ($(du -sh "${PACKAGE_DIR}/${edition}/Content" | cut -f1))"
+  fi
 done

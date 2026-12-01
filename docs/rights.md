@@ -165,6 +165,9 @@ of the own selection, or PedalBeat's MIDI files.
   - Complete = app + kits; the uninstaller.
 - **`build/package/license/`**: everything as before (also MIDI Songs, bb Songs, bb Kits, the kits with World
   Percussion samples). For own use; its installers say so.
+- **`Content/`** in each folder (01.12.2026): the same songs and kits as plain files, no installer
+  (`Content/Songs/*.pbcp`, `Content/Kits/*.pbkit` with the credits file), for an import by hand, an iPad or
+  another Mac. Free: the 16 CC0 / CC BY kits only; license: MIDI Songs, bb Songs and all 31 kits.
 
 The kits are sorted by the license in each kit's manifest (`Tools/kit-license.py`), and the script stops if
 the free app holds a kit under another license. `EDITIONS=free ./Tools/package-macos.sh` builds only one.
