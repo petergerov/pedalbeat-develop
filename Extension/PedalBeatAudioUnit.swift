@@ -167,12 +167,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                          options: AudioComponentInstantiationOptions = []) throws {
         library = SongLibrary(store: engine.store)
         kits = KitManager(engine: engine, installedDirectory: InstalledContent.kitsFolder)
-        kits.ensureBundledLayerKits(from: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
+        kits.ensureBundledLayerKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
         // The sampled bass kits built into the plug-in (BassKits/).
-        kits.addBundledKits(from: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
+        kits.addBundledKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
         // Songs that ship with PedalBeat (iOS: MIDI Songs and bb Songs built in) or were installed with it
         // (macOS: the MIDI Songs and bb Songs installers); before the user library so edited copies replace them.
-        let builtIn = ContentPack.builtInPacks(in: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
+        let builtIn = ContentPack.builtInPacks(in: ResourceBundles.all(PedalBeatAudioUnit.self))
         for pack in builtIn + ContentPack.installedPacks() {
             let t0 = Date()
             let n = library.loadContentPack(at: pack)

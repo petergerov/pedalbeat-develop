@@ -173,7 +173,7 @@ private final class BasicPitchWorker: @unchecked Sendable {
     }
 
     static func modelURL() -> URL? {
-        for b in [Bundle(for: BasicPitchWorker.self), Bundle.main] {
+        for b in ResourceBundles.all(BasicPitchWorker.self) {
             if let u = b.url(forResource: "nmp", withExtension: "onnx", subdirectory: "BasicPitch") { return u }
             if let u = b.url(forResource: "nmp", withExtension: "onnx") { return u }
         }

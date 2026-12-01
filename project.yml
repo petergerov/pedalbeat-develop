@@ -259,16 +259,34 @@ targets:
   PedalBeat-iOS:
     type: application
     platform: iOS
+    # The app also builds PedalBeat itself: when iPadOS doesn't list the plug-in to its own app, HostModel runs
+    # PedalBeat in the app's process (AUAudioUnit.registerSubclass), with the resources of the embedded plug-in.
     sources:
       - path: App
         excludes:
           - "Info-*.plist"
           - "*.entitlements"
+      - path: Core
+        excludes:
+          - BassFollow/SolititoORT.h
+          - PedalBeat-Bridging-Header.h
+      - path: Extension
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - Resources
     dependencies:
       - target: PedalBeatAU-iOS
         embed: true
+      - framework: ThirdParty/onnxruntime/ios/onnxruntime.xcframework
+        embed: false
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
+        OTHER_LDFLAGS: $(inherited) -lc++
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
         PRODUCT_NAME: PedalBeat
         PRODUCT_BUNDLE_IDENTIFIER: com.pedalbeat.app
         CODE_SIGN_STYLE: Automatic

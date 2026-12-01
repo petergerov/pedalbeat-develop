@@ -133,10 +133,46 @@ final class HostModel: ObservableObject {
         configureSession()
         refreshEffectList()
         refreshDevices()
+        #if os(iOS)
+        // iPadOS may not list the app's own plug-in to the app (seen on iPadOS 27: "not registered" while AUM finds
+        // it): then PedalBeat runs in the app's process.
+        // PEDALBEAT_IN_APP=1 (environment) forces it, to test this way where the plug-in is listed.
+        if inApp || ProcessInfo.processInfo.environment["PEDALBEAT_IN_APP"] != nil
+            || AVAudioUnitComponentManager.shared().components(matching: Self.description).isEmpty {
+            return loadInApp()
+        }
+        #endif
         AUAudioUnit.instantiate(with: Self.description, options: []) { [weak self] au, error in
             Task { @MainActor in self?.didInstantiatePedalBeat(au, error) }
         }
     }
+
+    #if os(iOS)
+    /// PedalBeat in the app's own process (Apple's AUv3 samples host their audio unit this way): the class is
+    /// registered for this process only, under a subtype of its own; its resources come from the embedded plug-in
+    /// (`ResourceBundles`), its UI from `AudioUnitViewController` directly.
+    private static let inAppDescription = AudioComponentDescription(
+        componentType: kAudioUnitType_MusicDevice,
+        componentSubType: fourCC("pdbi"),
+        componentManufacturer: fourCC("PdBt"),
+        componentFlags: 0, componentFlagsMask: 0)
+    private static var inAppRegistered = false
+    /// PedalBeat runs in the app's process.
+    private(set) var inApp = false
+
+    private func loadInApp() {
+        if !Self.inAppRegistered {
+            AUAudioUnit.registerSubclass(PedalBeatAudioUnit.self, as: Self.inAppDescription,
+                                         name: "PedalBeat: PedalBeat Drums (in app)", version: 1)
+            Self.inAppRegistered = true
+        }
+        inApp = true
+        Self.log.notice("PedalBeat runs in the app's process (the plug-in isn't listed to the app)")
+        AUAudioUnit.instantiate(with: Self.inAppDescription, options: []) { [weak self] au, error in
+            Task { @MainActor in self?.didInstantiatePedalBeat(au, error) }
+        }
+    }
+    #endif
 
     /// PedalBeat into the wrapper that takes the Side Chain; without it, PedalBeat on its own.
     private func didInstantiatePedalBeat(_ au: AUAudioUnit?, _ error: Error?) {
@@ -157,6 +193,10 @@ final class HostModel: ObservableObject {
             attempts += 1
             // The extension may still be registering on first launch (on an iPad after an install this can take
             // a while): try for about 20 s, then say why, with the error code.
+            #if os(iOS)
+            // Not listed after all, or it fails out of process: run it in the app.
+            if !inApp && attempts >= 3 { attempts = 0; return loadInApp() }
+            #endif
             if attempts < 12 {
                 message = "Registering audio unit… (\(attempts))"
                 let wait = min(1.0 + Double(attempts) * 0.25, 3)
@@ -192,6 +232,16 @@ final class HostModel: ObservableObject {
             Task { @MainActor in self?.engineConfigurationChanged() }
         }
         if audio.inputChannels != nil { Task { await checkInputAccess() } }
+        #if os(iOS)
+        if inApp, let au = inner as? PedalBeatAudioUnit {
+            let vc = AudioUnitViewController()
+            vc.audioUnit = au
+            viewController = vc
+            setupMIDI(inner)
+            restoreInserts()
+            return
+        }
+        #endif
         inner.requestViewController { [weak self] vc in
             Task { @MainActor in
                 self?.viewController = vc

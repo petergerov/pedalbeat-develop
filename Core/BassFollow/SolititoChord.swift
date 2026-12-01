@@ -357,7 +357,7 @@ private final class SolititoWorker: @unchecked Sendable {
     }
 
     private static func resourceURL(_ name: String) -> URL? {
-        let bundles = [Bundle(for: SolititoWorker.self), Bundle.main]
+        let bundles = ResourceBundles.all(SolititoWorker.self)
         let base = (name as NSString).deletingPathExtension
         let ext = (name as NSString).pathExtension
         for b in bundles {

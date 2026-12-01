@@ -46,6 +46,14 @@ needs Loopy Pro (or AUM, MainStage, Gig Performer) with PedalBeat as a plugin.
   that support it.
 - **Live reliability:** a plugin that hangs or an interface that drops out must not stop the drums.
   Interface fallback to System Default already exists.
+- **iPad: PedalBeat in the app's process** (01.12.2026): on an iPad (iPadOS 27.2) the standalone app got "Couldn't
+  load the PedalBeat audio unit (not registered)": the system didn't list the app's own plug-in to the app, while
+  AUM found it. The iOS app now also builds PedalBeat itself (Core and Extension sources, ONNX Runtime) and, when
+  the plug-in isn't listed (or fails three times out of process), registers `PedalBeatAudioUnit` for its own
+  process (`AUAudioUnit.registerSubclass`, subtype `pdbi`, as Apple's AUv3 samples host their unit) and shows
+  `AudioUnitViewController` directly. The resources stay in the embedded plug-in (`ResourceBundles`). Its
+  imports and settings then live in the app's container, not the plug-in's (what AUM sees).
+  `PEDALBEAT_IN_APP=1` in the environment forces this way (tested in the iPad simulator).
 - **iOS:** the audio input is built but not yet tested on a device. Check the channel map on RemoteIO, the
   `.playAndRecord` session and Bluetooth routes first.
 
