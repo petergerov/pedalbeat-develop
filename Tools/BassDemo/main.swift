@@ -60,20 +60,26 @@ func write(_ samples: [Float], to url: URL) throws {
     try file.write(from: buf)
 }
 
-/// Fundamental (Hz) of a stretch by autocorrelation (25–200 Hz).
-func f0(_ s: [Float], from: Double, to: Double) -> Double {
-    let a = Int(from * sr), b = Int(to * sr)
-    var x = (a..<b).map { Double(s[$0 * 2]) }
-    let mean = x.reduce(0, +) / Double(x.count)
-    x = x.map { $0 - mean }
-    var best = 0, bestV = -Double.infinity
-    for lag in Int(sr / 200)...Int(sr / 25) {
-        var acc = 0.0
-        var i = 0
-        while i + lag < x.count { acc += x[i] * x[i + lag]; i += 2 }
-        if acc > bestV { bestV = acc; best = lag }
+/// Fundamental (Hz) of a stretch near `want`, from the spacing of its harmonics (robust for low notes, whose
+/// fundamental is weak): the strongest frequency around each of harmonics 2…6 (±4 %), divided by its number,
+/// the median of the five.
+func f0(_ s: [Float], from: Double, near want: Double) -> Double {
+    let n = 65536, a = Int(from * sr)
+    let x = (0..<n).map { Double(s[(a + $0) * 2]) * (0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(n))) }
+    var est: [Double] = []
+    for k in 2...6 {
+        var best = 0.0, bestF = 0.0, f = Double(k) * want * 0.96
+        while f < Double(k) * want * 1.04 {
+            let c = 2 * cos(2 * Double.pi * f / sr)
+            var s1 = 0.0, s2 = 0.0
+            for v in x { let s0 = v + c * s1 - s2; s2 = s1; s1 = s0 }
+            let p = s1 * s1 + s2 * s2 - c * s1 * s2
+            if p > best { best = p; bestF = f }
+            f += 0.05 * Double(k)
+        }
+        est.append(bestF / Double(k))
     }
-    return sr / Double(best)
+    return est.sorted()[2]
 }
 
 let files = ((try? FileManager.default.contentsOfDirectory(at: kitDir, includingPropertiesForKeys: nil)) ?? [])
@@ -87,14 +93,12 @@ for f in files {
     // Pitch: single long notes.
     var report: [String] = []
     for note: UInt8 in [28, 33, 40, 45] {
-        let a = render(kit, notes: [(0, note, 8, 0.85)], seconds: 1.5)
-        let hz = f0(a, from: 0.25, to: 1.0)
+        let a = render(kit, notes: [(0, note, 8, 0.85)], seconds: 1.8)
         let want = 440 * pow(2, (Double(note) - 69) / 12)
+        let hz = f0(a, from: 0.25, near: want)
         let cents = 1200 * log2(hz / want)
-        // Octave errors of the estimate (a strong 2nd harmonic) count as right.
-        let off = min(abs(cents), abs(cents - 1200), abs(cents + 1200))
-        if off > 40 { failed += 1 }
-        report.append(String(format: "%d: %.1f Hz (%+.0f ct)", note, hz, off == abs(cents) ? cents : off))
+        if abs(cents) > 25 { failed += 1 }
+        report.append(String(format: "%d: %.2f Hz (%+.0f ct)", note, hz, cents))
     }
     print(String(format: "%@: peak %.2f, %@ → %@", kit.manifest.name, peak, report.joined(separator: ", "),
                  outDir.appendingPathComponent(kit.manifest.id + ".wav").path))

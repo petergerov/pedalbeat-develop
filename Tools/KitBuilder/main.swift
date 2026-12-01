@@ -63,8 +63,6 @@ struct DrumRecipe {
     var key: String? = nil
     /// Played through `AcousticBody` (an acoustic bass guitar made from an electric one).
     var body = false
-    /// A bass amp's tone control: a low-pass at this frequency (Hz) and a gentle cut of the fret buzz below it.
-    var tamesBuzz: Double? = nil
 }
 
 /// An acoustic bass guitar's body on an electric bass's DI sound: less deep fundamental (a hollow body doesn't
@@ -94,24 +92,6 @@ enum AcousticBody {
                b2: a * ((a + 1) + (a - 1) * c - sa) / a0, a1: 2 * ((a - 1) - (a + 1) * c) / a0,
                a2: ((a + 1) - (a - 1) * c - sa) / a0)
     }
-    static func lowPass(_ x: inout [Float], hz: Double, q: Double = 0.707, rate: Double) {
-        let w = 2 * Double.pi * hz / rate, c = cos(w), al = sin(w) / (2 * q)
-        let a0 = 1 + al
-        biquad(&x, b0: (1 - c) / 2 / a0, b1: (1 - c) / a0, b2: (1 - c) / 2 / a0, a1: -2 * c / a0, a2: (1 - al) / a0)
-    }
-
-    /// Fret and string buzz of a bright DI recording, tamed like a bass amp's tone: a 2-pole low-pass at `hz`
-    /// twice (24 dB/oct), and −4 dB around the buzz band (1.4 kHz) below it.
-    static func tameBuzz(_ L: inout [Float], _ R: inout [Float], hz: Double, rate: Double) {
-        for ch in 0..<2 {
-            var x = ch == 0 ? L : R
-            peak(&x, hz: hz / 2, q: 0.9, db: -4, rate: rate)
-            lowPass(&x, hz: hz, rate: rate)
-            lowPass(&x, hz: hz, rate: rate)
-            if ch == 0 { L = x } else { R = x }
-        }
-    }
-
     static func highPass(_ x: inout [Float], hz: Double, rate: Double) {
         let w = 2 * Double.pi * hz / rate, c = cos(w), al = sin(w) / (2 * 0.707)
         let a0 = 1 + al
@@ -160,8 +140,6 @@ struct BassArticulation {
     var keys: [Int]? = nil
     /// Through `AcousticBody`.
     var body = false
-    /// Through `AcousticBody.tameBuzz` at this frequency (Hz).
-    var tamesBuzz: Double? = nil
     /// Level (dB) of this articulation against the others.
     var db = 0.0
 }
@@ -181,7 +159,6 @@ func BassKitRecipe(id: String, name: String, author: String, license: String, so
                                          gainDB: a.db, program: a.program)
                       d.key = "\(a.prefix)\(z)"
                       d.body = a.body
-                      d.tamesBuzz = a.tamesBuzz
                       return d
                   }
               })
@@ -331,7 +308,6 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                 guard hit.regionCount > 0, !hit.left.isEmpty else { continue }
                 var L = hit.left, R = hit.right
                 if dr.body { AcousticBody.apply(&L, &R, rate: outRate) }
-                if let hz = dr.tamesBuzz { AcousticBody.tameBuzz(&L, &R, hz: hz, rate: outRate) }
                 var peak: Float = 0
                 for i in 0..<L.count { peak = max(peak, abs(L[i]), abs(R[i])) }
                 guard peak > 1e-5 else { continue }

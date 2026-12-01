@@ -40,6 +40,12 @@ enum BassPrograms {
             try folderProgram(g.appendingPathComponent("release"), pattern: #"([a-g]b?\d)_rel_rr(\d)\.wav"#,
                               out: g.appendingPathComponent("pb_release.sfz"))
         }
+        // Fashionbass plays its release samples as `trigger=release`, which the renderer skips: a key of their own.
+        let f = sources.appendingPathComponent("karoryfer.fashionbass")
+        if FileManager.default.fileExists(atPath: f.path) {
+            try folderProgram(f.appendingPathComponent("release"), pattern: #"([a-g]b?\d)_release_rr(\d)\.wav"#,
+                              out: f.appendingPathComponent("pb_release.sfz"))
+        }
         let b = sources.appendingPathComponent("karoryfer.black-and-blue-basses/Programs")
         if FileManager.default.fileExists(atPath: b.path) {
             // The library's own maps; its round robins come in fours (controls/common.sfz).

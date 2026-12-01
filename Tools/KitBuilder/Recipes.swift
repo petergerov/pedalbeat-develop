@@ -13,7 +13,7 @@ enum Recipes {
 
     // MARK: Bass kits (category "bass", sources in pedalbeat-data/bass-src, articulation programs from
     // Tools/KitBuilder/bass-programs.py). Zones every minor third from C1 to C4 (sounding pitch); the player
-    // pitches each zone ±1–2 semitones. Karoryfer maps Growlybass and Black And Blue an octave up: transpose 12.
+    // pitches each zone ±1–2 semitones. Karoryfer maps Black And Blue (and Growlybass) an octave up: transpose 12.
 
     static let thirds = [24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60]
     static let sixths = [24, 30, 36, 42, 48, 54, 60]
@@ -32,23 +32,22 @@ enum Recipes {
                              keys: Array(72...79)),
         ])
 
-    // Growlybass: a Squier Jazz bass, sustained finger notes, staccato, release noises and scrapes (CC0). Its DI
-    // recording has a lot of fret buzz (15–40 dB more above 1.5 kHz than Dark Black): tamed like an amp's tone.
+    // Fashionbass: a Killer KB-Simmony bass guitar, roundwound strings, neck pickup, played with the fingers (CC0):
+    // sustained notes (five velocity layers in the library), release noises and fingering noises. (Growlybass, a
+    // Squier Jazz, was the first source: its DI recording buzzes, 15 dB more off the harmonics.) Mapped at
+    // sounding pitch; zones = its samples (every minor third, the low C string at 24).
     static let jazzBass = BassKitRecipe(
         id: "pedalbeat.bass-jazz", name: "Electric Jazz Bass",
-        author: "Karoryfer Samples (Growlybass)", license: "CC0-1.0",
-        source: "https://github.com/sfzinstruments/karoryfer.growlybass",
-        notes: "Squier Jazz bass, clean DI, fingered: sustained notes (three velocity layers, two round robins), staccato notes, release noises and string scrapes.",
-        dir: "karoryfer.growlybass",
+        author: "Karoryfer Samples (Fashionbass; D. Smolken)", license: "CC0-1.0",
+        source: "https://github.com/sfzinstruments/karoryfer.fashionbass",
+        notes: "Killer KB-Simmony bass guitar, roundwound strings, neck pickup, fingered: sustained notes (three of the library's five velocity layers, two round robins), release noises and fingering noises.",
+        dir: "karoryfer.fashionbass",
         articulations: [
-            BassArticulation(prefix: "n", program: "growlybass_clean.sfz", zones: [25, 28] + thirds.dropFirst(2),
-                             transpose: 12, layers: 3, rr: 2, sec: 3.0, tamesBuzz: 2400),
-            BassArticulation(prefix: "s", program: "pb_staccato.sfz", zones: [25, 28] + thirds.dropFirst(2),
-                             transpose: 12, rr: 2, sec: 0.5, tamesBuzz: 2400),
-            BassArticulation(prefix: "r", program: "pb_release.sfz", zones: [25, 30, 36, 42, 48, 54, 60],
-                             transpose: 12, rr: 3, sec: 0.6, tamesBuzz: 2400),
-            BassArticulation(prefix: "x", program: "growlybass_clean.sfz", zones: Array(0..<4), rr: 2, sec: 1.0,
-                             keys: Array(81...84)),
+            BassArticulation(prefix: "n", program: "fashionbass_clean.sfz",
+                             zones: [24, 26, 29, 32, 35, 38, 41, 44, 47, 50, 53, 56, 59, 62], layers: 3, rr: 2, sec: 3.0),
+            BassArticulation(prefix: "r", program: "pb_release.sfz", zones: [26, 32, 38, 44, 50, 56, 62], rr: 3, sec: 0.6),
+            BassArticulation(prefix: "x", program: "fashionbass.sfz", zones: Array(0..<4), rr: 2, sec: 0.8,
+                             keys: [92, 93, 94, 95], db: -3),
         ])
 
     // Black And Blue Basses: "Dark Black", a 5-string bass guitar played with the fingers (CC0): sustained,

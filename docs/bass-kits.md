@@ -6,14 +6,15 @@ kit**. Four ship inside the plug-in (macOS and iOS, both editions; all CC0):
 | Kit | Source | Instrument | Articulations in the kit |
 |---|---|---|---|
 | **Electric Bass** (default) | Karoryfer Samples, *Black And Blue Basses* ("Dark Black") | 5-string bass guitar, fingered | sustained (3 velocity layers × 2 round robins), staccato, ghost notes, release noises |
-| **Electric Jazz Bass** | Karoryfer Samples, *Growlybass* | Squier Jazz bass, clean DI, fingered | sustained (3 × 2), staccato, release noises, string scrapes |
+| **Electric Jazz Bass** | Karoryfer Samples, *Fashionbass* | Killer KB-Simmony bass guitar, roundwounds, neck pickup, fingered | sustained (3 × 2), release noises, fingering noises |
 | **Upright Bass** | Karoryfer Samples, *Meatbass* | 1958 Otto Rubner double bass, pizzicato | sustained (3 × 2), body and string noises |
 | **Acoustic Bass Guitar** | made from *Black And Blue Basses* ("Dark Black") + *Meatbass* noises | modelled: the 5-string bass guitar through an acoustic body | sustained (3 × 2), staccato, ghost notes, release noises, body knocks |
 
-**Electric Jazz Bass**: Growlybass's DI recording has a lot of fret and string buzz (15–40 dB more energy above
-1.5 kHz than Dark Black on the same notes), which sounded buzzy on higher notes. Its sustained, staccato and release
-samples go through `AcousticBody.tameBuzz` like a bass amp's tone control: −4 dB around 1.2 kHz and a 24 dB/oct
-low-pass at 2.4 kHz (demo line: −9 dB above 1.5 kHz on the higher notes).
+**Electric Jazz Bass**: first made from Growlybass (a Squier Jazz, CC0). Its DI recording buzzes: on the same notes
+15–40 dB more energy above 1.5 kHz than Dark Black, and about 10 dB more off the harmonics (−30 dB against −40 to
+−47 dB for Fashionbass), so higher notes sounded buzzy; a low-pass made it thinner but not cleaner. Since
+01.12.2026 it is Fashionbass (same id, `pedalbeat.bass-jazz`). The resampling (44.1 kHz kits in a 48 kHz host,
+linear interpolation) was checked and adds nothing measurable.
 
 **Acoustic Bass Guitar**: no open-licensed acoustic bass guitar library exists (sfzinstruments, FreePats,
 Karoryfer checked 01.12.2026), so the kit builder makes one (`AcousticBody` in `Tools/KitBuilder/main.swift`): the
@@ -21,7 +22,8 @@ fingered Dark Black samples through a high-pass at 55 Hz, the body's air resonan
 (+3.5 dB at 215 Hz), less electric "honk" (−2.5 dB at 520 Hz), more string and finger (+2 dB at 1.8 kHz, +3 dB
 shelf from 4 kHz), a shorter ring (an extra decay of 0.85 s after the attack) and four early reflections.
 
-Sources: `pedalbeat-data/bass-src/` (`karoryfer.black-and-blue-basses`, `karoryfer.growlybass`, `karoryfer.meatbass`,
+Sources: `pedalbeat-data/bass-src/` (`karoryfer.black-and-blue-basses`, `karoryfer.fashionbass`, `karoryfer.meatbass`;
+also `karoryfer.growlybass` and `karoryfer.swagbass`, not used now,
 cloned from github.com/sfzinstruments; each has its CC0 license file).
 
 ## How they play (`Core/Bass/BassSynth.swift`, `Core/Bass/BassSampler.swift`)
@@ -57,7 +59,7 @@ swiftc -O Core/*.swift Core/*/*.swift Tools/KitBuilder/*.swift -import-objc-head
 
 `kitbuilder build` first writes small SFZ programs for the articulations the libraries' own programs don't put on a
 key (`Tools/KitBuilder/BassPrograms.swift`: `pb_*.sfz` next to the library's programs), then renders the recipes
-(`Tools/KitBuilder/Recipes.swift`: `uprightBass`, `jazzBass`, `electricBass`). Karoryfer maps Growlybass and Black
+(`Tools/KitBuilder/Recipes.swift`: `uprightBass`, `jazzBass`, `electricBass`, `acousticBass`). Karoryfer maps Black
 And Blue an octave up; the recipes render them at `zone + 12`. Kit sizes: 5.5–8.6 MB on disk, 35–47 MB in memory.
 `Extension/Resources/BassKits/` is gitignored; the build phase "Embed Bass Kits" copies what is there.
 
