@@ -1,7 +1,7 @@
 # PedalBeat → Soft Drummer: PedalBeat plays, Soft Drummer sounds
 
 Status: 01.12.2026. Not tested with Soft Drummer yet: this is the setup as far as Soft Drummer's own descriptions go.
-Where it says "check", the answer decides what comes next (see Troubleshooting).
+Where it says "check", the answer decides what comes next (see Troubleshooting, section 6).
 
 PedalBeat plays the grooves, fills, intro, ending, bass and Bass Follow, and sends every drum hit as a MIDI note.
 **Soft Drummer** (Lumbeat, AUv3 since version 4.0) plays those notes with its own kits in its **Sound Module** mode.
@@ -72,7 +72,48 @@ Middle C = C3 (60), as Logic, Cubase and Soft Drummer name notes.
 **Check:** which note plays which sound in Soft Drummer's Sound Module? If it follows General MIDI, everything sounds
 right. If not, the notes need moving (Troubleshooting, "Wrong sounds").
 
-## 5. Troubleshooting
+## 5. Reverb, compressor and other effects
+
+### In Soft Drummer's own mixer (first choice)
+
+Soft Drummer 4.x has its effects in its **mixer** (per Lumbeat's announcement and the version notes; the exact screens
+weren't checked here):
+- **Reverb:** one **SEND** knob per track (kick, snare, hats, …): each part of the kit gets as much reverb as you turn
+  up, e.g. some on the snare, none on the kick. Level meters on the faders.
+- **Compressor, visual EQ, tempo-synced delay, limiter:** on its effects page.
+- **Mix chains:** one-tap mixes (4 in 4.0; later versions list more, e.g. "Console" with a tape machine, "Room",
+  "Punch"). A quick start: pick one, then adjust.
+- What you hear is what Soft Drummer gives the host (and its own export), so in Loopy Pro or AUM nothing more is
+  needed.
+
+So: open Soft Drummer's mixer, set the faders first, then the reverb sends, then try a mix chain or set compressor and
+EQ yourself (starting points below).
+
+### In the host (more effects, or other plugins)
+
+Effects can also go on Soft Drummer's channel in the host, any AUv3 effect, e.g. a reverb you like better. When Soft
+Drummer makes the sound, its channel is where they belong; PedalBeat's own "Plugins…" (standalone app) only work on
+PedalBeat's sound.
+
+**Loopy Pro**
+1. Open Soft Drummer's channel and tap **+** at its effects.
+2. Pick one of Loopy's own effects or an AUv3 effect (e.g. a compressor or reverb plugin you have).
+3. Order: **compressor → EQ → reverb**. The compressor holds the dry kit together; after the reverb it would pump
+   the reverb tail.
+
+**AUM**
+1. Compressor (and EQ): in the insert slots under Soft Drummer on its channel.
+2. Reverb on a **bus**: add a channel whose input is a bus and put the reverb on it; on Soft Drummer's channel add a
+   **send** to that bus. The send sets how much reverb; the kit itself stays dry and punchy.
+
+**Starting points for drums**
+- Levels first (and pan, if the kit has separate outputs), then effects.
+- Compressor on the whole kit: gentle, ratio 2:1–4:1, a few dB of gain reduction. A short attack pumps; a longer
+  attack lets the hits through and evens out the level.
+- Reverb: little of it, and cut it below about 200 Hz so the kick stays clean.
+- Per-instrument effects (e.g. reverb on the snare only) are easiest with Soft Drummer's per-track sends.
+
+## 6. Troubleshooting
 
 | What happens | Why, and what to do |
 |---|---|
@@ -94,4 +135,12 @@ right. If not, the notes need moving (Troubleshooting, "Wrong sounds").
   (a report that Sound Module mode had been removed in older versions)
 - [Loopy Pro Wiki: Setting Up and Using AUv3 Plugins](https://wiki.loopypro.com/Setting_Up_and_Using_AUv3_Plugins)
   (a plugin's MIDI sources, including a loaded AUv3)
+- Soft Drummer's mixer and effects: [Lumbeat: Soft Drummer is now an AUv3 plugin](https://lumbeat.com/news/soft-drummer-auv3/),
+  [App Store: Soft Drummer](https://apps.apple.com/us/app/soft-drummer/id1120957633) (version notes: compressor, visual
+  EQ, tempo-synced delay, limiter, mix chains, one SEND knob per track), [The Beat Community: a huge update for Soft
+  Drummer](https://thebeatcommunity.com/2026/05/21/a-huge-update-for-soft-drummer-by-lumbeat/) (4.0, per-track reverb),
+  [Synthyfrog: Soft Drummer](https://synthyfrog.com/app/soft-drummer/) (4.06 Studio Mix chains)
+- Drum effects (general, not Soft Drummer specific): [Audient](https://audient.com/?p=49372) (reverb on a bus, below
+  200 Hz; levels first), [UJAM: How to Mix a Beat](https://www.ujam.com/tutorials/how-to-mix-a-beat/), [Reason Rytmik
+  manual](https://docs.propellerheads.se/reason12/Rytmik.38.8.html) (compressor attack)
 - PedalBeat's notes: `Core/Drum.swift` (`gmNote`); MIDI Out: Settings › MIDI Out, `docs/loopy-pro.md`.
