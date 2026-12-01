@@ -15,7 +15,8 @@
 #   PedalBeat-bb-Kits-<v>.pkg          (license) the kits decoded from bb drumsets
 #   PedalBeat-Complete-<v>.pkg         all of the above in one installer (each part can be deselected)
 #   PedalBeat-Uninstall-<v>.pkg        removes the app and the installed content (the user's own data optional)
-#   Content/Songs/*.pbcp, Content/Kits/*.pbkit   the same content as plain files (no installer), e.g. to import
+#   Content/Songs/*.pbcp, Content/Kits/*.pbkit, Content/BassKits/*.pbkit (built into the app as well)
+#                                      the same content as plain files (no installer), e.g. to import
 #                                      by hand, copy to an iPad or to another Mac; the same split per edition
 #
 # Content goes to /Library/Application Support/PedalBeat (Songs/*.pbcp, Kits/*.pbkit), which the sandboxed
@@ -189,6 +190,13 @@ kits_pkg() {   # <id> <source folder> <credits file name>
   fi
   content_pkg "${id}" "${stage}"
 }
+# The sampled bass kits are built into the plug-in (both editions, all CC0); as plain files too, e.g. for an
+# iPad or another Mac (import them like a drum kit).
+if compgen -G "${ROOT}/Extension/Resources/BassKits/*.pbkit" >/dev/null; then
+  mkdir -p "${BUILD_DIR}/Content/BassKits"
+  cp "${ROOT}/Extension/Resources/BassKits/"*.pbkit "${BUILD_DIR}/Content/BassKits/"
+  "${KIT_LICENSE[@]}" credits "${BUILD_DIR}/Content/BassKits/"*.pbkit > "${BUILD_DIR}/Content/BassKits/Bass Kits - Credits and Licenses.md"
+fi
 kits_pkg kits "${DATA}/kits" "PedalBeat Kits - Credits and Licenses.md"
 [[ "${FREE}" == "YES" ]] || kits_pkg bbkits "${DATA}/bb-kits" "bb Kits - Read Me.md"
 
@@ -354,6 +362,6 @@ for edition in ${EDITIONS}; do
   echo "Installers ready in ${PACKAGE_DIR}/${edition}:"
   ls -lh "${PACKAGE_DIR}/${edition}"/*.pkg | awk '{print "  " $5 "\t" $NF}'
   if [[ -d "${PACKAGE_DIR}/${edition}/Content" ]]; then
-    echo "  Content: $(find "${PACKAGE_DIR}/${edition}/Content" -name "*.pbcp" | wc -l | tr -d ' ') song packs, $(find "${PACKAGE_DIR}/${edition}/Content" -name "*.pbkit" | wc -l | tr -d ' ') kits ($(du -sh "${PACKAGE_DIR}/${edition}/Content" | cut -f1))"
+    echo "  Content: $(find "${PACKAGE_DIR}/${edition}/Content" -name "*.pbcp" | wc -l | tr -d ' ') song packs, $(find "${PACKAGE_DIR}/${edition}/Content/Kits" -name "*.pbkit" 2>/dev/null | wc -l | tr -d ' ') kits, $(find "${PACKAGE_DIR}/${edition}/Content/BassKits" -name "*.pbkit" 2>/dev/null | wc -l | tr -d ' ') bass kits ($(du -sh "${PACKAGE_DIR}/${edition}/Content" | cut -f1))"
   fi
 done

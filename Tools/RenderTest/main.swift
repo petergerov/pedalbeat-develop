@@ -3041,6 +3041,15 @@ do {
         check(peak > 0.1 && peak < 1.5 && finite && b.activeVoices == 0,
               "bass kit \(kit.manifest.name): plays (peak \(peak)), finite, silent after all off (\(b.activeVoices) voices)")
     }
+    // A bass kit imports like a drum kit and is then a bass sound, not a drum kit.
+    if let url = urls.first {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pb-basskit-import-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let km = KitManager(engine: DrumEngine(), directory: dir)
+        let imported = (try? km.importKit(from: url)) != nil
+        check(imported && km.bassKits.count == 1 && km.kits.filter(\.manifest.isDrumKit).isEmpty,
+              "bass kit imports as a bass sound (\(km.bassKits.count) bass, \(km.kits.count) kits)")
+    }
     if !urls.isEmpty { print("Sampled bass kits: \(urls.count) checked") }
 }
 

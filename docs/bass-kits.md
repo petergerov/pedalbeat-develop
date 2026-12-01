@@ -41,6 +41,12 @@ cloned from github.com/sfzinstruments; each has its CC0 license file).
 
 The choices are random (a fixed-seed generator in the audio thread), so a line doesn't repeat identically.
 
+## As files
+
+The installers' folders also hold them as plain files: `build/package/free/Content/BassKits/` and
+`build/package/license/Content/BassKits/` (with a credits file). Imported like a drum kit (import dialog, drag and
+drop), a bass kit becomes a bass sound, not a drum kit: e.g. to bring a rebuilt kit to an iPad.
+
 ## Selection
 
 Setup › Bass › bass sound menu: *Sampled* (the kits) and *Synthesized* (the four synth tones). AU parameter

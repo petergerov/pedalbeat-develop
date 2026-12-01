@@ -170,7 +170,8 @@ of the own selection, or PedalBeat's MIDI files.
   Blue Basses, Fashionbass and Meatbass, all CC0, built into the plug-in in both editions.
 - **`Content/`** in each folder (01.12.2026): the same songs and kits as plain files, no installer
   (`Content/Songs/*.pbcp`, `Content/Kits/*.pbkit` with the credits file), for an import by hand, an iPad or
-  another Mac. Free: the 16 CC0 / CC BY kits only; license: MIDI Songs, bb Songs and all 31 kits.
+  another Mac. Free: the 16 CC0 / CC BY kits only; license: MIDI Songs, bb Songs and all 31 kits. Both: the four
+  bass kits (`Content/BassKits/`, CC0, also built into the app).
 
 The kits are sorted by the license in each kit's manifest (`Tools/kit-license.py`), and the script stops if
 the free app holds a kit under another license. `EDITIONS=free ./Tools/package-macos.sh` builds only one.

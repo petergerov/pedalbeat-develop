@@ -722,8 +722,8 @@ public final class KitManager: @unchecked Sendable {
         let m = try KitFile.readManifest(url: url)
         let safe = m.id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
         guard !safe.isEmpty else { throw KitFileError.badManifest("missing kit id") }
-        // Check that the audio decodes before installing.
-        _ = try LoadedSampleKit(url: url)
+        // Check that the audio decodes before installing (a bass kit has notes, not drums).
+        if m.isBass { _ = try LoadedBassKit(url: url) } else { _ = try LoadedSampleKit(url: url) }
         let dest = directory.appendingPathComponent("\(safe).pbkit")
         if let old = kits.first(where: { $0.id == m.id }), old.removable, old.url != dest { try? FileManager.default.removeItem(at: old.url) }
         if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
