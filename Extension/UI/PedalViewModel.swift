@@ -875,8 +875,12 @@ final class PedalViewModel: ObservableObject {
                 let baseCount = root.deletingLastPathComponent().pathComponents.count
                 guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
                                                                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-                for case let f as URL in en where ["mid", "midi", "smf"].contains(f.pathExtension.lowercased())
-                    || f.lastPathComponent.lowercased() == SongLibrary.songFileName {
+                // `allObjects`, not `for … in en`: an enumerator's iterator isn't available in async contexts.
+                let files = en.allObjects.compactMap { $0 as? URL }.filter {
+                    ["mid", "midi", "smf"].contains($0.pathExtension.lowercased())
+                        || $0.lastPathComponent.lowercased() == SongLibrary.songFileName
+                }
+                for f in files {
                     if entries.count >= maxFiles { limited = true; break }
                     guard let d = try? Data(contentsOf: f), d.count < 4_000_000 else { continue }
                     entries.append(.init(path: Array(f.standardizedFileURL.pathComponents.dropFirst(baseCount)), data: d))
@@ -926,9 +930,32 @@ final class PedalViewModel: ObservableObject {
         if expandedGenre == genre { expandedGenre = nil }
     }
 
+    /// Song packs (.pbcp): kept with PedalBeat and loaded now (`PedalBeatAudioUnit.importSongPack`).
+    func importSongPacks(_ urls: [URL]) {
+        var lines: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let r = try au.importSongPack(from: url)
+                var line = "“\(url.deletingPathExtension().lastPathComponent)”: \(r.added) of \(r.total) songs added"
+                if r.added < r.total {
+                    line += r.replaces
+                        ? "; the songs PedalBeat already had are replaced by this pack's versions the next time PedalBeat starts"
+                        : "; the others were already there"
+                }
+                lines.append(line + ".")
+            } catch {
+                lines.append("“\(url.lastPathComponent)” is not a PedalBeat song pack: \(error.localizedDescription)")
+            }
+        }
+        reloadSongs()
+        importMessage = lines.joined(separator: "\n")
+    }
+
     func isUserGroup(_ songs: [SongInfo]) -> Bool { !songs.isEmpty && songs.allSatisfy(\.isUser) }
 
-    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, MIDI -> songs.
+    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, .pbcp -> song packs, MIDI -> songs.
     func importAny(_ urls: [URL], askMode: ([URL]) -> Void) {
         let folders = urls.filter { PedalViewModel.isDirectory($0) }
         // Kits inside a picked folder (e.g. "PedalBeat Kits" next to the installer) install like picked
@@ -944,6 +971,8 @@ final class PedalViewModel: ObservableObject {
         if !songFolders.isEmpty { importFolders(songFolders) }
         let urls = urls.filter { !folders.contains($0) }
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
+        let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
+        if !packURLs.isEmpty { importSongPacks(packURLs) }
         let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }

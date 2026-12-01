@@ -64,6 +64,23 @@
 				</array>
 			</dict>
 		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>PedalBeat Song Pack</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.pedalbeat.songpack</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>pbcp</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 </dict>
 </plist>

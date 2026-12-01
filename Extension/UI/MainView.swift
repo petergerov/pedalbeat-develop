@@ -106,7 +106,7 @@ struct MainView: View {
         }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .folder],
+        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 model.importAny(urls) { pendingURLs = $0; askImportMode = true }
@@ -139,7 +139,7 @@ struct MainView: View {
         for p in providers {
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
-                if let url, ["mid", "midi", "smf", "cwp", "pbkit"].contains(url.pathExtension.lowercased())
+                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp"].contains(url.pathExtension.lowercased())
                     || PedalViewModel.isDirectory(url) {
                     lock.lock(); urls.append(url); lock.unlock()
                 }
@@ -186,7 +186,7 @@ struct SongBrowser: View {
             }
             .buttonStyle(PanelButtonStyle())
             .disabled(model.importing)
-            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder or a .pbkit kit. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
+            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder, a .pbkit kit or a .pbcp song pack. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
         }
         .padding(10)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
@@ -840,6 +840,8 @@ extension UTType {
 
     /// PedalBeat drum kit (.pbkit): a CAF file with an embedded kit manifest.
     static let pedalBeatKit = UTType(exportedAs: "com.pedalbeat.kit", conformingTo: .data)
+    /// PedalBeat song pack (.pbcp): songs with their bass and percussion (`ContentPack`).
+    static let pedalBeatSongPack = UTType(exportedAs: "com.pedalbeat.songpack", conformingTo: .data)
 }
 
 struct KitMenu: View {

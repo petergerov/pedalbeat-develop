@@ -43,6 +43,11 @@ targetTemplates:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
         NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
@@ -141,6 +146,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
 
   PedalBeatAU-macOS:
@@ -304,6 +314,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
         UIBackgroundModes: [audio]
         NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."

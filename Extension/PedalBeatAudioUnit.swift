@@ -104,6 +104,33 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     }
     static let libraryFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("PedalBeat/Library")
+    /// Song packs (.pbcp) the user imported: kept here and loaded at every launch, before the built-in ones.
+    static let importedSongsFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("PedalBeat/Songs", isDirectory: true)
+
+    /// Imports a song pack (.pbcp): checks it, keeps a copy (replacing one of the same name) and loads its songs.
+    /// Songs PedalBeat already has (the built-in pack, an earlier import) stay until the next launch, when the
+    /// imported copy loads first and so replaces them. Returns the songs added now and the songs in the pack.
+    public func importSongPack(from url: URL) throws -> (added: Int, total: Int, replaces: Bool) {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let contents = try ContentPack.decode(data)
+        let folder = Self.importedSongsFolder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = url.pathExtension.lowercased() == ContentPack.fileExtension ? url.lastPathComponent
+            : url.deletingPathExtension().lastPathComponent + "." + ContentPack.fileExtension
+        let dest = folder.appendingPathComponent(name)
+        let builtInNames = Set(ContentPack.builtInPacks(in: ResourceBundles.all(PedalBeatAudioUnit.self))
+            .map(\.lastPathComponent) + ContentPack.installedPacks().map(\.lastPathComponent))
+        let replaces = FileManager.default.fileExists(atPath: dest.path) || builtInNames.contains(name)
+        if dest.standardizedFileURL != url.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            try data.write(to: dest, options: .atomic)
+        }
+        let added = library.loadContentPack(at: dest)
+        if added > 0 { library.onChange?() }
+        Self.log.notice("Imported song pack \(name, privacy: .public): \(added) of \(contents.songs.count) songs added")
+        return (added, contents.songs.count, replaces)
+    }
     private static let lastSetlistDefaultsKey = "pedalbeat.lastActiveSetlist"
     private static var lastActiveSetlist: UUID? {
         get { UserDefaults.standard.string(forKey: lastSetlistDefaultsKey).flatMap(UUID.init(uuidString:)) }
@@ -172,8 +199,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         kits.addBundledKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
         // Songs that ship with PedalBeat (iOS: MIDI Songs and bb Songs built in) or were installed with it
         // (macOS: the MIDI Songs and bb Songs installers); before the user library so edited copies replace them.
+        // Song packs the user imported (.pbcp, `importSongPack`) come first, so a newer copy of a pack wins.
         let builtIn = ContentPack.builtInPacks(in: ResourceBundles.all(PedalBeatAudioUnit.self))
-        for pack in builtIn + ContentPack.installedPacks() {
+        for pack in ContentPack.installedPacks(in: Self.importedSongsFolder) + builtIn + ContentPack.installedPacks() {
             let t0 = Date()
             let n = library.loadContentPack(at: pack)
             Self.log.notice("Song pack \(pack.lastPathComponent, privacy: .public): \(n) songs in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
