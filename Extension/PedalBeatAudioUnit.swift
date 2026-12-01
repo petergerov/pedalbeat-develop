@@ -146,6 +146,22 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var renderFrames = 4096
     /// The MIDI out channels the last render sent on (render thread only).
     fileprivate var midiDrumChannelSent = 10
+    /// The virtual MIDI source "PedalBeat Clock" (`MIDIClockPort`): made the first time MIDI Clock Out is turned on
+    /// and then kept (the render thread reads it without a lock, so it is set once and never cleared).
+    nonisolated(unsafe) fileprivate var clockPort: MIDIClockPort?
+    nonisolated(unsafe) fileprivate var renderSampleRate: Double = 48000
+    /// For MIDI Settings: whether other apps see the clock port, or why not (nil: not made yet).
+    public var clockPortStatus: String? {
+        guard let p = clockPort else { return nil }
+        return p.isAvailable ? "Other apps (Loopy Pro: Synchronization › MIDI Clock sources) see it as “\(MIDIClockPort.name)”."
+            : "The “\(MIDIClockPort.name)” MIDI port couldn't be made here: \(p.error ?? "")."
+    }
+
+    /// Makes the clock port once (main thread).
+    fileprivate func makeClockPort() {
+        guard clockPort == nil else { return }
+        clockPort = MIDIClockPort()
+    }
     fileprivate var midiBassChannelSent = 2
     /// Side Chain audio for analysis (audio-thread only after allocate).
     private var guitarL: UnsafeMutablePointer<Float>!
@@ -367,7 +383,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         let engine = self.engine
         let library = self.library
         let kits = self.kits
-        tree.implementorValueObserver = { param, value in
+        tree.implementorValueObserver = { [weak self] param, value in
             guard let a = ParamAddress(rawValue: param.address) else { return }
             engine.setParameter(a, value)
             if a == .kit {
@@ -377,6 +393,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 kits.select(index: use)
             }
             if a == .bassKit { kits.selectBass(index: Int(engine.parameter(.bassKit))) }
+            if a == .midiClockOut, value >= 0.5 {
+                DispatchQueue.main.async { self?.makeClockPort() }
+            }
             if a == .percKit {
                 let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
                 kits.selectPercLayer(choice)
@@ -472,6 +491,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         renderFrames = Int(maximumFramesToRender)
         let rate = outputBuses.first?.format.sampleRate ?? mainInputBus.format.sampleRate
         engine.prepare(sampleRate: rate, maxFrames: renderFrames)
+        renderSampleRate = rate
         freeGuitarBuffers()
         guitarL = .allocate(capacity: renderFrames)
         guitarR = .allocate(capacity: renderFrames)
@@ -825,6 +845,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 for i in 0..<frames { hostL[i] = 0.5 * (engine.scratchL[i] + engine.scratchR[i]) }
             }
 
+            // The clock to every app too (virtual source "PedalBeat Clock"), with the buffer's host time.
+            if fresh, let port = au.clockPort {
+                let ts = timestamp.pointee
+                let hostTime = ts.mFlags.contains(.hostTimeValid) ? ts.mHostTime : mach_absolute_time()
+                port.send(hostTime: hostTime, sampleRate: au.renderSampleRate) { emit in engine.forEachClockEvent(emit) }
+            }
             if fresh, let out = au.midiOutputEventBlock {
                 let lastFrame = frames - 1
                 func send(_ offset: Int, _ b0: UInt8, _ b1: UInt8, _ b2: UInt8, length: Int = 3) {

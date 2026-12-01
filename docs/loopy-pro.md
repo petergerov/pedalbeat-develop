@@ -170,30 +170,29 @@ Set the project tempo in Loopy; PedalBeat stays on the same grid.
 
 ### PedalBeat → Loopy (song sets the tempo via MIDI Clock)
 
-Apple’s AU API only sends tempo *from* the host *to* the plugin, so PedalBeat cannot set Loopy’s BPM as a parameter. Instead PedalBeat can send **MIDI Clock** on its MIDI out; Loopy follows that clock.
+Apple’s AU API only sends tempo *from* the host *to* the plugin, so PedalBeat cannot set Loopy’s BPM as a parameter. Instead PedalBeat sends **MIDI Clock**, and Loopy follows it. Loopy's clock settings list the device's MIDI sources (interfaces, other apps' ports), not a plugin's own MIDI output inside Loopy; so PedalBeat also sends its clock on a MIDI port of its own, **PedalBeat Clock**, which every app sees.
 
 **Setup (once per project)**
 
-1. In PedalBeat, turn **Sync tempo to host** **off**.  
+1. In PedalBeat, turn **Sync tempo to host** **off**.
    (Loading a song from the **Songs** tab already turns it off and sets PedalBeat to that song’s BPM.)
-2. Turn **MIDI Clock Out** **on** (Settings › MIDI Out). Leave **Clock Also While Stopped** on (the default): PedalBeat
-   then ticks at the song tempo while stopped too, without Start, so Loopy takes a song's tempo as soon as it is loaded.
-3. In Loopy’s mixer: **+** → **Add MIDI** → choose the **PedalBeat** instance (its MIDI out; may show as a lettered instance).
-4. Loopy menu / clock → **MIDI Clock** → set **Clock Source** to that PedalBeat MIDI source.  
-   Turn off other clock sources so only PedalBeat drives the clock.
-5. Optional: enable **Sync Start/Stop** on that source so Loopy’s transport follows PedalBeat Start/Stop.
+2. In PedalBeat **Settings › MIDI Out**, turn **MIDI Clock Out** **on**, and leave **Clock Also While Stopped** on.
+   The line under it says whether the **PedalBeat Clock** port is there (or why not).
+3. In Loopy, open the **Synchronization** settings. Under **MIDI Clock** sources (receive), check
+   **PedalBeat Clock** and nothing else. Under MIDI Clock *destinations* (send), leave PedalBeat unchecked, so the two
+   don't drive each other.
+4. Optional: let Loopy's transport follow Start/Stop from that source, if you want Loopy to start with the pedal.
 
 **In use**
 
-1. Pick a song in PedalBeat: its BPM goes out as clock at once, and Loopy's project tempo follows (with Clock Also
-   While Stopped on; else only once the pedal starts).
+1. Pick a song in PedalBeat: its BPM goes out as clock at once, and Loopy's project tempo follows.
 2. Tap the pedal (or send Pedal Tap) — PedalBeat sends MIDI **Start** + 24 PPQN clock at the song tempo.
 3. Pause sends **Stop**, resume sends **Continue**, full stop sends **Stop**; the clock keeps ticking in between.
 
-Not checked in Loopy yet: whether it offers a plug-in's MIDI out as a clock source (some forum reports say Loopy
-doesn't list every MIDI input there). If PedalBeat is missing from Loopy's clock sources, use the manual fallback.
-
 **Avoid a feedback loop:** do not leave **Sync tempo to host** on while Loopy is also following PedalBeat’s MIDI Clock.
+
+Tested on a Mac (the port is listed and its clock arrives in time). Not yet tested in Loopy on an iPad; if the line in
+MIDI Out says the port couldn't be made inside Loopy, iPadOS doesn't allow a plug-in to make one there.
 
 **Manual fallback:** turn Clock Out off, read PedalBeat’s BPM, tap Loopy’s tempo display and type the same number.
 

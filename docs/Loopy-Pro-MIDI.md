@@ -185,22 +185,25 @@ Loopy: Projekt-BPM setzen; PedalBeat spielt im gleichen Grid.
 
 ### PedalBeat → Loopy (Song setzt das Tempo über MIDI Clock)
 
-Die Host-API liefert Tempo nur vom Host zum Plugin. PedalBeat kann aber **MIDI Clock** auf seinem MIDI-Out senden; Loopy folgt dem.
+Die Host-API liefert Tempo nur vom Host zum Plugin. PedalBeat sendet deshalb **MIDI Clock**, und Loopy folgt. Loopys
+Clock-Einstellungen zeigen die MIDI-Quellen des Geräts (Interfaces, Anschlüsse anderer Apps), nicht den MIDI-Ausgang
+eines Plug-ins in Loopy; darum sendet PedalBeat die Clock auch auf einem eigenen MIDI-Anschluss **PedalBeat Clock**,
+den jede App sieht.
 
 **Einmal einrichten**
 
 1. In PedalBeat **Sync tempo to host** **aus** (im Tab **Songs** beim Laden schon so).
-2. **MIDI Clock Out** **an** (Settings › MIDI Out). **Clock Also While Stopped** an lassen (Standard): PedalBeat
-   sendet die Clock im Song-Tempo auch gestoppt, ohne Start — Loopy übernimmt das Tempo schon beim Laden des Songs.
-3. In Loopy Mixer: **+** → **Add MIDI** → Instanz **PedalBeat** (MIDI-Out der AU).
-4. Loopy-Uhr / Sync → **MIDI Clock Source** = diese PedalBeat-Quelle (andere Quellen aus).
-5. Optional **Sync Start/Stop**, damit Loopy mit PedalBeat startet und stoppt.
+2. PedalBeat **Settings › MIDI Out**: **MIDI Clock Out** **an**, **Clock Also While Stopped** an lassen. Die Zeile
+   darunter sagt, ob der Anschluss **PedalBeat Clock** da ist (oder warum nicht).
+3. In Loopy die **Synchronization**-Einstellungen öffnen: bei den **MIDI-Clock-Quellen** (Empfangen) **PedalBeat
+   Clock** anhaken, sonst nichts. Bei den MIDI-Clock-*Zielen* (Senden) PedalBeat nicht anhaken.
+4. Optional Loopys Transport Start/Stop von dieser Quelle folgen lassen.
 
-**Nutzen:** Song wählen → Loopy übernimmt das Tempo sofort (mit Clock Also While Stopped) → Pedal tippen → PedalBeat
-sendet Start + 24 PPQN. Pause = Stop, Resume = Continue; die Clock läuft dazwischen weiter.
+**Nutzen:** Song wählen → Loopy übernimmt das Tempo sofort → Pedal tippen → PedalBeat sendet Start + 24 PPQN.
+Pause = Stop, Resume = Continue; die Clock läuft dazwischen weiter.
 
-Noch nicht in Loopy geprüft: ob Loopy den MIDI-Ausgang eines Plug-ins als Clock-Quelle anbietet. Fehlt PedalBeat
-dort, bleibt das Tempo von Hand eintippen.
+Auf dem Mac getestet (Anschluss sichtbar, Clock kommt pünktlich an); in Loopy auf dem iPad noch nicht. Sagt die Zeile
+in MIDI Out, der Anschluss ging in Loopy nicht, erlaubt iPadOS einem Plug-in dort keinen eigenen Anschluss.
 
 **Wichtig:** Nicht gleichzeitig **Sync tempo to host** und Loopy-Follow auf PedalBeat-Clock — sonst Feedback-Schleife.
 

@@ -304,6 +304,9 @@ private struct MIDIOutSection: View {
                     model.midiClockIdle = $0
                     model.set(.midiClockIdle, $0 ? 1 : 0)
                 }))
+                if let status = model.au.clockPortStatus {
+                    Text(status).font(.caption).foregroundStyle(Theme.dim)
+                }
             }
         } header: {
             Text("MIDI Out")
