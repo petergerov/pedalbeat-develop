@@ -32,7 +32,8 @@ enum Recipes {
                              keys: Array(72...79)),
         ])
 
-    // Growlybass: a Squier Jazz bass, sustained finger notes, staccato, release noises and scrapes (CC0).
+    // Growlybass: a Squier Jazz bass, sustained finger notes, staccato, release noises and scrapes (CC0). Its DI
+    // recording has a lot of fret buzz (15–40 dB more above 1.5 kHz than Dark Black): tamed like an amp's tone.
     static let jazzBass = BassKitRecipe(
         id: "pedalbeat.bass-jazz", name: "Electric Jazz Bass",
         author: "Karoryfer Samples (Growlybass)", license: "CC0-1.0",
@@ -41,11 +42,11 @@ enum Recipes {
         dir: "karoryfer.growlybass",
         articulations: [
             BassArticulation(prefix: "n", program: "growlybass_clean.sfz", zones: [25, 28] + thirds.dropFirst(2),
-                             transpose: 12, layers: 3, rr: 2, sec: 3.0),
+                             transpose: 12, layers: 3, rr: 2, sec: 3.0, tamesBuzz: 2400),
             BassArticulation(prefix: "s", program: "pb_staccato.sfz", zones: [25, 28] + thirds.dropFirst(2),
-                             transpose: 12, rr: 2, sec: 0.5),
+                             transpose: 12, rr: 2, sec: 0.5, tamesBuzz: 2400),
             BassArticulation(prefix: "r", program: "pb_release.sfz", zones: [25, 30, 36, 42, 48, 54, 60],
-                             transpose: 12, rr: 3, sec: 0.6),
+                             transpose: 12, rr: 3, sec: 0.6, tamesBuzz: 2400),
             BassArticulation(prefix: "x", program: "growlybass_clean.sfz", zones: Array(0..<4), rr: 2, sec: 1.0,
                              keys: Array(81...84)),
         ])

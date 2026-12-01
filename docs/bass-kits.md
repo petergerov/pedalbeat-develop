@@ -10,6 +10,11 @@ kit**. Four ship inside the plug-in (macOS and iOS, both editions; all CC0):
 | **Upright Bass** | Karoryfer Samples, *Meatbass* | 1958 Otto Rubner double bass, pizzicato | sustained (3 × 2), body and string noises |
 | **Acoustic Bass Guitar** | made from *Black And Blue Basses* ("Dark Black") + *Meatbass* noises | modelled: the 5-string bass guitar through an acoustic body | sustained (3 × 2), staccato, ghost notes, release noises, body knocks |
 
+**Electric Jazz Bass**: Growlybass's DI recording has a lot of fret and string buzz (15–40 dB more energy above
+1.5 kHz than Dark Black on the same notes), which sounded buzzy on higher notes. Its sustained, staccato and release
+samples go through `AcousticBody.tameBuzz` like a bass amp's tone control: −4 dB around 1.2 kHz and a 24 dB/oct
+low-pass at 2.4 kHz (demo line: −9 dB above 1.5 kHz on the higher notes).
+
 **Acoustic Bass Guitar**: no open-licensed acoustic bass guitar library exists (sfzinstruments, FreePats,
 Karoryfer checked 01.12.2026), so the kit builder makes one (`AcousticBody` in `Tools/KitBuilder/main.swift`): the
 fingered Dark Black samples through a high-pass at 55 Hz, the body's air resonance (+5 dB at 105 Hz) and top plate
