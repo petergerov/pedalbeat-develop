@@ -27,6 +27,8 @@ final class PedalViewModel: ObservableObject {
     @Published var followTransport = false
     @Published var randomFills = false
     @Published var midiClockOut = false
+    /// MIDI Clock Out keeps ticking at the song tempo while stopped (a follower takes the tempo on load).
+    @Published var midiClockIdle = true
     /// MIDI out channels (0 = not sent) and the drum sound mute.
     @Published var midiDrumChannel = 10
     @Published var midiBassChannel = 2
@@ -191,6 +193,7 @@ final class PedalViewModel: ObservableObject {
         followTransport = engine.parameter(.followTransport) >= 0.5
         randomFills = engine.parameter(.fillOrder) >= 0.5
         midiClockOut = engine.parameter(.midiClockOut) >= 0.5
+        midiClockIdle = engine.parameter(.midiClockIdle) >= 0.5
         bass.pull(from: engine)
         percOn = engine.parameter(.percOn) >= 0.5
         percVolume = Double(engine.parameter(.percVolume))

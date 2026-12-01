@@ -299,10 +299,16 @@ private struct MIDIOutSection: View {
                 model.midiClockOut = $0
                 model.set(.midiClockOut, $0 ? 1 : 0)
             }))
+            if model.midiClockOut {
+                Toggle("Clock Also While Stopped", isOn: Binding(get: { model.midiClockIdle }, set: {
+                    model.midiClockIdle = $0
+                    model.set(.midiClockIdle, $0 ? 1 : 0)
+                }))
+            }
         } header: {
             Text("MIDI Out")
         } footer: {
-            Text("PedalBeat's MIDI out sends every drum hit (GM notes) and the bass line, to play another drum plugin or your own bass synth. In the host, route PedalBeat's MIDI out to that instrument. Mute Drum Sound silences PedalBeat's drums and percussion but keeps their notes; the bass has its own Mute. These settings are kept with the project.")
+            Text("PedalBeat's MIDI out sends every drum hit (GM notes) and the bass line, to play another drum plugin or your own bass synth. In the host, route PedalBeat's MIDI out to that instrument. Mute Drum Sound silences PedalBeat's drums and percussion but keeps their notes; the bass has its own Mute. MIDI Clock Out drives an app that follows it (Loopy Pro: PedalBeat as its clock source); with Clock Also While Stopped it gets a song's tempo as soon as you load the song, and Start / Stop only with the pedal. These settings are kept with the project.")
         }
     }
 

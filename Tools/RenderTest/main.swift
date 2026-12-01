@@ -919,7 +919,32 @@ do {
     engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
     var idle: [UInt8] = []
     engine.forEachClockEvent { _, b0, _, _, _ in idle.append(b0) }
-    check(idle.isEmpty, "no clock while stopped")
+    check(idle.allSatisfy { $0 == 0xF8 }, "stopped: no Start / Stop, at most ticks")
+
+    /// One second stopped: the clock bytes it sends.
+    func stoppedSecond() -> [UInt8] {
+        var bytes: [UInt8] = [], left = Int(sr)
+        while left > 0 {
+            let n = min(frames, left)
+            engine.beginRender()
+            engine.render(frames: n, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachClockEvent { _, b0, _, _, _ in bytes.append(b0) }
+            left -= n
+        }
+        return bytes
+    }
+    // Clock While Stopped (default on): ticks at the song tempo without Start, so a follower (Loopy Pro) takes a
+    // loaded song's tempo at once; off: silent until the pedal starts.
+    check(engine.parameter(.midiClockIdle) == 1, "clock while stopped is on by default")
+    let idle120 = stoppedSecond()
+    engine.setParameter(.tempo, 90)
+    let idle90 = stoppedSecond()
+    check(idle120.allSatisfy { $0 == 0xF8 } && (46...50).contains(idle120.count) && (34...38).contains(idle90.count),
+          "stopped: ticks only, at the tempo (\(idle120.count) at 120, \(idle90.count) at 90 BPM)")
+    engine.setParameter(.midiClockIdle, 0)
+    check(stoppedSecond().isEmpty, "clock while stopped off: nothing until the pedal starts")
+    engine.setParameter(.midiClockIdle, 1)
+    engine.setParameter(.tempo, 120)
 
     engine.send(.pedalTap) // start intro
     engine.beginRender()

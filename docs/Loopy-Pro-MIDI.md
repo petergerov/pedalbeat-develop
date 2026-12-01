@@ -190,12 +190,17 @@ Die Host-API liefert Tempo nur vom Host zum Plugin. PedalBeat kann aber **MIDI C
 **Einmal einrichten**
 
 1. In PedalBeat **Sync tempo to host** **aus** (im Tab **Songs** beim Laden schon so).
-2. **MIDI Clock Out** **an**.
+2. **MIDI Clock Out** **an** (Settings › MIDI Out). **Clock Also While Stopped** an lassen (Standard): PedalBeat
+   sendet die Clock im Song-Tempo auch gestoppt, ohne Start — Loopy übernimmt das Tempo schon beim Laden des Songs.
 3. In Loopy Mixer: **+** → **Add MIDI** → Instanz **PedalBeat** (MIDI-Out der AU).
 4. Loopy-Uhr / Sync → **MIDI Clock Source** = diese PedalBeat-Quelle (andere Quellen aus).
 5. Optional **Sync Start/Stop**, damit Loopy mit PedalBeat startet und stoppt.
 
-**Nutzen:** Song wählen → Pedal tippen → PedalBeat sendet Start + 24 PPQN; Loopy übernimmt das Tempo. Pause = Stop, Resume = Continue.
+**Nutzen:** Song wählen → Loopy übernimmt das Tempo sofort (mit Clock Also While Stopped) → Pedal tippen → PedalBeat
+sendet Start + 24 PPQN. Pause = Stop, Resume = Continue; die Clock läuft dazwischen weiter.
+
+Noch nicht in Loopy geprüft: ob Loopy den MIDI-Ausgang eines Plug-ins als Clock-Quelle anbietet. Fehlt PedalBeat
+dort, bleibt das Tempo von Hand eintippen.
 
 **Wichtig:** Nicht gleichzeitig **Sync tempo to host** und Loopy-Follow auf PedalBeat-Clock — sonst Feedback-Schleife.
 

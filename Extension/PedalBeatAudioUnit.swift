@@ -315,6 +315,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("followTransport", "Start/Stop with Host", .followTransport, 0, 1, .boolean),
             p("fillOrder", "Fill Order", .fillOrder, 0, 1, .indexed, strings: ["In Order", "Random"]),
             p("midiClockOut", "MIDI Clock Out", .midiClockOut, 0, 1, .boolean),
+            p("midiClockIdle", "MIDI Clock While Stopped", .midiClockIdle, 0, 1, .boolean),
             p("bassOn", "Bass", .bassOn, 0, 1, .boolean),
             p("bassVolume", "Bass Volume", .bassVolume, 0, 1.5, .linearGain),
             p("bassMute", "Mute Bass", .bassMute, 0, 1, .boolean),

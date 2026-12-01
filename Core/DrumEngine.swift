@@ -92,7 +92,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          midiDrumChannel, midiBassChannel,
          /// Mutes the drum and percussion sounds; their notes still go out on MIDI (another drum
          /// plugin plays them).
-         drumsMute
+         drumsMute,
+         /// MIDI Clock Out also while stopped or paused (clock ticks at the song tempo, no Start): a host or app
+         /// following the clock (Loopy Pro) takes a song's tempo as soon as it is loaded. Default on.
+         midiClockIdle
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -178,6 +181,8 @@ public final class DrumEngine: @unchecked Sendable {
     public let fillOrder = AtomicInt(0)      // 0 in order, 1 random
     /// Send MIDI Clock / Start / Stop / Continue on the AU MIDI out (24 PPQN).
     public let midiClockOut = AtomicInt(0)
+    /// MIDI Clock Out keeps ticking while stopped / paused (`ParamAddress.midiClockIdle`).
+    public let midiClockIdle = AtomicInt(1)
     /// Bass track level (0…1.5) and mute. Muting only silences the synth bass; MIDI out keeps sending.
     public let bassVolume = AtomicFloat(0.8)
     public let bassMute = AtomicInt(0)
@@ -499,6 +504,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .fillVolume: break
         case .fillOrder: fillOrder.value = value >= 0.5 ? 1 : 0
         case .midiClockOut: midiClockOut.value = value >= 0.5 ? 1 : 0
+        case .midiClockIdle: midiClockIdle.value = value >= 0.5 ? 1 : 0
         case .bassVolume: bassVolume.value = min(max(value, 0), 1.5)
         case .bassMute: bassMute.value = value >= 0.5 ? 1 : 0
         case .bassOn:
@@ -578,6 +584,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .fillVolume: 1
         case .fillOrder: Float(fillOrder.value)
         case .midiClockOut: Float(midiClockOut.value)
+        case .midiClockIdle: Float(midiClockIdle.value)
         case .bassVolume: bassVolume.value
         case .bassMute: Float(bassMute.value)
         case .bassOn: Float(bassOn.value)
@@ -1029,7 +1036,8 @@ public final class DrumEngine: @unchecked Sendable {
         clockCount += 1
     }
 
-    /// 24 PPQN realtime clock while the pedal runs; Start / Continue / Stop on transitions.
+    /// 24 PPQN realtime clock while the pedal runs (and, with `midiClockIdle`, while it is stopped or paused, without
+    /// Start); Start / Continue / Stop on transitions.
     private func emitMIDIClock(frames: Int, bpm: Double) {
         let want = clockShouldRun
         let paused = midiClockOut.value == 1 && !sequencer.isPreviewing && sequencer.state == .paused
@@ -1052,8 +1060,18 @@ public final class DrumEngine: @unchecked Sendable {
             return
         } else if !want {
             if !paused { clockWasPaused = false }
+            // Stopped or paused: keep ticking at the tempo (no Start), so a follower already has the song's tempo.
+            guard midiClockOut.value == 1, midiClockIdle.value == 1, !sequencer.isPreviewing else { return }
+            ticks(frames: frames, bpm: bpm)
             return
         }
+        ticks(frames: frames, bpm: bpm)
+        clockWasRunning = true
+        clockWasPaused = false
+    }
+
+    /// 24 clock ticks per quarter note at `bpm` through this render call, continuing the phase.
+    private func ticks(frames: Int, bpm: Double) {
 
         let safeBPM = max(bpm, 1)
         let samplesPerTick = sampleRate * 60.0 / (safeBPM * 24.0)
@@ -1074,7 +1092,5 @@ public final class DrumEngine: @unchecked Sendable {
             if clockCount >= clockCapacity { break }
         }
         clockPhase = phase
-        clockWasRunning = true
-        clockWasPaused = false
     }
 }
