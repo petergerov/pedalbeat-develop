@@ -18,3 +18,5 @@ __pycache__/
 
 # Built-in song pack — rebuild with Tools/build-songpack.sh (needs the data in ../pedalbeat-data)
 Extension/Resources/Content/*.pbcp
+# Sampled bass kits — rebuild with build/kitbuilder (see project.yml, Embed Bass Kits)
+Extension/Resources/BassKits/

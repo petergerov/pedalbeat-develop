@@ -168,6 +168,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         library = SongLibrary(store: engine.store)
         kits = KitManager(engine: engine, installedDirectory: InstalledContent.kitsFolder)
         kits.ensureBundledLayerKits(from: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
+        // The sampled bass kits built into the plug-in (BassKits/).
+        kits.addBundledKits(from: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
         // Songs that ship with PedalBeat (iOS: MIDI Songs and bb Songs built in) or were installed with it
         // (macOS: the MIDI Songs and bb Songs installers); before the user library so edited copies replace them.
         let builtIn = ContentPack.builtInPacks(in: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
@@ -212,6 +214,10 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                                            busses: [mainInputBus, guitarInputBus])
         maximumFramesToRender = 4096
         _parameterTree = makeParameterTree()
+        // Synthesized kits are off: start on a sampled drum kit.
+        if let p = parameter(.kit), kits.playable(Int(p.value)) != Int(p.value) { p.value = Float(kits.playable(Int(p.value))) }
+        // A new PedalBeat plays a sampled bass (Electric Bass) when the plug-in has one; a project brings its own.
+        if let d = kits.defaultBassKitIndex { parameter(.bassKit)?.value = Float(d) }
         loadShakerLanes()
         if let first = library.songs.first { engine.setParameter(.tempo, Float(first.tempo)) }
         engine.setMIDIMappings(.load())
@@ -254,6 +260,14 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         }
     }
 
+    /// The bass sounds by index: the synth characters, then the sampled bass kits.
+    private var bassKitNames: [String] {
+        let sampled = kits.bassKits.map(\.name)
+        return BassKit.allCases.map(\.name) + (0..<DrumEngine.maxBassKits).map { i in
+            i < sampled.count ? sampled[i] : "Bass Kit \(i + 1)"
+        }
+    }
+
     private func makeParameterTree() -> AUParameterTree {
         let rw: AudioUnitParameterOptions = [.flag_IsReadable, .flag_IsWritable]
         func p(_ id: String, _ name: String, _ a: ParamAddress, _ min: Float, _ max: Float,
@@ -277,8 +291,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("bassVolume", "Bass Volume", .bassVolume, 0, 1.5, .linearGain),
             p("bassMute", "Mute Bass", .bassMute, 0, 1, .boolean),
             p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
-            p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count - 1), .indexed,
-              strings: BassKit.allCases.map(\.name)),
+            p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count + DrumEngine.maxBassKits - 1), .indexed,
+              strings: bassKitNames),
             p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
@@ -327,7 +341,13 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         tree.implementorValueObserver = { param, value in
             guard let a = ParamAddress(rawValue: param.address) else { return }
             engine.setParameter(a, value)
-            if a == .kit { kits.select(index: Int(engine.parameter(.kit))) }
+            if a == .kit {
+                // A synthesized kit (off for now) asked for, e.g. by an old project: the sampled drum kit instead.
+                let i = Int(engine.parameter(.kit)), use = kits.playable(i)
+                if use != i { engine.setParameter(.kit, Float(use)) }
+                kits.select(index: use)
+            }
+            if a == .bassKit { kits.selectBass(index: Int(engine.parameter(.bassKit))) }
             if a == .percKit {
                 let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
                 kits.selectPercLayer(choice)
@@ -354,7 +374,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             case .volume, .bassVolume, .percVolume: return String(format: "%.2f", v)
             case .fillOrder: return v >= 0.5 ? "Random" : "In Order"
             case .bassOn, .percOn, .percShaker, .percTambourine, .percClap, .percMaracas, .percAuto: return v >= 0.5 ? "On" : "Off"
-            case .bassKit: return BassKit(rawValue: Int(v.rounded()))?.name ?? "Bass"
+            case .bassKit:
+                let i = Int(v.rounded())
+                return BassKit(rawValue: i)?.name ?? kits.bassKits.dropFirst(max(i - BassKit.count, 0)).first?.name ?? "Bass"
             case .chordCommitGrid: return ChordCommitGrid(rawValue: Int(v.rounded()))?.name ?? "Strong Beats"
             case .percKit: return PercLayerKit(rawValue: Int(v.rounded()))?.name ?? "Drum Kit"
             case .shakerFeel: return ShakerFeel(rawValue: Int(v.rounded()))?.name ?? "Grid"
@@ -577,6 +599,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let importsKey = "pedalbeat.imports"
     private let kitKey = "pedalbeat.kitID"
     private let percKitKey = "pedalbeat.percKitID"
+    /// The sampled bass kit by id (its index changes as kits come and go).
+    private let bassKitKey = "pedalbeat.bassKitID"
     private let followKeyKey = "pedalbeat.followKey"
     private let bassLineKey = "pedalbeat.bassLine"
     private let liveViewKey = "pedalbeat.liveView"
@@ -615,6 +639,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 }
             }
             if let k = kits.installed(at: Int(engine.parameter(.kit))) { state[kitKey] = k.id }
+            let bassIndex = Int(engine.parameter(.bassKit)) - BassKit.count
+            if kits.bassKits.indices.contains(bassIndex) { state[bassKitKey] = kits.bassKits[bassIndex].id }
             if let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) {
                 state[percKitKey] = choice.sampleKitID ?? "drum"
             }
@@ -645,9 +671,16 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             // Sample kits are referenced by id: indices change as kits are added or removed.
             if let id = s[kitKey] as? String {
-                parameter(.kit)?.value = Float(kits.index(forID: id) ?? 0)
+                parameter(.kit)?.value = Float(kits.index(forID: id) ?? kits.playable(0))
             } else if Int(engine.parameter(.kit)) >= Kits.all.count {
-                parameter(.kit)?.value = 0
+                parameter(.kit)?.value = Float(kits.playable(0))
+            } else if kits.playable(Int(engine.parameter(.kit))) != Int(engine.parameter(.kit)) {
+                parameter(.kit)?.value = Float(kits.playable(Int(engine.parameter(.kit))))
+            }
+            if let id = s[bassKitKey] as? String {
+                parameter(.bassKit)?.value = Float(kits.bassKitIndex(forID: id) ?? kits.defaultBassKitIndex ?? BassKit.electricJazz.rawValue)
+            } else if Int(engine.parameter(.bassKit)) >= BassKit.count {
+                parameter(.bassKit)?.value = Float(kits.defaultBassKitIndex ?? BassKit.electricJazz.rawValue)
             }
             if let id = s[percKitKey] as? String {
                 let choice: PercLayerKit = id == "drum"

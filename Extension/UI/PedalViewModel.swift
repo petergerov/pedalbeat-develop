@@ -705,9 +705,12 @@ final class PedalViewModel: ObservableObject {
     func reloadKits() {
         sampleKits = au.kits.kits
         kitNames = au.kits.allKitNames
+        bass.sampledKits = au.kits.bassKits.enumerated().map { (BassKit.count + $0.offset, $0.element.name) }
         availablePercKits = au.kits.availablePercLayerKits
         availableShakerSources = au.kits.availableShakerSources
         kitLoading = au.kits.isLoading
+        // The first sampled drum kit arrived (e.g. imported on iOS) while a synthesized one plays: switch to it.
+        if au.kits.playable(kit) != kit { selectKit(au.kits.playable(kit)) }
         if let e = au.kits.loadError, e != shownKitError {
             shownKitError = e
             importMessage = "The kit couldn't be loaded. \(e)"

@@ -10,7 +10,13 @@ final class BassControls {
     private(set) var isOn = false
     private(set) var volume: Double = 0.8
     private(set) var muted = false
-    private(set) var kit: BassKit = .electricJazz
+    /// The bass sound (`DrumEngine.bassKitIndex`): a synth character, or from `BassKit.count` on a sampled kit.
+    private(set) var kitIndex = BassKit.electricJazz.rawValue
+    /// The sampled bass kits by index (set from the kit list).
+    var sampledKits: [(index: Int, name: String)] = []
+    var kitName: String {
+        BassKit(rawValue: kitIndex)?.name ?? sampledKits.first { $0.index == kitIndex }?.name ?? "Sampled Bass"
+    }
     private(set) var follow = false
     /// Bass Follow player's root: 0 = Auto, 1…12 = C…B (`ParamAddress.followKey`).
     private(set) var followKey = 0
@@ -26,7 +32,7 @@ final class BassControls {
         isOn = engine.parameter(.bassOn) >= 0.5
         volume = Double(engine.parameter(.bassVolume))
         muted = engine.parameter(.bassMute) >= 0.5
-        kit = BassKit(rawValue: Int(engine.parameter(.bassKit).rounded())) ?? .electricJazz
+        kitIndex = Int(engine.parameter(.bassKit).rounded())
         follow = engine.parameter(.bassFollow) >= 0.5
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
@@ -78,9 +84,9 @@ final class BassControls {
         setVolume(v)
     }
 
-    func selectKit(_ k: BassKit) {
-        kit = k
-        send(.bassKit, Double(k.rawValue))
+    func selectKit(_ index: Int) {
+        kitIndex = index
+        send(.bassKit, Double(index))
     }
 
     func setFollow(_ on: Bool) {
@@ -95,7 +101,7 @@ final class BassControls {
     func summary(songHasBass: Bool?, simpleLine: Bool) -> String {
         guard isOn else { return "Off: drums only, no bass sound or MIDI" }
         if songHasBass == false { return "This song has no bass line" }
-        var parts = [simpleLine ? "Simple line" : "Song bass line", kit.name,
+        var parts = [simpleLine ? "Simple line" : "Song bass line", kitName,
                      muted ? "Muted (MIDI only)" : "\(Int((volume * 100).rounded()))%"]
         if follow { parts.append(predict ? "Follows your chords, predicting" : "Follows your chords") }
         return parts.joined(separator: " · ")
@@ -610,22 +616,32 @@ struct BassKitMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(BassKit.allCases, id: \.rawValue) { k in
-                Button { bass.selectKit(k) } label: {
-                    if k == bass.kit { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
+            // Sampled basses (real instruments, with their noises and slides) first; the synth ones after.
+            if !bass.sampledKits.isEmpty {
+                Section("Sampled") {
+                    ForEach(bass.sampledKits, id: \.index) { k in item(k.index, k.name) }
                 }
+            }
+            Section("Synthesized") {
+                ForEach(BassKit.allCases, id: \.rawValue) { k in item(k.rawValue, k.name) }
             }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "music.note")
-                Text(bass.kit.name).lineLimit(1)
+                Text(bass.kitName).lineLimit(1)
             }
-            .menuAccessibility("Bass sound", value: bass.kit.name)
+            .menuAccessibility("Bass sound", value: bass.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
         .frame(maxWidth: 220)
-        .help("Bass tone for songs with a bass line")
+        .help("Bass tone for songs with a bass line. Sampled: real basses with their string noises, staccato and slides.")
+    }
+
+    private func item(_ index: Int, _ name: String) -> some View {
+        Button { bass.selectKit(index) } label: {
+            if index == bass.kitIndex { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
     }
 }
 

@@ -173,6 +173,22 @@ targets:
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Solitito"
           mkdir -p "${DEST}"
           cp -f "${SRC}/best_model_v2_take6_chords.onnx" "${SRC}/dsp_weights.json" "${SRC}/LICENSE" "${DEST}/"
+      # Sampled bass kits (CC0), built by `kitbuilder build ../pedalbeat-data/bass-src Extension/Resources/BassKits
+      # pedalbeat.bass-upright pedalbeat.bass-jazz pedalbeat.bass-electric pedalbeat.bass-acoustic` (gitignored).
+      - &embedBassKits
+        name: Embed Bass Kits
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          SRC="${SRCROOT}/Extension/Resources/BassKits"
+          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BassKits"
+          mkdir -p "${DEST}"
+          rm -f "${DEST}"/*.pbkit
+          if compgen -G "${SRC}/*.pbkit" > /dev/null; then
+            cp -f "${SRC}"/*.pbkit "${DEST}/"
+          else
+            echo "warning: no bass kits in ${SRC}, so only the synth bass is built in (see project.yml)"
+          fi
       - &embedBasicPitch
         name: Embed Basic Pitch Model
         basedOnDependencyAnalysis: false
@@ -297,6 +313,7 @@ targets:
         embed: false
     postCompileScripts:
       - *embedPercKits
+      - *embedBassKits
       - *embedBasicPitch
       - *embedSolitito
       - name: Embed Song Pack

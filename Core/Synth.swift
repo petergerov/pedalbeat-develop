@@ -37,6 +37,10 @@ public enum Kits {
         KitInfo(name: "Brushes", masterCutoff: 14000),
     ]
     public static var names: [String] { all.map(\.name) }
+    /// The synthesized kits are off for now (01.12.2026: they don't sound good enough): not in the kit menu, and a
+    /// sampled drum kit plays instead (`KitManager.defaultDrumKitIndex`). They stay as the fallback for drums a
+    /// sampled kit lacks, and play only when no sampled drum kit is there at all (iOS before a kit is imported).
+    public static let offered = false
 
     static func studio() -> [DrumParams] {
         var k = [DrumParams](repeating: DrumParams(), count: Drum.count)

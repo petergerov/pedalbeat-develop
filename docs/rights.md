@@ -165,6 +165,9 @@ of the own selection, or PedalBeat's MIDI files.
   - Complete = app + kits; the uninstaller.
 - **`build/package/license/`**: everything as before (also MIDI Songs, bb Songs, bb Kits, the kits with World
   Percussion samples). For own use; its installers say so.
+- **Sampled bass kits** (01.12.2026, `docs/bass-kits.md`): Electric Bass, Electric Jazz Bass, Upright Bass and
+  Acoustic Bass Guitar (made from Black And Blue Basses with a modelled body) from Karoryfer Samples' Black And
+  Blue Basses, Growlybass and Meatbass, all CC0, built into the plug-in in both editions.
 - **`Content/`** in each folder (01.12.2026): the same songs and kits as plain files, no installer
   (`Content/Songs/*.pbcp`, `Content/Kits/*.pbkit` with the credits file), for an import by hand, an iPad or
   another Mac. Free: the 16 CC0 / CC BY kits only; license: MIDI Songs, bb Songs and all 31 kits.

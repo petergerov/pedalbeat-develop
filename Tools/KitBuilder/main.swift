@@ -59,6 +59,109 @@ struct DrumRecipe {
     var sweepLayers: [SweepLayer]? = nil
     /// Sweep layers are leveled by RMS; each sits at least this much louder than the one below.
     var sweepStepDB = 3.0
+    /// Manifest key instead of the drum's (bass kits: "n<note>", the zone's sounding note; `drum` is unused then).
+    var key: String? = nil
+    /// Played through `AcousticBody` (an acoustic bass guitar made from an electric one).
+    var body = false
+}
+
+/// An acoustic bass guitar's body on an electric bass's DI sound: less deep fundamental (a hollow body doesn't
+/// carry it), the body's air and top resonances, more string brightness, a shorter ring than a solid body, and a
+/// little room (early reflections, wider on the right). Applied to every rendered sample before trimming.
+enum AcousticBody {
+    /// RBJ biquad, applied in place.
+    static func biquad(_ x: inout [Float], b0: Double, b1: Double, b2: Double, a1: Double, a2: Double) {
+        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+        for i in x.indices {
+            let v = Double(x[i])
+            let y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = v; y2 = y1; y1 = y
+            x[i] = Float(y)
+        }
+    }
+    static func peak(_ x: inout [Float], hz: Double, q: Double, db: Double, rate: Double) {
+        let a = pow(10, db / 40), w = 2 * Double.pi * hz / rate, al = sin(w) / (2 * q), c = cos(w)
+        let a0 = 1 + al / a
+        biquad(&x, b0: (1 + al * a) / a0, b1: -2 * c / a0, b2: (1 - al * a) / a0, a1: -2 * c / a0, a2: (1 - al / a) / a0)
+    }
+    static func highShelf(_ x: inout [Float], hz: Double, db: Double, rate: Double) {
+        let a = pow(10, db / 40), w = 2 * Double.pi * hz / rate, c = cos(w), al = sin(w) / 2 * sqrt(2)
+        let sa = 2 * sqrt(a) * al
+        let a0 = (a + 1) - (a - 1) * c + sa
+        biquad(&x, b0: a * ((a + 1) + (a - 1) * c + sa) / a0, b1: -2 * a * ((a - 1) + (a + 1) * c) / a0,
+               b2: a * ((a + 1) + (a - 1) * c - sa) / a0, a1: 2 * ((a - 1) - (a + 1) * c) / a0,
+               a2: ((a + 1) - (a - 1) * c - sa) / a0)
+    }
+    static func highPass(_ x: inout [Float], hz: Double, rate: Double) {
+        let w = 2 * Double.pi * hz / rate, c = cos(w), al = sin(w) / (2 * 0.707)
+        let a0 = 1 + al
+        biquad(&x, b0: (1 + c) / 2 / a0, b1: -(1 + c) / a0, b2: (1 + c) / 2 / a0, a1: -2 * c / a0, a2: (1 - al) / a0)
+    }
+
+    static func apply(_ L: inout [Float], _ R: inout [Float], rate: Double) {
+        for ch in 0..<2 {
+            var x = ch == 0 ? L : R
+            highPass(&x, hz: 55, rate: rate)
+            peak(&x, hz: 105, q: 1.6, db: 5, rate: rate)       // the body's air resonance
+            peak(&x, hz: 215, q: 2.5, db: 3.5, rate: rate)     // top plate
+            peak(&x, hz: 520, q: 1.4, db: -2.5, rate: rate)    // less electric "honk"
+            peak(&x, hz: 1800, q: 1.2, db: 2, rate: rate)      // string and finger
+            highShelf(&x, hz: 4000, db: 3, rate: rate)
+            if ch == 0 { L = x } else { R = x }
+        }
+        // A hollow body rings shorter than a solid one: an extra decay after the attack.
+        let hold = Int(0.08 * rate), tau = 0.85 * rate
+        for i in hold..<L.count {
+            let g = Float(exp(-Double(i - hold) / tau))
+            L[i] *= g; R[i] *= g
+        }
+        // A little room: a few early reflections, different per side.
+        let taps: [(Double, Float, Float)] = [(0.007, 0.16, 0.10), (0.013, 0.09, 0.14), (0.019, 0.07, 0.05), (0.027, 0.04, 0.06)]
+        let dryL = L, dryR = R
+        for (t, gl, gr) in taps {
+            let d = Int(t * rate)
+            for i in d..<L.count { L[i] += dryR[i - d] * gl; R[i] += dryL[i - d] * gr }
+        }
+    }
+}
+
+/// One articulation of a bass kit (`LoadedBassKit`): its manifest key prefix ("n" sustained, "s" staccato,
+/// "g" ghost note, "r" release noise, "x" string / body noise), the program that plays it and the zones (sounding
+/// MIDI notes; noises: just numbered), rendered at `zone + transpose`.
+struct BassArticulation {
+    var prefix: String
+    var program: String
+    var zones: [Int]
+    var transpose = 0
+    var layers = 1
+    var rr = 3
+    var sec = 0.6
+    /// Noises: the keys they sit on in the program (`zones` are then 0, 1, 2…).
+    var keys: [Int]? = nil
+    /// Through `AcousticBody`.
+    var body = false
+    /// Level (dB) of this articulation against the others.
+    var db = 0.0
+}
+
+/// A bass kit (category "bass"): sustained notes per zone, plus the articulations the library has. The player
+/// pitches each zone to the notes around it, picks staccato / ghost samples for short notes, plays release
+/// noises when a note ends and string noises on position shifts, and slides between notes by itself.
+func BassKitRecipe(id: String, name: String, author: String, license: String, source: String, notes: String,
+                   dir: String, articulations: [BassArticulation], outRate: Double = 44100) -> KitRecipe {
+    KitRecipe(id: id, name: name, category: "bass", author: author, license: license, source: source, notes: notes,
+              dir: dir, program: articulations[0].program, outRate: outRate, fallbackSynthKit: 0, suggestFor: [],
+              targetPeak: 0.9,
+              drums: articulations.flatMap { a in
+                  a.zones.enumerated().map { i, z in
+                      let note = a.keys.map { $0[i] } ?? z + a.transpose
+                      var d = DrumRecipe(drum: .kick, note: note, layers: a.layers, rr: a.rr, seconds: a.sec,
+                                         gainDB: a.db, program: a.program)
+                      d.key = "\(a.prefix)\(z)"
+                      d.body = a.body
+                      return d
+                  }
+              })
 }
 
 /// One sweep velocity layer. `swap` renders the note's regions with a different sample
@@ -133,7 +236,7 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
     var drums: [String: KitManifest.DrumMap] = [:]
     var kitPeak: Float = 0
 
-    struct Pending { var drum: Drum; var layers: [(Int, [(start: Int, length: Int, peak: Float)])]; var gain: Float; var pan: Float; var sweep: Bool }
+    struct Pending { var key: String; var layers: [(Int, [(start: Int, length: Int, peak: Float)])]; var gain: Float; var pan: Float; var sweep: Bool }
     var pending: [Pending] = []
 
     for dr in k.drums {
@@ -142,7 +245,8 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
         cc.merge(k.cc) { $1 }
         cc.merge(dr.cc) { $1 }
         let cands = prog.candidates(note: dr.note, cc: cc)
-        guard !cands.isEmpty else { print("  ! \(dr.drum.key): note \(dr.note) plays nothing"); continue }
+        let drumKey = dr.key ?? dr.drum.key
+        guard !cands.isEmpty else { print("  ! \(drumKey): note \(dr.note) plays nothing"); continue }
 
         // Choose velocity points: library layer tops nearest to evenly spread targets.
         let tops = Set(cands.map { prog.velRange($0).upperBound }).sorted()
@@ -203,6 +307,7 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                 }
                 guard hit.regionCount > 0, !hit.left.isEmpty else { continue }
                 var L = hit.left, R = hit.right
+                if dr.body { AcousticBody.apply(&L, &R, rate: outRate) }
                 var peak: Float = 0
                 for i in 0..<L.count { peak = max(peak, abs(L[i]), abs(R[i])) }
                 guard peak > 1e-5 else { continue }
@@ -243,7 +348,7 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
             if !regions.isEmpty { layers.append((src.hi, regions)); layerRMS.append(rms) }
         }
         cache.clear()
-        guard !layers.isEmpty else { print("  ! \(dr.drum.key): nothing rendered"); continue }
+        guard !layers.isEmpty else { print("  ! \(drumKey): nothing rendered"); continue }
         if sweep {
             // Level sweeps by RMS, not peak: every take of a layer plays at the layer's level, and
             // each layer is at least `sweepStepDB` louder than the one below, so light / medium /
@@ -264,11 +369,14 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                 String(format: "%.1f→%.1f dB", r.reduce(0, +) / Float(max(r.count, 1)), t) }.joined(separator: ", "))
         }
         let g = pow(10, Float(dr.gainDB) / 20)
-        if dr.drum == .kick || dr.drum == .snare { kitPeak = max(kitPeak, drumPeak * g) }
-        pending.append(Pending(drum: dr.drum, layers: layers, gain: g, pan: dr.pan, sweep: sweep))
+        // Drum kits: normalized by kick and snare; bass kits by every zone.
+        if k.category == "bass" ? drumKey.hasPrefix("n") : (dr.drum == .kick || dr.drum == .snare) {
+            kitPeak = max(kitPeak, drumPeak * g)
+        }
+        pending.append(Pending(key: drumKey, layers: layers, gain: g, pan: dr.pan, sweep: sweep))
         let lens = layers.flatMap { $0.1.map { Double($0.1) / outRate } }
         print(String(format: "  %-11@ note %3d  layers %@  rr %d  peak %5.1f dB  len %.2f-%.2fs",
-                     dr.drum.key, dr.note, layers.map { String($0.0) }.joined(separator: "/"),
+                     drumKey, dr.note, layers.map { String($0.0) }.joined(separator: "/"),
                      layers.map { $0.1.count }.max() ?? 0, dB(drumPeak), lens.min() ?? 0, lens.max() ?? 0))
     }
 
@@ -282,7 +390,7 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                 KitManifest.Region(start: $0.start, length: $0.length, gain: $0.peak * norm)
             }))
         }
-        drums[p.drum.key] = KitManifest.DrumMap(volume: p.gain, pan: p.pan, layers: layers, sweep: p.sweep ? true : nil)
+        drums[p.key] = KitManifest.DrumMap(volume: p.gain, pan: p.pan, layers: layers, sweep: p.sweep ? true : nil)
     }
     let m = KitManifest(id: k.id, name: k.name, category: k.category, author: k.author, license: k.license,
                         source: k.source, notes: k.notes, sampleRate: outRate, frames: audio.count / 2,
@@ -483,6 +591,8 @@ do {
         let src = URL(fileURLWithPath: args[2]), out = URL(fileURLWithPath: args[3])
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let only = Set(args.dropFirst(4))
+        // Bass kits: the articulation programs first (sources in pedalbeat-data/bass-src).
+        try BassPrograms.write(sources: src)
         for k in recipes where only.isEmpty || only.contains(k.id) {
             print("Building \(k.name) (\(k.id))…")
             let t0 = Date()

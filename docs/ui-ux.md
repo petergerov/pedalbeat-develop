@@ -157,6 +157,11 @@ Done so far:
   the other (`SetupSections`), or side by side in a wide, low window (`SetupColumns`); only when neither fits without
   scrolling, the tabs. `ViewThatFits` picks, so folding the Bass section can switch back. Narrow windows (Songs is a
   tab there) always use tabs. Live is unchanged.
+- **Synthesized drum kits off** (01.12.2026, `Kits.offered`): not in the kit menu while a sampled drum kit is
+  there; a project or new PedalBeat on a synthesized kit plays Studio Acoustic (else the first sampled drum kit).
+  They stay as the fallback for drums a sampled kit lacks, and on iOS until a kit is imported.
+- **Sampled bass kits** (01.12.2026, `docs/bass-kits.md`): the bass sound menu lists *Sampled* (Electric Bass, the
+  default; Electric Jazz Bass; Upright Bass; Acoustic Bass Guitar) before *Synthesized*.
 - **Bass off by default** (01.12.2026): the "Bass" parameter starts at 0, each player turns it on. Turning a section
   on opens it (Bass unfolds its controls; Percussion shows them anyway when on).
 - **Transport** below the display: Start/Stop, Pause, Fill, Next Part, Outro, Accent as square buttons that grow

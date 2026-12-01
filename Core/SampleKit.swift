@@ -643,6 +643,11 @@ public final class KitManager: @unchecked Sendable {
     private var loaded: LoadedSampleKit?
     private var loadedPerc: LoadedSampleKit?
     private var retired: [LoadedSampleKit] = []
+    private var loadedBass: LoadedBassKit?
+    private var loadingBassID: String?
+    private var retiredBass: [LoadedBassKit] = []
+    /// Read-only kits that ship inside the app or plug-in (the sampled bass kits), after the installed ones.
+    private var bundledDirectories: [URL] = []
     private var loadingID: String?
     private var loadingPercID: String?
     private let queue = DispatchQueue(label: "pedalbeat.kitloader", qos: .userInitiated)
@@ -681,10 +686,26 @@ public final class KitManager: @unchecked Sendable {
         kits.firstIndex { $0.id == id }.map { $0 + Kits.all.count }
     }
 
+    /// The sampled drum kit that plays instead of a synthesized one (`Kits.offered`): Studio Acoustic, else the
+    /// first drum kit (not a percussion-only or bass kit); nil when there is none.
+    public static let preferredDrumKitID = "pedalbeat.studio-acoustic"
+    public var defaultDrumKitIndex: Int? {
+        let drums = kits.filter { $0.manifest.isDrumKit }
+        let pick = drums.first { $0.id == Self.preferredDrumKitID } ?? drums.first
+        return pick.flatMap { index(forID: $0.id) }
+    }
+
+    /// `index`, or the default sampled drum kit when `index` is a synthesized kit that isn't offered.
+    public func playable(_ index: Int) -> Int {
+        guard !Kits.offered, index < Kits.all.count, let d = defaultDrumKitIndex else { return index }
+        return d
+    }
+
     private func rescan() {
         var list: [Installed] = []
         // The user's imports first: one of the same id replaces the installed kit.
-        for (dir, removable) in [(directory, true)] + (installedDirectory.map { [($0, false)] } ?? []) {
+        for (dir, removable) in [(directory, true)] + (installedDirectory.map { [($0, false)] } ?? [])
+            + bundledDirectories.map({ ($0, false) }) {
             let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             for f in files where f.pathExtension.lowercased() == "pbkit" {
                 guard let m = try? KitFile.readManifest(url: f), !list.contains(where: { $0.id == m.id }) else { continue }
@@ -760,7 +781,7 @@ public final class KitManager: @unchecked Sendable {
     }
 
     public var isLoading: Bool {
-        lock.withLock { loadingID != nil || loadingPercID != nil || loadingLaneID.contains { $0 != nil } }
+        lock.withLock { loadingID != nil || loadingPercID != nil || loadingBassID != nil || loadingLaneID.contains { $0 != nil } }
     }
     private var lastError: String?
     /// Error from the last failed kit load, if any.
@@ -910,11 +931,81 @@ public final class KitManager: @unchecked Sendable {
             let keep = Set([engine.sampleKitInUse, engine.publishedSampleKit,
                             engine.percSampleKitInUse, engine.publishedPercSampleKit] + engine.shakerLaneKitsInUse)
             retired.removeAll { !keep.contains($0.bits) }
-            return !retired.isEmpty
+            let keepBass = Set([engine.bassKitInUse, engine.publishedBassKit])
+            retiredBass.removeAll { !keepBass.contains($0.bits) }
+            return !retired.isEmpty || !retiredBass.isEmpty
         }
         if pending {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reclaim() }
         }
+    }
+
+    // MARK: Bass kits
+
+    /// Adds the kits in `BassKits/` of the bundles' resources (read-only, listed after installed kits of the
+    /// same id), e.g. the sampled bass kits built into the plug-in.
+    public func addBundledKits(from bundles: [Bundle]) {
+        let dirs = bundles.compactMap { $0.resourceURL?.appendingPathComponent("BassKits", isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        lock.withLock { bundledDirectories = dirs.filter { !bundledDirectories.contains($0) } + bundledDirectories }
+        rescan()
+    }
+
+    /// The sampled bass kits; the bass sound index of kit i is `BassKit.count + i`.
+    public var bassKits: [Installed] { Array(kits.filter { $0.manifest.isBass }.prefix(DrumEngine.maxBassKits)) }
+
+    public func bassKitIndex(forID id: String) -> Int? {
+        bassKits.firstIndex { $0.id == id }.map { $0 + BassKit.count }
+    }
+
+    /// The bass kit a new PedalBeat starts with: Electric Bass, else the first sampled one (nil: the synth).
+    public static let preferredBassKitID = "pedalbeat.bass-electric"
+    public var defaultBassKitIndex: Int? {
+        bassKitIndex(forID: Self.preferredBassKitID) ?? (bassKits.isEmpty ? nil : BassKit.count)
+    }
+
+    /// The bass sound at `index` (`DrumEngine.bassKitIndex`): a synth character unloads the sampled kit, a
+    /// sampled kit is decoded on the background queue and then handed to the engine.
+    public func selectBass(index: Int) {
+        guard let engine else { return }
+        reclaim()
+        let list = bassKits, i = index - BassKit.count
+        guard list.indices.contains(i) else {
+            lock.withLock { loadingBassID = nil }
+            publishBass(nil, engine: engine)
+            return
+        }
+        let inst = list[i]
+        let already: Bool = lock.withLock {
+            if loadedBass?.manifest.id == inst.id || loadingBassID == inst.id { return true }
+            loadingBassID = inst.id
+            return false
+        }
+        if already { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let result = Result { try LoadedBassKit(url: inst.url) }
+            guard self.lock.withLock({ self.loadingBassID == inst.id }) else { return }
+            switch result {
+            case .success(let kit):
+                self.publishBass(kit, engine: engine)
+                self.lock.withLock { self.loadingBassID = nil; self.lastError = nil }
+            case .failure(let error):
+                self.lock.withLock { self.loadingBassID = nil; self.lastError = "\(inst.name): \(error.localizedDescription)" }
+            }
+            self.onChange?()
+        }
+    }
+
+    public var activeBassKitID: String? { lock.withLock { loadedBass?.manifest.id } }
+
+    private func publishBass(_ kit: LoadedBassKit?, engine: DrumEngine) {
+        lock.withLock {
+            if let old = loadedBass, old !== kit { retiredBass.append(old) }
+            loadedBass = kit
+            engine.publishBassKit(bits: kit?.bits ?? 0)
+        }
+        reclaim()
     }
 
     /// Copies bundled layer kits from the plug-in Resources into the user Kits folder.

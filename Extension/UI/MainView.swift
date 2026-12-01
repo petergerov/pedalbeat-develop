@@ -846,10 +846,13 @@ struct KitMenu: View {
     @ObservedObject var model: PedalViewModel
     var body: some View {
         Menu {
-            Section("Synthesized") {
-                ForEach(0..<Kits.all.count, id: \.self) { i in kitButton(i, Kits.names[i]) }
+            let drumKits = model.sampleKits.filter { $0.manifest.isDrumKit }
+            // Synthesized kits are off for now (`Kits.offered`); they show only while no sampled drum kit is there.
+            if Kits.offered || drumKits.isEmpty {
+                Section("Synthesized") {
+                    ForEach(0..<Kits.all.count, id: \.self) { i in kitButton(i, Kits.names[i]) }
+                }
             }
-            let drumKits = model.sampleKits.filter { !$0.manifest.isPercussionOnly }
             if !drumKits.isEmpty {
                 Section("Sampled") {
                     ForEach(drumKits, id: \.id) { k in

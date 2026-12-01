@@ -24,6 +24,7 @@
 		2011417F4A326F2FBF23DBE0 /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
 		22A8E827A8A155A60097589D /* Setlists.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6AFACD59E87CBC7936E0695 /* Setlists.swift */; };
 		23CF6E99BAC3F3081FB5F463 /* SongChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E25748B16910C49DAC3541 /* SongChords.swift */; };
+		2922454EE3E8B81216068D7B /* BassSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A439ECA3D0A3C0942F91E667 /* BassSampler.swift */; };
 		2A353C21CFE0FA1056156ECB /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		2A584311B4362D58540B9BD8 /* HostModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24F25298BB0AF37923AEF31 /* HostModel.swift */; };
 		2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
@@ -50,6 +51,7 @@
 		527975B572BAD050567E0FA8 /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		5387DB600088B2BC697DB6FC /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
 		539BCABD0DE1B17772BFA93A /* AudioIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */; };
+		54522C9EBD75B8E61B726332 /* BassSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A439ECA3D0A3C0942F91E667 /* BassSampler.swift */; };
 		5453FB642C0350283814CCD2 /* BassSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6B3BC3B58821D01C8A859C /* BassSection.swift */; };
 		602F6091545A9141D454B360 /* MIDIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43DF6A410CDC471080E98F64 /* MIDIControl.swift */; };
 		6F3F2EBBA9F4EFED7ABEF9E1 /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
@@ -198,6 +200,7 @@
 		A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatAudioUnit.swift; sourceTree = "<group>"; };
 		A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatHostUnit.swift; sourceTree = "<group>"; };
 		A4226508DB2BF382654F7690 /* Drum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drum.swift; sourceTree = "<group>"; };
+		A439ECA3D0A3C0942F91E667 /* BassSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassSampler.swift; sourceTree = "<group>"; };
 		A464649A354F7AE15F0924E1 /* LiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveView.swift; sourceTree = "<group>"; };
 		A6AFACD59E87CBC7936E0695 /* Setlists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Setlists.swift; sourceTree = "<group>"; };
 		AE1F40E065B620217E50D95A /* MIDISongSplitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDISongSplitter.swift; sourceTree = "<group>"; };
@@ -297,6 +300,7 @@
 			isa = PBXGroup;
 			children = (
 				80C295C1D703CB24493EFC4D /* BassGenerator.swift */,
+				A439ECA3D0A3C0942F91E667 /* BassSampler.swift */,
 				8B460CA4E267295434D1E14E /* BassSynth.swift */,
 			);
 			path = Bass;
@@ -407,6 +411,7 @@
 			buildPhases = (
 				4496F7F00FDF5E2CEBEFB730 /* Sources */,
 				E24132F3D0642A9D582C2A5B /* Embed Percussion Layer Kits */,
+				2E6F193CE81654E5877A6AE5 /* Embed Bass Kits */,
 				C73499132254C72FE92B8C16 /* Embed Basic Pitch Model */,
 				842B6721EE371594D7DB90B4 /* Embed Solitito Assets */,
 				C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */,
@@ -429,6 +434,7 @@
 			buildPhases = (
 				CAF861384478D40DCAB9EFBF /* Sources */,
 				27E48CF5CEF8406605C8260F /* Embed Solitito Assets */,
+				9EC919A57E3C7ABE0B9F1EA0 /* Embed Bass Kits */,
 				A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */,
 				902141384D8871F5AD35744A /* Embed Percussion Layer Kits */,
 				E6F21AC831278B58A6322F09 /* Frameworks */,
@@ -559,6 +565,25 @@
 			shellPath = /bin/sh;
 			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/Solitito\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Solitito\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/best_model_v2_take6_chords.onnx\" \"${SRC}/dsp_weights.json\" \"${SRC}/LICENSE\" \"${DEST}/\"\n";
 		};
+		2E6F193CE81654E5877A6AE5 /* Embed Bass Kits */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Bass Kits";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BassKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BassKits\"\nmkdir -p \"${DEST}\"\nrm -f \"${DEST}\"/*.pbkit\nif compgen -G \"${SRC}/*.pbkit\" > /dev/null; then\n  cp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\nelse\n  echo \"warning: no bass kits in ${SRC}, so only the synth bass is built in (see project.yml)\"\nfi\n";
+		};
 		842B6721EE371594D7DB90B4 /* Embed Solitito Assets */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -610,6 +635,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/PercKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits\"\nmkdir -p \"${DEST}\"\nrm -f \"${DEST}\"/*.pbkit\nif [ \"${PEDALBEAT_FREE:-NO}\" = \"YES\" ]; then\n  /usr/bin/python3 -I \"${SRCROOT}/Tools/kit-license.py\" free \"${SRC}\"/*.pbkit | while read -r kit; do\n    cp -f \"${kit}\" \"${DEST}/\"\n  done\nelse\n  cp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\nfi\n";
+		};
+		9EC919A57E3C7ABE0B9F1EA0 /* Embed Bass Kits */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Bass Kits";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BassKits\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BassKits\"\nmkdir -p \"${DEST}\"\nrm -f \"${DEST}\"/*.pbkit\nif compgen -G \"${SRC}/*.pbkit\" > /dev/null; then\n  cp -f \"${SRC}\"/*.pbkit \"${DEST}/\"\nelse\n  echo \"warning: no bass kits in ${SRC}, so only the synth bass is built in (see project.yml)\"\nfi\n";
 		};
 		A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -726,6 +770,7 @@
 				A9371C3A210A786FF0D3B47E /* BasicPitch.swift in Sources */,
 				AAD574C92E87C0FBB4012EB2 /* BassFollow.swift in Sources */,
 				5387DB600088B2BC697DB6FC /* BassGenerator.swift in Sources */,
+				54522C9EBD75B8E61B726332 /* BassSampler.swift in Sources */,
 				F2401DE1E59EA969AE8D0C21 /* BassSection.swift in Sources */,
 				12476A9E8558D6D5F08C32A9 /* BassSynth.swift in Sources */,
 				AC9EE8A6447E5632C6568DAB /* CWP2MIDI.swift in Sources */,
@@ -779,6 +824,7 @@
 				AC9B77D4BDED088113327B37 /* BasicPitch.swift in Sources */,
 				F40849F681FFB604305CD41D /* BassFollow.swift in Sources */,
 				6F3F2EBBA9F4EFED7ABEF9E1 /* BassGenerator.swift in Sources */,
+				2922454EE3E8B81216068D7B /* BassSampler.swift in Sources */,
 				5453FB642C0350283814CCD2 /* BassSection.swift in Sources */,
 				849DE81C615E7548146F529A /* BassSynth.swift in Sources */,
 				FCA84710CE054442E552C920 /* CWP2MIDI.swift in Sources */,

@@ -260,6 +260,12 @@ public final class DrumEngine: @unchecked Sendable {
     private var clockWasPaused = false
     private let sampleKitSlot = Atomic<Int>(0)   // published LoadedSampleKit (raw bits), 0 = none
     private let sampleKitAck = Atomic<Int>(0)    // kit the audio thread is currently using
+    private let bassKitSlot = Atomic<Int>(0)     // published LoadedBassKit (raw bits), 0 = the synth bass
+    private let bassKitAck = Atomic<Int>(0)
+    /// The bass sound: 0..<BassKit.count the synth characters, from BassKit.count on the sampled bass kits
+    /// (`KitManager.bassKits`, loaded and published by `KitManager.selectBass`).
+    public let bassKitIndex = AtomicInt(BassKit.electricJazz.rawValue)
+    public static let maxBassKits = 16
     private let percSampleKitSlot = Atomic<Int>(0)
     private let percSampleKitAck = Atomic<Int>(0)
     private var levelMeter: Float = 0
@@ -503,8 +509,9 @@ public final class DrumEngine: @unchecked Sendable {
         case .bassFollow:
             bassFollow.setOn(value >= 0.5 && bassOn.value != 0)
         case .bassKit:
-            let idx = min(max(Int(value.rounded()), 0), BassKit.count - 1)
-            bass.setKit(BassKit(rawValue: idx) ?? .electricJazz)
+            let idx = min(max(Int(value.rounded()), 0), BassKit.count + Self.maxBassKits - 1)
+            bassKitIndex.value = idx
+            if let k = BassKit(rawValue: idx) { bass.setKit(k) }
         case .chordTimbre:
             let idx = min(max(Int(value.rounded()), 0), ChordTimbre.count - 1)
             bassFollow.timbre = ChordTimbre(rawValue: idx) ?? .mixed
@@ -575,7 +582,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .bassMute: Float(bassMute.value)
         case .bassOn: Float(bassOn.value)
         case .bassFollow: bassFollow.isOn ? 1 : 0
-        case .bassKit: Float(bass.kit.rawValue)
+        case .bassKit: Float(bassKitIndex.value)
         case .chordTimbre: Float(bassFollow.timbre.rawValue)
         case .chordCommitGrid: Float(bassFollow.commitGrid.rawValue)
         case .percOn: Float(percOn.value)
@@ -671,6 +678,9 @@ public final class DrumEngine: @unchecked Sendable {
 
     /// Hands a loaded sample kit to the audio thread (see KitManager).
     func publishSampleKit(bits: Int) { sampleKitSlot.store(bits, ordering: .releasing) }
+    func publishBassKit(bits: Int) { bassKitSlot.store(bits, ordering: .releasing) }
+    var publishedBassKit: Int { bassKitSlot.load(ordering: .acquiring) }
+    var bassKitInUse: Int { bassKitAck.load(ordering: .acquiring) }
     var publishedSampleKit: Int { sampleKitSlot.load(ordering: .acquiring) }
     var sampleKitInUse: Int { sampleKitAck.load(ordering: .acquiring) }
 
@@ -816,6 +826,11 @@ public final class DrumEngine: @unchecked Sendable {
         if kitBits != synth.sampler.kitBits {
             synth.sampler.setKit(bits: kitBits)
             sampleKitAck.store(kitBits, ordering: .releasing)
+        }
+        let bassBits = bassKitSlot.load(ordering: .acquiring)
+        if bassBits != bass.sampleKitBits {
+            bass.setSampleKit(bits: bassBits)
+            bassKitAck.store(bassBits, ordering: .releasing)
         }
         let percBits = percSampleKitSlot.load(ordering: .acquiring)
         if percBits != synth.sampler.percKitBits {

@@ -3011,5 +3011,38 @@ do {
     print("Cakewalk import checked")
 } catch { check(false, "cwp tests threw \(error)") }
 
+// MARK: Sampled bass kits (Extension/Resources/BassKits, built by kitbuilder; skipped when not built)
+do {
+    let dir = URL(fileURLWithPath: "Extension/Resources/BassKits")
+    let urls = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.pathExtension == "pbkit" }
+    for url in urls {
+        guard let kit = try? LoadedBassKit(url: url) else { check(false, "bass kit \(url.lastPathComponent) loads"); continue }
+        let b = BassSynth()
+        b.setSampleRate(48000)
+        b.setSampleKit(bits: Int(bitPattern: kit.raw))
+        var L = [Float](repeating: 0, count: 512), R = [Float](repeating: 0, count: 512)
+        var peak: Float = 0, finite = true
+        // Long, legato, short and soft notes, then all off: it sounds, stays finite and falls silent.
+        let notes: [(Int, UInt8, Int, Float)] = [(0, 28, 20000, 0.9), (20000, 31, 20000, 0.8), (40000, 33, 4000, 0.2),
+                                                 (48000, 40, 6000, 0.7), (60000, 45, 30000, 1)]
+        var next = 0
+        for block in 0..<240 {
+            let pos = block * 512
+            while next < notes.count, notes[next].0 < pos + 512 {
+                b.noteOn(notes[next].1, velocity: notes[next].3, delay: notes[next].0 - pos, length: notes[next].2)
+                next += 1
+            }
+            if block == 200 { b.allNotesOff() }
+            for i in 0..<512 { L[i] = 0; R[i] = 0 }
+            b.render(left: &L, right: &R, frames: 512, gain: 1)
+            for i in 0..<512 { peak = max(peak, abs(L[i])); if !L[i].isFinite || !R[i].isFinite { finite = false } }
+        }
+        check(peak > 0.1 && peak < 1.5 && finite && b.activeVoices == 0,
+              "bass kit \(kit.manifest.name): plays (peak \(peak)), finite, silent after all off (\(b.activeVoices) voices)")
+    }
+    if !urls.isEmpty { print("Sampled bass kits: \(urls.count) checked") }
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
