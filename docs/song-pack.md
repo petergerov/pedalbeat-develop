@@ -37,16 +37,23 @@ Percussion-Spuren: ein Instrument, das in einem Achtel der Groove-Takte spielt, 
 ohne das Instrument pausiert die Spur (`PercussionData.make`), damit Teil i der Spur mit Teil i der Drums spielt.
 
 **Eigene Songs** (`pedalbeat-data/cakewalk`, anderer Ordner mit `OWN_SONGS=<Ordner>`): Cakewalk-Projekte (`.cwp`,
-über `CWP2MIDI`, [cwp-import.md](cwp-import.md)) und MIDI-Dateien „Interpret - Titel“ kommen zuerst. Ihr Name wird im
-Song-Index gesucht (Tippfehler, Abkürzungen wie CCR / SRV, fehlender Bindestrich); steht der Song dort, ersetzt er
-die Fassung der MIDI-Sammlung (Songs-Tab), sonst steht er im Beats-Tab unter „Own Songs › Interpret“. Stand
-01.12.2026: 61 eigene Songs aus 58 `.cwp` + 2 `.mid` (3 `.cpr` von Cubase werden nicht gelesen, ein Projekt ohne
-MIDI-Spuren), 29 davon unter „Own Songs“. Das MIDI-Songs-Paket hat damit 1053 Songs.
+über `CWP2MIDI`, [cwp-import.md](cwp-import.md)) und MIDI-Dateien „Interpret - Titel“ werden eine **dritte Version**
+im Songs-Tab, neben bb und MIDI: Gruppe `own songs › Interpret` (Ordner `own_songs/`), Badge „OWN“, Filter „Own
+only“. Steht der Song im Song-Index (Name gesucht mit Tippfehlern, Abkürzungen wie CCR / SRV, fehlendem
+Bindestrich), bekommt er dessen Schreibweise und steht in derselben Zeile wie bb und MIDI; sonst bekommt er eine
+eigene Zeile (`SongIndex.entry(id:…)`, Tempo aus dem Projekt). Die eigene Version spielt immer im Tempo des
+Projekts. Ihre Percussion-Spuren heißen `shaker songs › own songs › Interpret`, ihr Link-Schlüssel behält
+„own songs“, damit sie nicht mit denen der MIDI-Version vermischt werden.
+
+Stand 01.12.2026: 58 `.cwp` + 2 `.mid` (3 `.cpr` von Cubase werden nicht gelesen, „Tears in Heaven“ hat keine
+MIDI-Spuren) → **56 eigene Songs** (52 mit Bass, 12 mit Percussion; 4 Projekte ohne brauchbares Schlagzeug, die
+`.mid`-Kopie von „Rocks“ doppelt). 27 stehen im Song-Index, 25 davon haben auch eine MIDI-Version. Das
+MIDI-Songs-Paket hat damit 1078 Songs.
 
 **Reproduzierbar**: der Splitter liefert bei jedem Lauf dieselben Dateien (Gleichstände werden nach Reihenfolge
 entschieden, nicht nach der von Lauf zu Lauf anderen Reihenfolge von Swift-Dictionaries; geprüft mit drei Läufen).
 
-**Zum Ansehen**: dieselben Song-Ordner liegen auch in `pedalbeat-data/midi-songs/` (`drum_songs/`, `Own Songs/`,
+**Zum Ansehen**: dieselben Song-Ordner liegen auch in `pedalbeat-data/midi-songs/` (`drum_songs/`, `own_songs/`,
 `shaker_songs/` …, `drum_songs/index.json`, `songpack_report.md`); die alte Python-Ausgabe ist in
 `midi-songs/_python-2026-11/`.
 

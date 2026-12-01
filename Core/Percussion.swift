@@ -96,10 +96,10 @@ extension SongIndex {
         isDrumSongPack(pack) || PercussionInstrument(pack: pack) != nil
     }
 
-    /// A pack of whole songs (drums and bass): "drum songs" or "bb songs", not a percussion layer.
+    /// A pack of whole songs (drums and bass): "drum songs", "bb songs" or "own songs", not a percussion layer.
     public static func isDrumSongPack(_ pack: String) -> Bool {
         let p = normalize(pack)
-        return p == normalize(songDrumsPack) || p == normalize(bbSongsPack)
+        return p == normalize(songDrumsPack) || p == normalize(bbSongsPack) || p == normalize(ownSongsPack)
     }
 
     /// Artist + title key of a song from such a folder (group "drum songs › Adele", song
@@ -109,7 +109,10 @@ extension SongIndex {
         let parts = genre.components(separatedBy: " › ")
         guard parts.count >= 2, isSongPack(parts[0]) else { return nil }
         let title = normalize(parts[0]) == normalize(bbSongsPack) ? splitBBSongName(name).title : name
-        return songKey(artist: parts.dropFirst().joined(separator: " "), title: title)
+        // Own songs keep "own songs" in their key, apart from the MIDI version of the same song; their layers
+        // ("shaker songs › own songs › Artist") get the same key.
+        let artist = normalize(parts[0]) == normalize(ownSongsPack) ? parts : Array(parts.dropFirst())
+        return songKey(artist: artist.joined(separator: " "), title: title)
     }
 }
 

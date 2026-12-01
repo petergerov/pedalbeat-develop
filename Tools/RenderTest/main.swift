@@ -2145,6 +2145,12 @@ do {
           && PercussionInstrument(pack: "drum songs") == nil, "percussion packs")
     check(SongIndex.linkKey(genre: "drum songs › AC/DC", name: "What's Up?") == SongIndex.linkKey(genre: "tambourine songs › AC DC", name: "What's up")
           && SongIndex.linkKey(genre: "Rock", name: "Straight Eights") == nil, "song link keys")
+    // Own songs: a version of their own, with their own percussion layers (not the MIDI version's).
+    check(SongIndex.linkKey(genre: "own songs › Tom Petty", name: "Learning to Fly")
+            == SongIndex.linkKey(genre: "shaker songs › own songs › Tom Petty", name: "Learning to Fly")
+          && SongIndex.linkKey(genre: "own songs › Tom Petty", name: "Learning to Fly")
+            != SongIndex.linkKey(genre: "drum songs › Tom Petty", name: "Learning to Fly")
+          && SongIndex.isDrumSongPack("own songs"), "own song link keys")
     let one = MIDISongImporter.SongLayout(parts: [.init(main: "Groove A.mid")])
     func folder(_ path: [String], _ genre: String, _ title: String, _ groove: Data, fill: Data? = nil) -> [MIDIFolderImport.Entry] {
         var layout = one

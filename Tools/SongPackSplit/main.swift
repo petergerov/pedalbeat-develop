@@ -6,12 +6,14 @@ import Foundation
 //   songpacksplit <midi-songs dir> <out dir> [<folder of own songs>…]
 //
 // Own songs (e.g. pedalbeat-data/cakewalk): .cwp projects (through CWP2MIDI) and .mid files named "Artist - Title",
-// matched to the song index for the artist and title spelling (typos, a missing artist), so they show in the Songs
-// tab; they come first, so they replace the MIDI collection's version of the same song.
+// a third version of the song in the Songs tab ("own songs › Artist", next to bb and MIDI). Artist and title are
+// spelled as in the song index when the song is there (typos, CCR / SRV, a missing dash), so the row is the same.
 //
 // Reads <midi-songs>/midi_songs_available.json (title, artist, file) and writes into <out>:
 //   drum_songs/<Artist>/<Title>/                Intro, Groove A…, fills, Transition, Ending (drums and bass) + song.json
+//   own_songs/<Artist>/<Title>/                 the own songs, the same way
 //   shaker_songs/ tambourine_songs/ clap_songs/<Artist>/<Title>/   the percussion layers + song.json
+//                                               (own songs': …/own songs/<Artist>/<Title>/)
 //   songpack_report.md
 // Each song.json holds the layout with chords, form, key (bassRoot) and bass scales.
 
@@ -61,7 +63,7 @@ func alike(_ a: String, _ b: String) -> Double {
 
 /// "Artist - Title (note)" → artist (nil without a dash) and title without the note.
 func parseName(_ file: String) -> (artist: String?, title: String) {
-    var base = (file as NSString).deletingPathExtension
+    var base = (file as NSString).deletingPathExtension.replacingOccurrences(of: "_", with: " ")
     if let r = base.range(of: #"\s*\([^)]*\)\s*$"#, options: .regularExpression) { base.removeSubrange(r) }
     if let r = base.range(of: #"\s*-\s*"#, options: .regularExpression), r.lowerBound > base.startIndex {
         return (String(base[..<r.lowerBound]).trimmingCharacters(in: .whitespaces),
@@ -116,7 +118,7 @@ guard let listData = try? Data(contentsOf: src.appendingPathComponent("midi_song
       var songs = json["songs"] as? [[String: Any]] else {
     print("can't read \(src.path)/midi_songs_available.json"); exit(1)
 }
-// Own songs first (they replace the collection's version of the same song): artist and title from the index.
+// Own songs: artist and title as in the index when the song is there.
 var ownNotes: [String] = []
 var ownData: [String: Data] = [:]
 var ownSongs: [[String: Any]] = []
@@ -135,19 +137,16 @@ for dir in args.dropFirst(3) {
         let parsed = parseName(name)
         let entry = indexEntry(forFile: name)
         let artist = entry?.artist ?? parsed.artist ?? "Unknown", title = entry?.title ?? parsed.title
-        // In the index: a song of the Songs tab ("drum songs"); else its own group in the Beats tab.
-        let group = entry == nil ? "Own Songs" : nil
-        if entry == nil { ownNotes.append("\(name): not in the song index: Beats tab, Own Songs › \(artist) / \(title)") }
+        if entry == nil { ownNotes.append("\(name): not in the song index: a row of its own (\(artist) / \(title))") }
         let key = "own:" + name
         ownData[key] = midi
-        var song: [String: Any] = ["title": title, "artist": artist, "midi_file": key, "source": ext == "cwp" ? "cakewalk" : "own midi"]
-        if let group { song["group"] = group }
-        ownSongs.append(song)
+        ownSongs.append(["title": title, "artist": artist, "midi_file": key, "own": true,
+                         "source": ext == "cwp" ? "cakewalk" : "own midi"])
     }
 }
 songs = ownSongs + songs
 let fm = FileManager.default
-for folder in ["drum_songs", "Own Songs"] + PercussionInstrument.allCases.map(\.folder) {
+for folder in ["drum_songs", "own_songs", "Own Songs"] + PercussionInstrument.allCases.map(\.folder) {
     try? fm.removeItem(at: out.appendingPathComponent(folder))
 }
 
@@ -157,15 +156,16 @@ var parts: [Int: Int] = [:], fills = 0, intro = 0, ending = 0, transition = 0, b
 var layers: [String: Int] = [:]
 for s in songs {
     guard let title = s["title"] as? String, let artist = s["artist"] as? String, let rel = s["midi_file"] as? String else { continue }
-    let group = s["group"] as? String   // own songs not in the index: "Own Songs"
+    let isOwn = s["own"] as? Bool ?? false
     let folder = clean(artist) + "/" + clean(title)
-    let drumGenre = group.map { "\($0) › \(artist)" } ?? "drum songs › \(artist)"
-    let drumFolder = group == nil ? "drum_songs" : "Own Songs"   // the folder name is the group in the Beats tab
-    guard seen.insert(folder.lowercased()).inserted else { continue }   // one MIDI per song
+    let pack = isOwn ? SongIndex.ownSongsPack : SongIndex.songDrumsPack
+    let drumFolder = isOwn ? "own_songs" : "drum_songs"
+    // One MIDI per song and version (the first own file of a song wins, e.g. a .cwp over its .mid export).
+    guard seen.insert(drumFolder + "/" + SongIndex.songKey(artist: artist, title: title)).inserted else { continue }
     guard let data = ownData[rel] ?? (try? Data(contentsOf: src.appendingPathComponent(rel))),
           let r = MIDISongSplitter.split(data, name: "\(artist) - \(title).mid") else { skipped.append("\(artist) - \(title)"); continue }
     do {
-        try write(r.files, name: title, genre: drumGenre, layout: r.layout,
+        try write(r.files, name: title, genre: "\(pack) › \(artist)", layout: r.layout,
                   to: out.appendingPathComponent("\(drumFolder)/\(folder)"))
         for inst in r.percussion {
             // The files with this instrument's notes (shaker: also maracas, as PercussionData reads them).
@@ -176,8 +176,10 @@ for s in songs {
             }.map(\.name))
             guard let l = percussionLayout(r.layout, files: names) else { continue }
             let used = Set([l.intro, l.transition, l.outro].compactMap { $0 } + l.parts.flatMap { [$0.main] + $0.fills })
-            try write(r.percussionFiles.filter { used.contains($0.name) }, name: title, genre: "\(inst.pack) › \(drumGenre.hasPrefix("drum songs › ") ? artist : drumGenre)",
-                      layout: l, to: out.appendingPathComponent("\(inst.folder)/\(folder)"))
+            // An own song's layer: "shaker songs › own songs › Artist" (its link key keeps "own songs").
+            try write(r.percussionFiles.filter { used.contains($0.name) }, name: title,
+                      genre: isOwn ? "\(inst.pack) › \(pack) › \(artist)" : "\(inst.pack) › \(artist)",
+                      layout: l, to: out.appendingPathComponent(isOwn ? "\(inst.folder)/own songs/\(folder)" : "\(inst.folder)/\(folder)"))
             layers[inst.name, default: 0] += 1
         }
     } catch {
@@ -185,7 +187,7 @@ for s in songs {
     }
     written += 1
     let sum = r.summary
-    index.append(["artist": artist, "title": title, "folder": folder, "bpm": Int(sum.tempo.rounded()),
+    index.append(["artist": artist, "title": title, "folder": "\(drumFolder)/\(folder)", "bpm": Int(sum.tempo.rounded()),
                   "time_signature": sum.signature, "parts": sum.parts, "fills": sum.fills, "intro": sum.intro,
                   "ending": sum.ending, "transition": sum.transition, "bass": sum.bass, "key": sum.key ?? "",
                   "percussion": sum.percussion.map(\.name), "source": s["source"] as? String ?? ""])

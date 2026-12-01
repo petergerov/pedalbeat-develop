@@ -299,9 +299,10 @@ struct SongsTab: View {
             SearchField(prompt: "Song title or artist", text: $model.songSearch)
             Menu {
                 Picker("Version", selection: $model.songSource) {
-                    Text("bb and MIDI").tag(PedalViewModel.SongVersion?.none)
+                    Text("All versions").tag(PedalViewModel.SongVersion?.none)
                     Text("bb only").tag(PedalViewModel.SongVersion?.some(.bb))
                     Text("MIDI only").tag(PedalViewModel.SongVersion?.some(.midi))
+                    Text("Own only").tag(PedalViewModel.SongVersion?.some(.own))
                 }
                 .pickerStyle(.inline)
                 Divider()
@@ -491,7 +492,7 @@ struct SongIndexRow: View {
                     if !entry.artist.isEmpty { Text(entry.artist).lineLimit(1) }
                     Text("·")
                     VersionBadge(version: version)
-                    Text(version == .midi ? "original drums" : beatName)
+                    Text(detail)
                         .foregroundStyle(version == .similar ? Theme.dim : Theme.lcdText.opacity(0.8))
                         .lineLimit(1)
                 }
@@ -512,8 +513,16 @@ struct SongIndexRow: View {
         .contentShape(Rectangle())
         .help(help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .midi ? "original drums" : beatName), \(Int(entry.bpm)) BPM")
+        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .own ? "own version" : detail), \(Int(entry.bpm)) BPM")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var detail: String {
+        switch version {
+        case .midi: "original drums"
+        case .own: "own song"
+        default: beatName
+        }
     }
 
     private var help: String {
@@ -522,11 +531,12 @@ struct SongIndexRow: View {
         case .bb: return "\(song): bb beat “\(beatName)” with the song's bass and percussion, at \(Int(entry.bpm)) BPM"
         case .midi: return "\(song): the song's own drums, bass and percussion from its MIDI file, at \(Int(entry.bpm)) BPM"
         case .similar: return "\(song): similar groove \(entry.target.label) at \(Int(entry.bpm)) BPM (no bb or MIDI version)"
+        case .own: return "\(song): your own version, its drums, bass and percussion, at \(Int(entry.bpm)) BPM"
         }
     }
 }
 
-/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums) or ≈ (similar groove).
+/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums), OWN (the user's own version) or ≈ (similar groove).
 private struct VersionBadge: View {
     let version: PedalViewModel.SongVersion
     var body: some View {
@@ -541,6 +551,7 @@ private struct VersionBadge: View {
         case .bb: "BB"
         case .midi: "MIDI"
         case .similar: "≈"
+        case .own: "OWN"
         }
     }
 }

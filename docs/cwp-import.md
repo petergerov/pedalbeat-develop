@@ -29,7 +29,8 @@ take it for the bass (lowest part); since then a bass needs five different notes
 
 The projects in `pedalbeat-data/cakewalk` go into the MIDI Songs pack (`Tools/SongPackSplit`,
 [song-pack.md](song-pack.md)): 58 `.cwp` converted, one without MIDI tracks ("Tears in Heaven"); with the folder's
-two `.mid` files 61 songs; 32 match the song index (Songs tab), 29 are "Own Songs" (Beats tab).
+two `.mid` files 56 songs with drums. They are the "Own" version in the Songs tab (next to bb and MIDI, filter
+"Own only"); 27 are in the song index and share its row, the others get a row of their own.
 
 ## Not read (yet)
 

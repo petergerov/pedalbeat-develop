@@ -12,8 +12,8 @@
 #   1. Tools/SongPackSplit: every song MIDI cut by the app's MIDISongSplitter into a song folder (intro, grooves
 #      with their fills, transition, ending, bass, percussion layers, chords, form, key)
 #      (pedalbeat-data/midi-songs → pedalbeat-data/build/songpack), and first the own songs of
-#      pedalbeat-data/cakewalk (.cwp projects through CWP2MIDI, .mid files; OWN_SONGS=<folder>): songs of the song
-#      index replace the collection's version, the others go to "Own Songs". USE_LANEEXTRACT=1: the old way
+#      pedalbeat-data/cakewalk (.cwp projects through CWP2MIDI, .mid files; OWN_SONGS=<folder>): "own songs",
+#      a third version in the Songs tab next to bb and MIDI. USE_LANEEXTRACT=1: the old way
 #      (extract_drums.py output + laneextract songpack).
 #   2. Tools/SongPack: imports that folder with the app's own import code and writes the MIDI Songs pack.
 #   3. Tools/BBSongs: the bb versions as song folders (beats from pedalbeat-data/bbsongs, else the .BBS
@@ -55,14 +55,14 @@ elif [[ "${USE_LANEEXTRACT:-0}" == "1" ]]; then
   (cd "$ROOT/Tools/laneextract" && python3 -m laneextract songpack "$DATA/midi-songs" "$SRC")
 else
   echo "==> MIDISongSplitter: song folders ($DATA/midi-songs → $SRC)"
-  # Own songs first (Cakewalk projects and MIDI files in $OWN_SONGS, default pedalbeat-data/cakewalk).
+  # Own songs (Cakewalk projects and MIDI files in $OWN_SONGS, default pedalbeat-data/cakewalk).
   OWN_SONGS="${OWN_SONGS:-$DATA/cakewalk}"
   OWN_ARG=(); [[ -d "$OWN_SONGS" ]] && OWN_ARG=("$OWN_SONGS")
   "$ROOT/build/songpack-tool/songpacksplit" "$DATA/midi-songs" "$SRC" ${OWN_ARG[@]+"${OWN_ARG[@]}"}
   # The same song folders next to their MIDI files, to look at and import by hand (the old Python output was
   # moved to midi-songs/_python-2026-11 once).
-  rm -rf "$DATA/midi-songs/own_songs"
-  for folder in drum_songs "Own Songs" shaker_songs tambourine_songs clap_songs; do
+  rm -rf "$DATA/midi-songs/Own Songs"
+  for folder in drum_songs own_songs shaker_songs tambourine_songs clap_songs; do
     rm -rf "$DATA/midi-songs/$folder"
     [[ -d "$SRC/$folder" ]] && ditto "$SRC/$folder" "$DATA/midi-songs/$folder"
   done

@@ -57,12 +57,12 @@ public enum SongIndex {
     // MARK: Search
 
     /// Songs matching every word of the query in title or artist, best matches first.
-    public static func search(_ query: String, limit: Int = 200) -> [Entry] {
+    public static func search(_ query: String, limit: Int = 200, in list: [Entry] = entries) -> [Entry] {
         let words = normalize(query).split(separator: " ").map(String.init)
         guard !words.isEmpty else { return [] }
         let q = words.joined(separator: " ")
         var scored: [(Int, Entry)] = []
-        for e in entries where words.allSatisfy({ e.searchText.contains($0) }) {
+        for e in list where words.allSatisfy({ e.searchText.contains($0) }) {
             let score: Int
             if e.titleText == q { score = 0 }
             else if e.titleText.hasPrefix(q) { score = 1 }
@@ -82,6 +82,17 @@ public enum SongIndex {
     /// Folder of the songs' bb versions (`bb_songs/<Artist>/<Title · Beat>/`, group "bb songs › Artist"):
     /// the bb beat a song is matched to, with the song's bass and percussion on top.
     public static let bbSongsPack = "bb songs"
+
+    /// Folder of the user's own songs (`own_songs/<Artist>/<Title>/`, group "own songs › Artist"): e.g. their
+    /// Cakewalk projects. A third version of a song in the Songs tab, next to bb and MIDI; a song that isn't in the
+    /// index gets a row of its own (`entry(own:)`). Their percussion layers: "shaker songs › own songs › Artist".
+    public static let ownSongsPack = "own songs"
+
+    /// A Songs-tab row for an own song that isn't in the index (no beat style; the similar groove is never used).
+    public static func entry(id: Int, title: String, artist: String, bpm: Double) -> Entry {
+        Entry(id: id, title: title, artist: artist, bpm: bpm, genre: "", style: "", target: defaultTarget,
+              searchText: normalize(title + " " + artist), titleText: normalize(title))
+    }
 
     /// Song name of a bb version: the title and the beat, since a song can be matched to several beats.
     public static func bbSongName(title: String, beat: String) -> String { "\(title) · \(beat)" }

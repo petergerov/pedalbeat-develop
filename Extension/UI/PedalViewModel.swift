@@ -89,6 +89,11 @@ final class PedalViewModel: ObservableObject {
     private var songDrums: [String: SongInfo] = [:]
     /// Imported "bb songs": a song's bb version (beat + the song's bass), by `SongIndex.bbSongKey`.
     private var bbSongs: [String: SongInfo] = [:]
+    /// "own songs": the user's own version of a song (e.g. a Cakewalk project), keyed by `SongIndex.songKey`.
+    private var ownSongs: [String: SongInfo] = [:]
+    /// Songs-tab rows for own songs that aren't in the song index.
+    private var ownEntries: [SongIndex.Entry] = []
+    private static let indexKeys = Set(SongIndex.entries.map { SongIndex.songKey(artist: $0.artist, title: $0.title) })
     private var shownKitError: String?
 
     private var observerToken: AUParameterObserverToken?
@@ -146,6 +151,21 @@ final class PedalViewModel: ObservableObject {
             bbVersions[key] = s
         }
         bbSongs = bbVersions
+        var own: [String: SongInfo] = [:]
+        var extra: [SongIndex.Entry] = []
+        for s in songs {
+            let parts = s.genre.components(separatedBy: " › ")
+            guard parts.count >= 2, SongIndex.normalize(parts[0]) == SongIndex.normalize(SongIndex.ownSongsPack) else { continue }
+            let artist = parts.dropFirst().joined(separator: " › ")
+            let key = SongIndex.songKey(artist: artist, title: s.name)
+            if let old = own[key], old.isUser || !s.isUser { continue }
+            if own[key] == nil, !Self.indexKeys.contains(key) {
+                extra.append(SongIndex.entry(id: SongIndex.entries.count + extra.count, title: s.name, artist: artist, bpm: s.tempo.rounded()))
+            }
+            own[key] = s
+        }
+        ownSongs = own
+        ownEntries = extra.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         percussionCounts = au.library.percussionCounts
     }
 
@@ -305,7 +325,8 @@ final class PedalViewModel: ObservableObject {
     /// beat) at the song's tempo.
     func setlistEntry(for row: SongRow, tempo: Double? = nil) -> SetlistEntry? {
         guard let (beat, _, original, extras) = resolve(row) else { return nil }
-        let bpm = tempo ?? SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: beat.tempo, ownDrums: original)
+        let bpm = tempo ?? (row.version == .own ? beat.tempo
+                            : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: beat.tempo, ownDrums: original))
         return SetlistEntry(key: beat.key, layerKey: original ? nil : extras?.key, tempo: min(max(bpm, 30), 300),
                             title: row.entry.title, subtitle: row.entry.artist)
     }
@@ -465,7 +486,8 @@ final class PedalViewModel: ObservableObject {
     /// Songs tab: popular songs matching search, genre and artist filters.
     var songMatches: [SongIndex.Entry] {
         let q = songSearch.trimmingCharacters(in: .whitespaces)
-        var list = q.isEmpty ? SongIndex.entries : SongIndex.search(q, limit: .max)
+        let all = SongIndex.entries + ownEntries
+        var list = q.isEmpty ? all : SongIndex.search(q, limit: .max, in: all)
         if let g = songGenre { list = list.filter { $0.genre == g } }
         if let a = songArtist { list = list.filter { $0.artist == a } }
         return list
@@ -479,12 +501,15 @@ final class PedalViewModel: ObservableObject {
         case midi
         /// Neither is there: the closest factory groove (≈).
         case similar
+        /// The user's own version ("own songs", e.g. a Cakewalk project): its drums, bass and percussion.
+        case own
 
         var label: String {
             switch self {
             case .bb: "bb"
             case .midi: "MIDI"
             case .similar: "Similar groove"
+            case .own: "Own"
             }
         }
     }
@@ -494,7 +519,7 @@ final class PedalViewModel: ObservableObject {
     struct SongRow: Identifiable, Hashable {
         let entry: SongIndex.Entry
         let version: SongVersion
-        var id: Int { entry.id * 4 + version.rawValue }
+        var id: Int { entry.id * 8 + version.rawValue }
     }
 
     /// The Songs tab's rows: every matching song once per version it has, filtered by `songSource`.
@@ -505,15 +530,17 @@ final class PedalViewModel: ObservableObject {
 
     /// Number of rows without search and filters.
     func songRows(filtered: Bool) -> Int {
-        filtered ? songRows.count : SongIndex.entries.reduce(0) { $0 + versions(of: $1).count }
+        filtered ? songRows.count : (SongIndex.entries + ownEntries).reduce(0) { $0 + versions(of: $1).count }
     }
 
-    /// Versions of a song: bb (its imported version, or its beat), MIDI (its own drums); the
-    /// closest factory groove only when it has neither.
+    /// Versions of a song: bb (its imported version, or its beat), MIDI (its own drums), Own (the user's own
+    /// version); the closest factory groove only when it has none of them.
     func versions(of entry: SongIndex.Entry) -> [SongVersion] {
         var out: [SongVersion] = []
+        let key = SongIndex.songKey(artist: entry.artist, title: entry.title)
         if bbVersion(of: entry) != nil || bbsBeats[SongIndex.normalize(entry.style)] != nil { out.append(.bb) }
-        if songDrums[SongIndex.songKey(artist: entry.artist, title: entry.title)] != nil { out.append(.midi) }
+        if songDrums[key] != nil { out.append(.midi) }
+        if ownSongs[key] != nil { out.append(.own) }
         return out.isEmpty ? [.similar] : out
     }
 
@@ -521,8 +548,16 @@ final class PedalViewModel: ObservableObject {
         bbSongs[SongIndex.bbSongKey(artist: entry.artist, title: entry.title, beat: entry.style)]
     }
 
-    /// Artists offered in the Songs filter (scoped to the selected genre when set).
-    var songFilterArtists: [String] { SongIndex.artists(inGenre: songGenre) }
+    /// Artists offered in the Songs filter (scoped to the selected genre when set); with no genre, also the
+    /// artists of own songs that aren't in the index.
+    var songFilterArtists: [String] {
+        let index = SongIndex.artists(inGenre: songGenre)
+        guard songGenre == nil else { return index }
+        let known = Set(index)
+        var extra: [String] = []
+        for e in ownEntries where !known.contains(e.artist) && !extra.contains(e.artist) { extra.append(e.artist) }
+        return index + extra.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
 
     var hasBBSBeats: Bool { !bbsBeats.isEmpty || !bbSongs.isEmpty }
 
@@ -541,6 +576,8 @@ final class PedalViewModel: ObservableObject {
             return bbsBeats[SongIndex.normalize(entry.style)].map { ($0, true, false, own) }
         case .midi:
             return own.map { ($0, true, true, $0) }
+        case .own:
+            return ownSongs[SongIndex.songKey(artist: entry.artist, title: entry.title)].map { ($0, true, true, $0) }
         case .similar:
             return au.library.song(for: entry.target).map { ($0, false, false, nil) }
         }
@@ -556,7 +593,8 @@ final class PedalViewModel: ObservableObject {
         let song = original ? beat : extras.flatMap { au.library.beat(beat, withBassAndPercussionOf: $0) } ?? beat
         select(song)
         loadedRow = row
-        tempo = min(max(SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: song.tempo, ownDrums: original), 30), 300)
+        tempo = min(max(row.version == .own ? song.tempo   // the user's own project: its tempo
+                        : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: song.tempo, ownDrums: original), 30), 300)
         set(.tempo, tempo)
         if hostSync { hostSync = false; set(.hostSync, 0) }
     }
