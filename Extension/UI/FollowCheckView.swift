@@ -71,7 +71,7 @@ struct FollowCheck {
                               detail: heard.fromGuitar ? "From the guitar." : "From MIDI chord notes."))
         } else if running {
             items.append(Item(id: "chord", mark: .wait, title: "No chord yet",
-                              detail: hasAudio ? "Play a chord." : "Play a chord on the guitar, or send MIDI chord notes (any channel but 10)."))
+                              detail: hasAudio ? "Play a chord." : "Play a chord on the guitar, or on a keyboard (MIDI; Settings › Keyboard Chords)."))
         }
         return FollowCheck(items: items, ready: heard != nil)
     }
@@ -147,7 +147,7 @@ private struct FollowCheckRow: View {
 
 /// How the guitar reaches Bass Follow, per host.
 private enum ConnectHost: String, CaseIterable, Identifiable {
-    case logic = "Logic / MainStage", aum = "AUM", loopy = "Loopy Pro", midi = "MIDI"
+    case logic = "Logic / MainStage", aum = "AUM", loopy = "Loopy Pro", midi = "Keyboard (MIDI)"
     var id: String { rawValue }
 
     var steps: [LocalizedStringKey] {
@@ -168,8 +168,10 @@ private enum ConnectHost: String, CaseIterable, Identifiable {
             "Route MIDI from your pedal to PedalBeat (see Loopy Pro's MIDI settings).",
         ]
         case .midi: [
-            "Chord notes on **any MIDI channel except 10** drive Bass Follow too: a MIDI guitar, a keyboard, or chords from another app.",
-            "Route that MIDI to PedalBeat in the host. Works in every host and with the instrument.",
+            "Chords played on a **keyboard** (or a MIDI guitar, or from another app) drive Bass Follow too, with or without guitar audio.",
+            "In **Settings › Keyboard Chords**, set the keyboard's **Chord Channel**: then only it counts, and its sound changes don't switch songs.",
+            "**Standalone**: every MIDI input reaches PedalBeat. **AUM / Loopy Pro**: route the keyboard to PedalBeat in the MIDI matrix, next to the piano.",
+            "**Logic**: record-enable both the piano track and the PedalBeat track; the keyboard then plays both. **MainStage**: layer the PedalBeat channel strip under the keyboard.",
         ]
         }
     }

@@ -12,7 +12,9 @@ stage, and it is cramped in the small plugin windows of AUM and Loopy Pro.
 1. **Live view.** A stage view with only what matters while playing, large and high in contrast:
    - the song, its state, part, bar and beat, "NEXT" song, the chord Bass Follow hears,
    - the parts as large buttons,
-   - the pedal, previous / next song, the tempo.
+   - the pedal, previous / next song, the tempo,
+   - Fill, Next Part, Outro and Accent as square buttons under the pedal (up to 120 pt; Setup's transport without
+     Start/Stop and Pause, which the pedal does; 01.12.2026).
 
    Everything else (Bass, Percussion, Shaker Stack, mix, MIDI Settings) is in the Setup view. A Live / Setup
    switch at the top; the choice is kept with the project.
@@ -151,6 +153,12 @@ Done so far:
 - **Tabs** (`Extension/UI/SetupView.swift`): Drums (cards Kit, Fills with Random order, Feel with Swing and
   Humanize; their explanations only behind the "?"), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
   project ("pedalbeat.setupTab" in the AU state).
+- **Sections instead of tabs when there is room** (01.12.2026): Drums, Bass and Percussion all at once, one under
+  the other (`SetupSections`), or side by side in a wide, low window (`SetupColumns`); only when neither fits without
+  scrolling, the tabs. `ViewThatFits` picks, so folding the Bass section can switch back. Narrow windows (Songs is a
+  tab there) always use tabs. Live is unchanged.
+- **Bass off by default** (01.12.2026): the "Bass" parameter starts at 0, each player turns it on. Turning a section
+  on opens it (Bass unfolds its controls; Percussion shows them anyway when on).
 - **Transport** below the display: Start/Stop, Pause, Fill, Next Part, Outro, Accent as square buttons that grow
   with the window (up to 84 pt). Previous / next song are in the song bar, as they pick the song. The big pedal is
   only in Live and Mini now.

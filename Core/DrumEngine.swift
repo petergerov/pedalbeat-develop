@@ -181,8 +181,8 @@ public final class DrumEngine: @unchecked Sendable {
     /// Bass track level (0…1.5) and mute. Muting only silences the synth bass; MIDI out keeps sending.
     public let bassVolume = AtomicFloat(0.8)
     public let bassMute = AtomicInt(0)
-    /// Master on/off for the bass track (default on). Off stops audio and MIDI for bass.
-    public let bassOn = AtomicInt(1)
+    /// Master on/off for the bass track (default off: each player turns it on). Off stops audio and MIDI for bass.
+    public let bassOn = AtomicInt(0)
     /// Master on/off for the percussion layers (default on), their level (0…1.5) and which
     /// instruments play (bit per `PercussionInstrument`).
     public let percOn = AtomicInt(1)
@@ -701,10 +701,17 @@ public final class DrumEngine: @unchecked Sendable {
     /// Handles a MIDI 1.0 channel message. Messages assigned in MIDI Settings (notes 0-9 by
     /// default) are pedal commands, other GM percussion notes play the kit, and program
     /// change selects a song unless that's turned off. With Bass Follow on, non–channel-10
-    /// notes update the live chord (applied to the bass on the next beat).
+    /// notes update the live chord (applied to the bass on the next beat); with a chord channel set in
+    /// MIDI Settings only that channel's, and nothing else on it counts.
     public func handleMIDI(_ status: UInt8, _ d1: UInt8, _ d2: UInt8, offset: Int) {
         midiMonitor.record(status, d1, d2)
         if midiMonitor.takesForLearn(status, d2) { return }
+        // The keyboard's chord channel (MIDI Settings): its notes are only chords for Bass Follow; its sound
+        // changes and sustain pedal do nothing here.
+        if midiControl.isChordChannel(status) {
+            _ = bassFollow.takeMIDINote(command: status & 0xF0, channel: status & 0x0F, note: d1, velocity: d2)
+            return
+        }
         if let command = midiControl.command(status: status, data1: d1, data2: d2) {
             sequencerLock.lock()
             sequencer.handle(command.rawValue)
@@ -715,7 +722,7 @@ public final class DrumEngine: @unchecked Sendable {
         }
         let ch = status & 0x0F
         let cmd = status & 0xF0
-        if bassFollow.takeMIDINote(command: cmd, channel: ch, note: d1, velocity: d2) { return }
+        if !midiControl.hasChordChannel, bassFollow.takeMIDINote(command: cmd, channel: ch, note: d1, velocity: d2) { return }
         switch cmd {
         case 0x90 where d2 > 0:
             if let drum = Drum.fromGM(d1) {

@@ -74,6 +74,7 @@ struct LiveView: View {
             if compact {
                 PedalButton(model: model, large: true)
                     .frame(maxWidth: 300, maxHeight: .infinity)
+                TransportBar(model: model, live: true)
                 HStack(spacing: 10) {
                     LiveSongButton(model: model, delta: -1)
                     LiveSongButton(model: model, delta: 1)
@@ -89,6 +90,7 @@ struct LiveView: View {
                         .frame(maxHeight: 140)
                 }
                 .frame(maxHeight: .infinity)
+                TransportBar(model: model, live: true)
             }
         }
         .padding(compact ? 10 : 14)

@@ -133,6 +133,19 @@ struct MIDISettingsView: View {
                 }
 
                 Section {
+                    Picker("Chord Channel", selection: $midi.mappings.chordChannel) {
+                        Text("All but 10").tag(UInt8?.none)
+                        ForEach(MIDIMappings.chordChannels, id: \.self) { Text("Channel \(Int($0) + 1)").tag(UInt8?.some($0)) }
+                    }
+                } header: {
+                    Text("Keyboard Chords (Bass Follow)")
+                } footer: {
+                    Text(midi.mappings.chordChannel == nil
+                         ? "Chords played on a keyboard (or MIDI guitar) move the bass with Bass Follow. Set your keyboard's channel so only it counts."
+                         : "Only this channel gives Bass Follow its chords. Everything on it is the keyboard's: its notes don't play drums or press actions, its Program Changes (sound changes) don't select songs.")
+                }
+
+                Section {
                     if devices.names.isEmpty {
                         Text("No MIDI devices connected").foregroundStyle(Theme.dim)
                     } else {

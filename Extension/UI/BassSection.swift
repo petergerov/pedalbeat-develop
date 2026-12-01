@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class BassControls {
-    private(set) var isOn = true
+    private(set) var isOn = false
     private(set) var volume: Double = 0.8
     private(set) var muted = false
     private(set) var kit: BassKit = .electricJazz
@@ -151,7 +151,11 @@ private struct BassHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Toggle(isOn: Binding(get: { bass.isOn }, set: { bass.setOn($0) })) {
+            // Turned on, the section opens (its controls show).
+            Toggle(isOn: Binding(get: { bass.isOn }, set: {
+                bass.setOn($0)
+                if $0 { withAnimation(.easeInOut(duration: 0.15)) { expanded = true } }
+            })) {
                 Text("Bass").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
             }
             .fixedSize()
@@ -218,7 +222,7 @@ private struct BassFollowRow: View {
                 }
             }
             .fixedSize()
-            .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. MIDI chords (any channel except 10) also work.")
+            .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. Keyboard chords by MIDI also work (Settings › Keyboard Chords).")
             .accessibilityLabel("Bass Follow, beta")
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
                 .accessibilityLabel("Predict chords")

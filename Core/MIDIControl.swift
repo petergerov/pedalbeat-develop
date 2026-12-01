@@ -104,11 +104,20 @@ public struct MIDIMappings: Codable, Equatable, Sendable {
     public var triggers: [MIDIAction: MIDITrigger]
     /// Program Change n selects song n (0-based), unless an action claims that program.
     public var programChangeSelectsSong: Bool
+    /// The channel (0-based, never 9 = channel 10) a keyboard plays chords on for Bass Follow; nil = every
+    /// channel but 10. On that channel everything is the keyboard's: its notes are only chords (no drums, no
+    /// actions), its Program Changes (sound changes) don't select songs, its Control Changes (sustain pedal)
+    /// press no action. The other channels then give Bass Follow no chords.
+    public var chordChannel: UInt8?
 
-    public init(triggers: [MIDIAction: MIDITrigger], programChangeSelectsSong: Bool = true) {
+    public init(triggers: [MIDIAction: MIDITrigger], programChangeSelectsSong: Bool = true, chordChannel: UInt8? = nil) {
         self.triggers = triggers
         self.programChangeSelectsSong = programChangeSelectsSong
+        self.chordChannel = chordChannel
     }
+
+    /// The choices for `chordChannel`: every channel but 10.
+    public static let chordChannels: [UInt8] = (0..<16).filter { $0 != 9 }
 
     /// Notes 0–9, the layout Help and docs/Loopy-Pro-MIDI.md describe.
     public static let `default` = MIDIMappings(triggers: [
@@ -125,12 +134,18 @@ public struct MIDIMappings: Codable, Equatable, Sendable {
     ])
 
     public func command(status: UInt8, data1: UInt8, data2: UInt8) -> PedalCommand? {
-        action(status: status, data1: data1, data2: data2)?.command
+        guard !isChordChannel(status) else { return nil }
+        return action(status: status, data1: data1, data2: data2)?.command
+    }
+
+    /// The message is on the set chord channel (the keyboard's).
+    public func isChordChannel(_ status: UInt8) -> Bool {
+        chordChannel.map { status & 0x0F == $0 } ?? false
     }
 
     /// The song (0-based) a Program Change selects, if that's on and no action claims the program.
     public func selectedSong(status: UInt8, data1: UInt8, data2: UInt8) -> Int? {
-        guard status & 0xF0 == 0xC0, programChangeSelectsSong,
+        guard status & 0xF0 == 0xC0, programChangeSelectsSong, !isChordChannel(status),
               action(status: status, data1: data1, data2: data2) == nil else { return nil }
         return Int(data1)
     }
@@ -177,6 +192,8 @@ final class MIDIControlTable: @unchecked Sendable {
     /// 0 = none, else a `PedalCommand` raw value; bit 7 marks a CC that fires on any value.
     private let entries: UnsafeMutablePointer<Atomic<UInt8>>
     private let selectsSong = Atomic<Bool>(true)
+    /// The chord channel (0-based), 0xFF = none set.
+    private let chordChannelValue = Atomic<UInt8>(0xFF)
     private let writeLock = NSLock()   // serializes writers (never taken on the audio thread)
 
     init(_ mappings: MIDIMappings = .default) {
@@ -200,10 +217,17 @@ final class MIDIControlTable: @unchecked Sendable {
         writeLock.withLock {
             for i in 0..<Self.size { entries[i].store(table[i], ordering: .relaxed) }
             selectsSong.store(mappings.programChangeSelectsSong, ordering: .relaxed)
+            chordChannelValue.store(mappings.chordChannel.map { $0 & 0x0F } ?? 0xFF, ordering: .relaxed)
         }
     }
 
     var programChangeSelectsSong: Bool { selectsSong.load(ordering: .relaxed) }
+
+    /// A chord channel is set (Bass Follow then takes chords only from it).
+    var hasChordChannel: Bool { chordChannelValue.load(ordering: .relaxed) != 0xFF }
+
+    /// The message is on the set chord channel.
+    func isChordChannel(_ status: UInt8) -> Bool { chordChannelValue.load(ordering: .relaxed) == status & 0x0F }
 
     func command(status: UInt8, data1: UInt8, data2: UInt8) -> PedalCommand? {
         guard data1 < 0x80 else { return nil }

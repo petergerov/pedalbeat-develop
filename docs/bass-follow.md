@@ -27,6 +27,19 @@ Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor
 `SolititoChord`, `SongChords`, `BassFollow`), `Core/Sequencer.swift` (beats, simple bass),
 `Core/DrumEngine.swift` (parameters), `Extension/UI/BassSection.swift` (UI).
 
+### Keyboard chords by MIDI (01.12.2026)
+
+A keyboard (piano) gives the chords by MIDI, with or without guitar audio (the guitar's chord wins while it is
+heard). Without a setting every channel but 10 counts. **Settings › Keyboard Chords › Chord Channel** (saved with
+the MIDI Settings, `MIDIMappings.chordChannel`) sets the keyboard's channel: then only it gives chords, and
+everything on it is the keyboard's: its notes play no drums and press no actions, its Program Changes (sound
+changes) select no song, its Control Changes (sustain pedal) press nothing (`DrumEngine.handleMIDI`).
+
+Getting the keyboard to PedalBeat: Standalone takes every MIDI input; AUM / Loopy Pro route it in the MIDI matrix;
+Logic has no MIDI side chain for plug-ins: record-enable the piano and the PedalBeat track, then the keyboard
+plays both; MainStage layers the PedalBeat channel strip under the keyboard. "How to Connect › Keyboard (MIDI)"
+says so in the app.
+
 ## 2. Recognition (front ends)
 
 `ChordTimbre`. The plugin always uses **Basic Pitch**; since 2026-11-30 there is no menu and no AU parameter

@@ -887,6 +887,22 @@ do {
     _ = notesPlayed(0xB0, 80, 0)
     check(engine.songParam.value == 4, "footswitch release ignored in the engine")
 
+    // Keyboard chord channel (channel 2): its notes are chords only, its Program Changes select no song;
+    // the other channels give no chords then. Old saved mappings (no chordChannel) still read.
+    var keys = MIDIMappings.default
+    keys.chordChannel = 1
+    check(try! JSONDecoder().decode(MIDIMappings.self, from: JSONEncoder().encode(keys)).chordChannel == 1
+          && (try? JSONDecoder().decode(MIDIMappings.self, from: Data(#"{"triggers":{},"programChangeSelectsSong":true}"#.utf8)))?.chordChannel == nil,
+          "chord channel saved; old mappings read")
+    check(keys.selectedSong(status: 0xC1, data1: 5, data2: 0) == nil && keys.selectedSong(status: 0xC0, data1: 5, data2: 0) == 5
+          && keys.command(status: 0x91, data1: 2, data2: 100) == nil && keys.command(status: 0x90, data1: 2, data2: 100) == .fill,
+          "chord channel: no song select, no actions")
+    engine.setMIDIMappings(keys)
+    engine.setParameter(.song, 3)
+    _ = notesPlayed(0xC1, 5, 0)
+    check(engine.songParam.value == 3, "chord channel's Program Change selects no song")
+    check(notesPlayed(0x91, Drum.snare.gmNote, 100).isEmpty && notesPlayed(0x90, Drum.snare.gmNote, 100).contains(Drum.snare.gmNote),
+          "chord channel's notes play no drums (other channels still do)")
     engine.setMIDIMappings(.default)
     engine.setParameter(.song, 0)
     print("MIDI Settings: Learn, defaults, table and engine checked")
@@ -1030,6 +1046,9 @@ do {
     }
 
     // Level and mute: a song with only a bass line.
+    // The bass is off until the player turns it on.
+    check(DrumEngine().parameter(.bassOn) == 0, "bass is off by default")
+    engine.setParameter(.bassOn, 1)
     let bassOnly = try store.add(testSong("Bass Only", [PartData(main: PatternData(events: [], length: 1920), fill: nil, bass: line([28, 31, 33, 35]))]))
     let on = run(bassOnly, seconds: 2)
     check(on.rms > 0.02 && on.peak < 1 && notes(on, from: 0, to: 2) == [28, 31, 33, 35] && balanced(on),
@@ -1442,6 +1461,19 @@ do {
     }
     check(gNotes.contains(31), "after G chord, bass hits G1: \(gNotes) chord=\(engine.status.followChord)")
     check(engine.status.followChord == "G", "applied chord G, got \(engine.status.followChord)")
+
+    // Chord channel 2 set: channel 1 gives no chords any more, channel 2 does.
+    var chordKeys = MIDIMappings.default
+    chordKeys.chordChannel = 1
+    engine.setMIDIMappings(chordKeys)
+    for n: UInt8 in [55, 59, 62] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    for n: UInt8 in [57, 60, 64] { engine.handleMIDI(0x90, n, 100, offset: 0) }   // A minor on channel 1
+    check(engine.bassFollow.follower.pendingChord?.root != 9, "chord channel 2: channel 1 ignored")
+    for n: UInt8 in [57, 60, 64] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    for n: UInt8 in [50, 54, 57] { engine.handleMIDI(0x91, n, 100, offset: 0) }   // D major on channel 2
+    check(engine.bassFollow.follower.pendingChord?.root == 2, "chord channel 2 gives the chord \(String(describing: engine.bassFollow.follower.pendingChord))")
+    for n: UInt8 in [50, 54, 57] { engine.handleMIDI(0x81, n, 0, offset: 0) }
+    engine.setMIDIMappings(.default)
 
     // Commit grid: weak beats must not apply a pending change (anti mid-bar flicker).
     let gridFollower = ChordFollower()

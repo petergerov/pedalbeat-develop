@@ -23,7 +23,9 @@ enum SetupTab: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Setup: the top bar, the display, a small transport, then one tab at a time.
+/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: all at once as sections
+/// when they fit (one under the other, or side by side in a wide, low window), else one tab at a time. A narrow
+/// window (the song list is a tab there) always uses tabs.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
@@ -42,6 +44,26 @@ struct SetupPanel: View {
                 SongBar(model: model)
             }
             TransportBar(model: model)
+            if compact {
+                tabbed(tabs, tab)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    SetupSections(model: model)
+                    ViewThatFits(in: [.horizontal, .vertical]) {
+                        SetupColumns(model: model)
+                        tabbed(tabs, tab)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .padding(12)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// One tab at a time.
+    private func tabbed(_ tabs: [SetupTab], _ tab: SetupTab) -> some View {
+        VStack(spacing: 12) {
             Picker("Section", selection: Binding(get: { tab }, set: { model.setupTab = $0 })) {
                 ForEach(tabs) { Text($0.title).tag($0) }
             }
@@ -50,8 +72,54 @@ struct SetupPanel: View {
             SetupTabContent(model: model, tab: tab, compact: compact, onImport: onImport)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(12)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Title of the Drums section (Bass and Percussion have theirs with their on / off switch).
+private struct DrumsHeader: View {
+    var body: some View {
+        Text("Drums").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Enough room: Drums, Bass and Percussion one under the other, no tabs.
+private struct SetupSections: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                DrumsHeader()
+                DrumsTab(model: model, compact: false)
+            }
+            Divider()
+            BassSection(bass: model.bass, model: model)
+            Divider()
+            PercussionSection(model: model)
+        }
+    }
+}
+
+/// A wide, low window: the three sections side by side.
+private struct SetupColumns: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                DrumsHeader()
+                DrumsTab(model: model, compact: true)
+            }
+            .frame(minWidth: 220, idealWidth: 260, maxWidth: .infinity, alignment: .topLeading)
+            Divider()
+            BassSection(bass: model.bass, model: model)
+                .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
+            Divider()
+            PercussionSection(model: model)
+                .frame(minWidth: 260, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
+        }
     }
 }
 
@@ -78,27 +146,34 @@ private struct SetupTabContent: View {
 // MARK: - Transport
 
 /// The pedal's actions as square buttons that grow with the window (previous / next song are in the song bar).
+/// Live: only Fill, Next Part, Outro and Accent (the big pedal starts and stops), larger.
 struct TransportBar: View {
     @ObservedObject var model: PedalViewModel
+    var live = false
     /// Largest side of a button, so wide windows don't get huge tiles.
     static let maxSide: CGFloat = 84
+    static let liveMaxSide: CGFloat = 120
 
     var body: some View {
-        HStack(spacing: 6) {
-            command("Start/Stop", "playpause.fill", .startStop, help: "Start or stop (the intro, then the groove)")
-            command("Pause", "pause.fill", .pauseResume, help: "Pause or resume")
-            command("Fill", "sparkles", .fill, help: "A fill (like a pedal tap while playing)")
-            command("Next Part", "arrow.right.to.line", .transition, help: "Transition fill, then the next part")
-            command("Outro", "flag.checkered", .outro, help: "The ending, then stop")
-            command("Accent", "burst.fill", .accent, help: "Crash and kick now")
+        let side = live ? Self.liveMaxSide : Self.maxSide
+        let count: CGFloat = live ? 4 : 6
+        HStack(spacing: live ? 10 : 6) {
+            if !live {
+                command("Start/Stop", "playpause.fill", .startStop, help: "Start or stop (the intro, then the groove)", side: side)
+                command("Pause", "pause.fill", .pauseResume, help: "Pause or resume", side: side)
+            }
+            command("Fill", "sparkles", .fill, help: "A fill (like a pedal tap while playing)", side: side)
+            command("Next Part", "arrow.right.to.line", .transition, help: "Transition fill, then the next part", side: side)
+            command("Outro", "flag.checkered", .outro, help: "The ending, then stop", side: side)
+            command("Accent", "burst.fill", .accent, help: "Crash and kick now", side: side)
         }
-        .frame(maxWidth: Self.maxSide * 6 + 6 * 5)
+        .frame(maxWidth: side * count + (live ? 10 : 6) * (count - 1))
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func command(_ title: String, _ symbol: String, _ c: PedalCommand, help: String) -> some View {
+    private func command(_ title: String, _ symbol: String, _ c: PedalCommand, help: String, side: CGFloat) -> some View {
         Button { model.send(c) } label: {
-            TransportTile(title: title, symbol: symbol)
+            TransportTile(title: title, symbol: symbol, maxSide: side)
         }
         .buttonStyle(TransportButtonStyle())
         .help(help)
@@ -111,11 +186,12 @@ struct TransportBar: View {
 private struct TransportTile: View {
     let title: String
     let symbol: String
+    var maxSide = TransportBar.maxSide
 
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .frame(minWidth: max(40, Theme.touch), maxWidth: TransportBar.maxSide)
+            .frame(minWidth: max(40, Theme.touch), maxWidth: maxSide)
             .overlay {
                 GeometryReader { g in
                     let side = min(g.size.width, g.size.height)
@@ -316,7 +392,7 @@ extension CardHelp {
         ("Level and mute", "Mute silences PedalBeat's bass sound but still sends the notes on MIDI, for your own bass synth (channel in Settings › MIDI Out)."),
         ("Sound", "The menu next to Level picks the bass instrument."),
         ("Bass line", "**Song Bass Line**: the song's own line (from its original MIDI, or your import). **Simple**: a plain line from the groove. **Auto**: the song's line, except with Bass Follow on for a song without its chords. Kept per song."),
-        ("Bass Follow (Beta)", "Moves the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar's channel, or Side Chain from the guitar track. MIDI chords (any channel except 10) work too. PedalBeat hears the chords with Basic Pitch, which works for any instrument (tuned on guitar)."),
+        ("Bass Follow (Beta)", "Moves the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar's channel, or Side Chain from the guitar track. Keyboard chords by MIDI work too (Settings › Keyboard Chords: the keyboard's channel). PedalBeat hears the chords with Basic Pitch, which works for any instrument (tuned on guitar)."),
         ("Predict", "Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat, without waiting to hear the new chord."),
         ("Root", "The key you play the song in. Auto learns it from your chords (capo, another key); with Learn you play the root once."),
     ])
