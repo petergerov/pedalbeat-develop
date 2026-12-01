@@ -235,9 +235,53 @@ Many pedals send e.g. C3 (note 60) instead of note 0.
 
 ---
 
+## 11. Separate outputs (drums, percussion, bass)
+
+PedalBeat has three stereo outputs: **Main** (the drums), **Percussion** and **Bass**. In PedalBeat's mixer, a channel
+set to **Own** leaves the main mix and plays only on its own output, for effects of its own.
+
+**Loopy Pro doesn't route a plugin's extra outputs yet** (01.12.2026): it only plays the first one. Multi-output AUv3
+support is on Loopy's roadmap as planned, and the Loopy team says it is being worked on, without a date.
+
+**So in Loopy: leave every channel on Main.** A channel on **Own** is silent in Loopy (its output goes nowhere).
+Effects then go on PedalBeat's one channel in Loopy and apply to drums, percussion and bass together.
+
+**Separate channels anyway, through AUM** (as Loopy users describe it in the forum; not tested with PedalBeat):
+1. In AUM, load PedalBeat and set Percussion and Bass to **Own** in PedalBeat's mixer.
+2. Give each PedalBeat output its own AUM channel, with its effects.
+3. In Loopy Pro, add an **Inter-App Audio input** for each of them: those are your separate channels.
+
+This costs more setup and CPU than one output. When Loopy supports multi-output plugins, PedalBeat's outputs should
+show up there directly (they are the standard AUv3 output busses).
+
+**Separate channels inside Loopy: one PedalBeat instance per part** (not tested). Each instance plays only its part,
+on a Loopy channel of its own with its own effects, using the switches PedalBeat already has:
+
+| Instance | Settings | Plays |
+|---|---|---|
+| **A – Drums** | Bass **off**, Percussion **off** | the drums only |
+| **B – Bass** | **Mute Drum Sound** on (Settings › MIDI Out), Percussion **off**, Bass on | the bass only (Bass Follow too: the guitar's Side Chain goes to this one only) |
+| **C – Percussion** (optional) | **Mute Drum Sound** on, Bass **off**, Percussion on | shaker, tambourine, clap, maracas only |
+
+To keep them playing as one:
+1. **Footswitch to all of them:** in Loopy, send your controller's MIDI to every instance (a MIDI source can go to
+   several destinations). Start, fill, next part and outro then reach them at the same moment.
+2. **The same song in each:** choose songs by **Program Change** from the pedal, or use the same setlist in each.
+3. **The same tempo:** turn **Sync tempo to host** on in every instance, so all follow Loopy's tempo. If a song should
+   set Loopy's tempo (section 8), let only one instance send the clock; the others follow Loopy.
+4. **The same fills:** turn **Random order** (Drums › Fills) off in every instance, or each plays a different fill.
+
+Drawbacks: every setting has to be made in each instance; memory and CPU count once per instance (each loads the
+song packs and kits); Humanize varies the timing slightly differently in each (hardly audible).
+
+---
+
 ## See also
 
 - PedalBeat: **Settings** (Learn, Last Received) and **Help**
 - German MIDI notes: [Loopy-Pro-MIDI.md](Loopy-Pro-MIDI.md)
 - Chord follow plan: [chord-follow-plan.md](chord-follow-plan.md)
+- Loopy and multi-output plugins: [roadmap: Support for Multi-Output AUv3 Plugins](https://roadmap.loopypro.com/feature-requests/p/support-for-multi-output-auv3),
+  [forum: Does Loopy Pro support multi-output AUv3s](https://forum.loopypro.com/discussion/54005/does-loopy-pro-support-multi-output-auv3-s),
+  [forum: AUM outputs as Inter-App Audio inputs](https://forum.loopypro.com/discussion/comment/1442479/)
 - Loopy wiki: [MIDI Essential Tips](https://wiki.loopypro.com/MIDI_Essential_Tips_and_Tricks), [MIDI Learn](https://wiki.loopypro.com/Getting_Started_With_MIDI_Learn)
