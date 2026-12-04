@@ -264,6 +264,31 @@ Four songs reach 92–95 % at 0.06–0.16 s. Let It Grow stays low (33 %; 44 % w
 does not fit what is played) and Talking in Your Sleep at 71 %. (The section check reads "Groove A" … now:
 the split names sections by their groove, so it says little.)
 
+### 7.6 Chord Check (04.12.2026)
+
+A second, switchable way to listen (`ChordVerifier`, AU parameter "Follow Chord Check", the Bass section's Chord
+Check switch, `SongFollowEval --check=comb`), after guitarist.tools (`src/audio/harmonicComb.ts`,
+`src/domain/openChords.ts`, MIT): instead of recognising any chord, check whether the chord the chart expects
+*now* or *next* (within two beats) sounds. Per chord tone, in every guitar octave (the voicing is not known): a
+harmonic comb (energy at f0…5·f0 against the median floor between harmonics, skipping other chord tones'
+harmonics), the fundamental present, in tune; the root and third (power chord: root and fifth) must pass and the
+energy outside the chord stay under 45 %. Every ≈ 43 ms on an 8192-point window. A next chord heard twice in a row
+(more clearly than the current one) becomes the pending chord at once; while the current chord sounds, a
+different heard chord is ignored.
+
+Same 6 songs as 7.5, prediction on:
+
+| Variant | Bass right | Latency | Wrong jumps/min |
+|---|---|---|---|
+| Detector alone | 75.6 % | 0.33 s | 2.5 |
+| + Chord Check | 75.3 % | 0.35 s | 2.5 |
+
+No gain here: where the chart fits, the sure prediction already changes the bass on the beat; where it does not
+(Let It Grow 33 %), the check listens for the chart's chords, which are not the ones played. Three songs got a
+few more wrong jumps (Hello Mary Lou 0.4 → 2.1/min): the rendered audio is the whole arrangement (melody, other
+parts) on one guitar, which the check reads as other tones. Off by default; worth trying with real strummed
+guitar, where only the chord sounds.
+
 ## 8. Tools
 
 | Tool | Purpose |

@@ -12,7 +12,7 @@ import AudioToolbox
 //     Core/*.swift Core/*/*.swift Tools/SongFollowEval/main.swift build/songpack-tool/SolititoORT.o \
 //     -L ThirdParty/onnxruntime/lib -lonnxruntime -lc++ -Xlinker -rpath -Xlinker $PWD/ThirdParty/onnxruntime/lib \
 //     -o build/songfolloweval
-//   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"]
+//   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"] [--check=comb]
 //
 // --config: old (chroma guitar model, no song knowledge), bp (Basic Pitch, none), prior (Basic Pitch + the
 // song's chords), full (Basic Pitch + chords + prediction along the song's form).
@@ -243,6 +243,8 @@ for (info, midi, formStart) in picked {
     engine.setParameter(.bassFollow, 1)
     engine.setParameter(.chordTimbre, Float(timbre.rawValue))
     engine.setParameter(.followPredict, config == "full" ? 1 : 0)
+    // --check=comb: Chord Check on (ChordVerifier), to compare with the detector alone.
+    engine.setParameter(.followChordCheck, option("check") == "comb" ? 1 : 0)
     engine.bassFollow.predictionEnabled = config == "full"
     let n = 512
     let L = UnsafeMutablePointer<Float>.allocate(capacity: n), R = UnsafeMutablePointer<Float>.allocate(capacity: n)

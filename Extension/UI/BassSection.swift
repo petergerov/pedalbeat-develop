@@ -22,6 +22,8 @@ final class BassControls {
     private(set) var followKey = 0
     /// Bass Follow changes the bass on the beats the song's chord chart predicts.
     private(set) var predict = true
+    /// Bass Follow's Chord Check: also listens for the chart's expected chords (`ChordVerifier`).
+    private(set) var chordCheck = false
     /// The bass line: Auto, Simple or Advanced (`BassLineChoice`), per song.
     private(set) var bassLine = BassLineChoice.auto
 
@@ -36,6 +38,7 @@ final class BassControls {
         follow = engine.parameter(.bassFollow) >= 0.5
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
+        chordCheck = engine.parameter(.followChordCheck) >= 0.5
         bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
     }
 
@@ -50,6 +53,11 @@ final class BassControls {
     func setPredict(_ on: Bool) {
         predict = on
         send(.followPredict, on ? 1 : 0)
+    }
+
+    func setChordCheck(_ on: Bool) {
+        chordCheck = on
+        send(.followChordCheck, on ? 1 : 0)
     }
 
     func setFollowKey(_ k: Int) {
@@ -237,6 +245,12 @@ private struct BassFollowRow: View {
                 .opacity(bass.follow ? 1 : 0.45)
                 .disabled(!bass.follow)
                 .help("Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat itself, without waiting to hear the new chord. A wrong guess is corrected at once.")
+            Toggle("Chord Check", isOn: Binding(get: { bass.chordCheck }, set: { bass.setChordCheck($0) }))
+                .accessibilityLabel("Chord Check")
+                .fixedSize()
+                .opacity(bass.follow ? 1 : 0.45)
+                .disabled(!bass.follow)
+                .help("A second way to listen (to compare): besides recognising any chord, it checks whether the chord the song's chart expects now, or next, sounds, by its tones and their overtones. A next chord heard clearly changes the bass sooner; while the current chord sounds, a misheard one is ignored. Needs a song with chords. After guitarist.tools (MIT).")
             Spacer(minLength: 0)
         }
     }

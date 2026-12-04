@@ -357,6 +357,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
             p("followPredict", "Follow Predict", .followPredict, 0, 1, .boolean),
+            p("followChordCheck", "Follow Chord Check", .followChordCheck, 0, 1, .boolean),
             p("bassLine", "Bass Line", .bassLine, 0, Float(BassLineChoice.allCases.count - 1), .indexed,
               strings: BassLineChoice.allCases.map(\.name)),
             p("followKey", "Follow Root", .followKey, 0, 12, .indexed,
