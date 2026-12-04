@@ -97,7 +97,7 @@ PedalBeat listens on every MIDI channel. In a MIDI region on the PedalBeat track
 Logic names middle C (note 60) "C3", so note 0 is "C-2".
 
 - **CC 80–85** (value 64 or more): 80 pedal tap, 81 transition, 82 outro, 83 accent, 84 pause/resume, 85 stop.
-- **Program change**: chooses the song.
+- **Program change**: chooses the song (with a setlist on, the setlist's song: 0 = its first).
 - **GM drum notes** (e.g. 36 kick, 38 snare, 42 hi-hat) play the kit live, and they go to the matching group outputs too.
 
 A tap that arrives with less than a beat left in the bar is played on the next downbeat.

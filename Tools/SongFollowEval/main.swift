@@ -165,19 +165,22 @@ guard library.loadContentPack(at: URL(fileURLWithPath: "Extension/Resources/Cont
     fputs("no song pack\n", stderr); exit(1)
 }
 let names = option("names").map { Set($0.split(separator: ",").map { $0.lowercased() }) }
-var candidates: [(info: SongInfo, midi: MIDISong)] = []
+var candidates: [(info: SongInfo, midi: MIDISong, formStart: Int)] = []
 for info in library.songs.sorted(by: { $0.id < $1.id }) where info.genre.hasPrefix("drum songs › ") {
     if let names, !names.contains(info.name.lowercased()) { continue }
     let rec = engine.store.songs[info.id]
     guard rec.barTicks == 1920, rec.beatTicks == 480, engine.store.formCount(song: info.id) > 0 else { continue }
     let artist = String(info.genre.dropFirst("drum songs › ".count))
     guard let file = midiOf["\(artist)|\(info.name)".lowercased()],
-          let midi = parseMIDI((try? Data(contentsOf: dataDir.appendingPathComponent(file))) ?? Data()) else { continue }
+          let data = try? Data(contentsOf: dataDir.appendingPathComponent(file)), let midi = parseMIDI(data) else { continue }
+    // Where the song's form starts in the MIDI (its first groove bar), from the same split the pack was built with.
+    guard let split = MIDISongSplitter.split(data, name: (file as NSString).lastPathComponent) else { continue }
+    let formStart = split.summary.formStartTick * midi.division / 480
     // One tempo (within 3 %) that the drums play too.
     let bpms = midi.tempos.map { 60e6 / Double($0.usPerQuarter) }
     guard let lo = bpms.min(), let hi = bpms.max(), hi - lo <= max(1, lo * 0.03),
           abs(bpms[0] - Double(rec.tempo)) < 2 else { continue }
-    candidates.append((info, midi))
+    candidates.append((info, midi, formStart))
 }
 // The same songs in every run: each title once (its first fitting version), by name.
 var seenTitles = Set<String>()
@@ -199,10 +202,13 @@ struct FollowResult {
     var kindRight = 0.0, kindTotal = 0.0, kindChanges = 0, trueKindChanges = 0
 }
 var sum = FollowResult()
-for (info, midi) in picked {
+for (info, midi, formStart) in picked {
     var audio = try render(midi)
     guard !audio.isEmpty else { continue }
-    // Labels: the form's chords on the song's beats (written key; the audio is in it too).
+    // The guitar comes in with the first groove bar (where the form starts and the drums leave the intro).
+    let startSeconds = seconds(formStart, midi)
+    audio = Array(audio[min(Int(max(startSeconds, 0) * sr), audio.count)...])
+    // Labels: the form's chords on the song's beats from there (written key; the audio is in it too).
     var labels: [(start: Double, end: Double, root: Int, quality: ChordStep.Quality)] = []
     let form = engine.store.form(song: info.id)
     let kindOf = { (name: String) in String(name.split(separator: " ").first ?? "") }
@@ -210,11 +216,12 @@ for (info, midi) in picked {
     var beat = 0
     for sec in engine.store.form(song: info.id) {
         for st in sec.chords {
-            let a = seconds(beat * midi.division, midi), b = seconds((beat + Int(st.beats)) * midi.division, midi)
+            let a = seconds(formStart + beat * midi.division, midi) - startSeconds
+            let b = seconds(formStart + (beat + Int(st.beats)) * midi.division, midi) - startSeconds
             if st.root >= 0 { labels.append((a, b, Int(st.root), st.quality)) }
             beat += Int(st.beats)
         }
-        sectionEnds.append((seconds(beat * midi.division, midi), kindOf(sec.name)))
+        sectionEnds.append((seconds(formStart + beat * midi.division, midi) - startSeconds, kindOf(sec.name)))
     }
     // --start=S: the player comes in S seconds into the song (the drums start from the top).
     // On a bar line, as a player coming in with the drums would (4/4 at the MIDI's tempo).

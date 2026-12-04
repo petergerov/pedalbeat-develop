@@ -7,12 +7,17 @@ import SwiftUI
 @MainActor
 @Observable
 final class BassControls {
-    private(set) var isOn = true
+    private(set) var isOn = false
     private(set) var volume: Double = 0.8
     private(set) var muted = false
-    private(set) var kit: BassKit = .electricJazz
+    /// The bass sound (`DrumEngine.bassKitIndex`): a synth character, or from `BassKit.count` on a sampled kit.
+    private(set) var kitIndex = BassKit.electricJazz.rawValue
+    /// The sampled bass kits by index (set from the kit list).
+    var sampledKits: [(index: Int, name: String)] = []
+    var kitName: String {
+        BassKit(rawValue: kitIndex)?.name ?? sampledKits.first { $0.index == kitIndex }?.name ?? "Sampled Bass"
+    }
     private(set) var follow = false
-    private(set) var timbre: ChordTimbre = .basicPitch
     /// Bass Follow player's root: 0 = Auto, 1…12 = C…B (`ParamAddress.followKey`).
     private(set) var followKey = 0
     /// Bass Follow changes the bass on the beats the song's chord chart predicts.
@@ -27,9 +32,8 @@ final class BassControls {
         isOn = engine.parameter(.bassOn) >= 0.5
         volume = Double(engine.parameter(.bassVolume))
         muted = engine.parameter(.bassMute) >= 0.5
-        kit = BassKit(rawValue: Int(engine.parameter(.bassKit).rounded())) ?? .electricJazz
+        kitIndex = Int(engine.parameter(.bassKit).rounded())
         follow = engine.parameter(.bassFollow) >= 0.5
-        timbre = ChordTimbre(rawValue: Int(engine.parameter(.chordTimbre).rounded())) ?? .basicPitch
         followKey = Int(engine.parameter(.followKey))
         predict = engine.parameter(.followPredict) >= 0.5
         bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
@@ -80,9 +84,9 @@ final class BassControls {
         setVolume(v)
     }
 
-    func selectKit(_ k: BassKit) {
-        kit = k
-        send(.bassKit, Double(k.rawValue))
+    func selectKit(_ index: Int) {
+        kitIndex = index
+        send(.bassKit, Double(index))
     }
 
     func setFollow(_ on: Bool) {
@@ -90,15 +94,16 @@ final class BassControls {
         send(.bassFollow, follow ? 1 : 0)
     }
 
-    func selectTimbre(_ t: ChordTimbre) {
-        timbre = t
-        send(.chordTimbre, Double(t.rawValue))
-    }
-
-    /// One line for the folded section.
-    var summary: String {
-        var parts = [kit.name, muted ? "Muted" : "\(Int(volume * 100))%"]
-        if follow { parts.append("Follow") }
+    /// What the bass plays for the song, in one line (under the Bass title).
+    /// - Parameters:
+    ///   - songHasBass: the selected song has a bass line (nil: no song).
+    ///   - simpleLine: the engine plays the Simple line rather than the song's own.
+    func summary(songHasBass: Bool?, simpleLine: Bool) -> String {
+        guard isOn else { return "Off: drums only, no bass sound or MIDI" }
+        if songHasBass == false { return "This song has no bass line" }
+        var parts = [simpleLine ? "Simple line" : "Song bass line", kitName,
+                     muted ? "Muted (MIDI only)" : "\(Int((volume * 100).rounded()))%"]
+        if follow { parts.append(predict ? "Follows your chords, predicting" : "Follows your chords") }
         return parts.joined(separator: " · ")
     }
 }
@@ -114,10 +119,17 @@ struct BassSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BassHeader(bass: bass, expanded: $expanded)
+            // The engine picks Simple or the song's line (Auto, Bass Follow): read it like the Bass Line menu.
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
+                                               simpleLine: model.engine.playsSimpleBass),
+                            active: bass.isOn && model.currentSong?.hasBass != false)
+            }
             if bass.isOn && expanded {
-                BassLevelRow(bass: bass, engine: model.engine)
+                BassLevelRow(bass: bass, model: model)
                 BassFollowRow(bass: bass)
                 if bass.follow {
+                    FollowCheckView(model: model)
                     // `now` makes each tick a new input: with only the (same) engine and song, SwiftUI would
                     // skip the body and the view would stand still.
                     TimelineView(.periodic(from: .now, by: 0.25)) { t in
@@ -145,17 +157,16 @@ private struct BassHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Toggle(isOn: Binding(get: { bass.isOn }, set: { bass.setOn($0) })) {
+            // Turned on, the section opens (its controls show).
+            Toggle(isOn: Binding(get: { bass.isOn }, set: {
+                bass.setOn($0)
+                if $0 { withAnimation(.easeInOut(duration: 0.15)) { expanded = true } }
+            })) {
                 Text("Bass").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
             }
             .fixedSize()
             .help("Play the bass line with the drums. Off = drums only (no bass audio or MIDI).")
-            if bass.isOn && !expanded {
-                Text(bass.summary)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.lcdText.opacity(0.8))
-                    .lineLimit(1)
-            }
+            .accessibilityLabel("Bass")
             Spacer(minLength: 4)
             if bass.isOn {
                 Button {
@@ -165,18 +176,22 @@ private struct BassHeader: View {
                         .rotationEffect(.degrees(expanded ? 0 : -90))
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())
+                        .touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.dim)
                 .help(expanded ? "Fold the bass controls" : "Show the bass controls")
+                .accessibilityLabel(expanded ? "Fold the bass controls" : "Show the bass controls")
             }
+            CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
         }
     }
 }
 
 private struct BassLevelRow: View {
     let bass: BassControls
-    let engine: DrumEngine
+    @ObservedObject var model: PedalViewModel
+    private var engine: DrumEngine { model.engine }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -185,15 +200,16 @@ private struct BassLevelRow: View {
                               range: 0...1.5, format: { bass.muted ? "Muted" : "\(Int($0 * 100))%" })
                     .opacity(bass.muted ? 0.5 : 1)
                 Button { bass.setMuted(!bass.muted) } label: {
-                    Image(systemName: bass.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18)
+                    Image(systemName: bass.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18).touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(bass.muted ? Theme.accent : Theme.dim)
                 .help(bass.muted ? "Unmute the bass" : "Mute the bass (its notes still go out on MIDI)")
+                .accessibilityLabel(bass.muted ? "Unmute bass" : "Mute bass")
             }
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")
-            BassKitMenu(bass: bass)
+            BassKitMenu(bass: bass, model: model)
             BassLineMenu(bass: bass, engine: engine)
             Spacer(minLength: 0)
         }
@@ -213,11 +229,10 @@ private struct BassFollowRow: View {
                 }
             }
             .fixedSize()
-            .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. MIDI chords (any channel except 10) also work.")
-            ChordTimbreMenu(bass: bass)
-                .opacity(bass.follow ? 1 : 0.45)
-                .disabled(!bass.follow)
+            .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. Keyboard chords by MIDI also work (Settings › Keyboard Chords).")
+            .accessibilityLabel("Bass Follow, beta")
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
+                .accessibilityLabel("Predict chords")
                 .fixedSize()
                 .opacity(bass.follow ? 1 : 0.45)
                 .disabled(!bass.follow)
@@ -230,7 +245,7 @@ private struct BassFollowRow: View {
 struct BetaBadge: View {
     var body: some View {
         Text("BETA")
-            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .font(.system(size: Theme.small(9), weight: .bold, design: .rounded))
             .padding(.horizontal, 5).padding(.vertical, 1)
             .foregroundStyle(Theme.accent)
             .overlay(Capsule().stroke(Theme.accent.opacity(0.7), lineWidth: 1))
@@ -259,6 +274,8 @@ private struct BassLineMenu: View {
                     Image(systemName: simple ? "minus" : "waveform.path")
                     Text((simple ? "Simple" : "Song Bass Line") + (choice == .auto ? " (auto)" : "")).lineLimit(1)
                 }
+                .touchTarget()
+                .menuAccessibility("Bass line", value: (simple ? "Simple" : "Song Bass Line") + (choice == .auto ? ", auto" : ""))
                 .onChange(of: choice, initial: true) { _, c in bass.noteBassLine(c) }
             }
         }
@@ -347,6 +364,8 @@ private struct FollowRootRow: View {
                 Text(bass.followKey == 0 ? "Auto" : LiveChord(root: bass.followKey - 1, minor: info?.minorKey ?? false).name)
                     .lineLimit(1)
                     .frame(minWidth: 50, alignment: .leading)
+                    .touchTarget()
+                    .menuAccessibility("Root", value: bass.followKey == 0 ? "Auto" : LiveChord(root: bass.followKey - 1).name)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -357,7 +376,7 @@ private struct FollowRootRow: View {
                 Button {
                     engine.learnFollowKey(!learning)
                 } label: {
-                    Label(learning ? "Play the root…" : "Learn", systemImage: "ear")
+                    Label(learning ? "Play the root…" : "Learn", systemImage: "ear").touchTarget()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(learning ? Theme.accent : Theme.lcdText)
@@ -595,51 +614,44 @@ private struct PredictionBadge: View {
 
 struct BassKitMenu: View {
     let bass: BassControls
+    @ObservedObject var model: PedalViewModel
 
     var body: some View {
         Menu {
-            ForEach(BassKit.allCases, id: \.rawValue) { k in
-                Button { bass.selectKit(k) } label: {
-                    if k == bass.kit { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
+            // Sampled basses (real instruments, with their noises and slides) first; the synth ones after.
+            if !bass.sampledKits.isEmpty {
+                Section("Installed") {
+                    ForEach(bass.sampledKits, id: \.index) { k in item(k.index, k.name) }
+                }
+            }
+            KitDownloadSection(model: model, bass: true)
+            // Synthesized basses are off for now (`BassKit.offered`): only while no sampled one is there.
+            if BassKit.offered || bass.sampledKits.isEmpty {
+                Section("Synthesized") {
+                    ForEach(BassKit.allCases, id: \.rawValue) { k in item(k.rawValue, k.name) }
                 }
             }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "music.note")
-                Text(bass.kit.name).lineLimit(1)
+                Text(bass.kitName).lineLimit(1)
+                if let p = model.downloadProgress(bass: true) {
+                    Text("\(Int(p * 100)) %").font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
             }
+            .menuAccessibility("Bass sound", value: bass.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
         .frame(maxWidth: 220)
-        .help("Bass tone for songs with a bass line")
-    }
-}
-
-private struct ChordTimbreMenu: View {
-    let bass: BassControls
-
-    var body: some View {
-        Menu {
-            item(.basicPitch, "Recommended")
-            Section("Older models") {
-                ForEach(ChordTimbre.allCases.filter { $0 != .basicPitch }, id: \.rawValue) { item($0) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform")
-                Text(bass.timbre.name).lineLimit(1)
-            }
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .help("How PedalBeat hears your chords. Guitar (Basic Pitch) is the best by far; the older models are kept for comparison.")
+        .help("Bass tone for songs with a bass line: real basses with their string noises, staccato and slides (Get More Basses downloads the others).")
+        .task { await model.loadKitCatalog() }
     }
 
-    @ViewBuilder private func item(_ t: ChordTimbre, _ note: String? = nil) -> some View {
-        let title = t.name + (note.map { " — \($0)" } ?? "")
-        Button { bass.selectTimbre(t) } label: {
-            if t == bass.timbre { Label(title, systemImage: "checkmark") } else { Text(title) }
+    private func item(_ index: Int, _ name: String) -> some View {
+        Button { bass.selectKit(index) } label: {
+            if index == bass.kitIndex { Label(name, systemImage: "checkmark") } else { Text(name) }
         }
     }
 }
+

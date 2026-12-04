@@ -8,13 +8,54 @@ Stand: 23.11.2026. Hier steht alles, was es braucht, um die mitgelieferten Songs
 - **Bass:** Dazu meist eine **Basslinie** (856 Songs) im Grundton der Songtonart. Bass Follow transponiert von dort.
 - **Akkorde für Bass Follow:** 904 Songs bringen ihr **Akkordprofil** mit (welche Dur-/Moll-Akkorde der Song spielt und wie viel davon, aus dem Original-MIDI). Die Akkorderkennung bevorzugt diese Akkorde, lernt eine andere Tonart / einen Kapodaster aus den erkannten Akkorden und lässt Akkorde des Songs bei „Strong Beats“ auch auf 2 und 4 wechseln. Gemessen mit `Tools/ChordEval` an `tmp/BeatBudyTest.wav`: Trefferquote 86 → 92 %, mittlere Verzögerung 0,55 → 0,32 s (Gitarren-Modell); mit falschem Profil oder anderer Tonart nie schlechter als ohne.
 - **Percussion:** Wo vorhanden, kommt die **Percussion** dazu: Shaker, Tambourin, Clap (356 Songs).
-- **Installer (macOS):** `Tools/package-macos.sh` baut signierte `.pkg`-Installer, die alles **fertig installieren**, ohne Import: `PedalBeat-<v>.pkg` (App nach `/Applications`), `PedalBeat-MIDI-Songs-<v>.pkg`, `PedalBeat-bb-Songs-<v>.pkg`, `PedalBeat-Kits-<v>.pkg` (14 Kits aus `pedalbeat-data/kits`, mit Credits), `PedalBeat-bb-Kits-<v>.pkg` (12 Kits aus `pedalbeat-data/bb-kits`) und `PedalBeat-Complete-<v>.pkg` mit allen (einzeln abwählbar). Inhalte landen in `/Library/Application Support/PedalBeat` (`Songs/*.pbcp`, `Kits/*.pbkit`; `InstalledContent`). App und Plug-in lesen den Ordner beim Start, sandboxed über die Entitlement-Ausnahme `com.apple.security.temporary-exception.files.absolute-path.read-only` (in `project.yml`). Installierte Kits stehen im Kit-Menü, sind aber nicht löschbar (ein Import derselben Kit-ID ersetzt sie). Song-Pakete laden der Reihe nach; ein Song oder eine Percussion-Spur, die schon geladen ist, wird übersprungen. Der Import bleibt für eigene MIDI-Dateien, .BBS-Karten und Kits. `NOTARIZE=1` notarisiert alle Installer, `COPY_BBS=0` / `COPY_KITS=0` lassen Teile weg. **Deinstallation:** `PedalBeat-Uninstall-<v>.pkg` (ohne Payload, nur Skripte aus `Tools/uninstall/`) entfernt `/Applications/PedalBeat.app` (nur mit Bundle-ID `com.pedalbeat.app`), `/Library/Application Support/PedalBeat` und die Installer-Belege und leert den Audio-Unit-Cache. Optional (unter „Anpassen“, standardmäßig aus) auch die eigenen Daten des angemeldeten Nutzers: die Sandbox-Container von App und Plug-in mit Importen, Mixes und Einstellungen.
+- **Installer (macOS):** `Tools/package-macos.sh` baut signierte `.pkg`-Installer, die alles **fertig installieren**, ohne Import: `PedalBeat-<v>.pkg` (App nach `/Applications`), `PedalBeat-MIDI-Songs-<v>.pkg`, `PedalBeat-bb-Songs-<v>.pkg`, `PedalBeat-Kits-<v>.pkg` (14 Kits aus `pedalbeat-data/kits`, mit Credits), `PedalBeat-bb-Kits-<v>.pkg` (12 Kits aus `pedalbeat-data/bb-kits`) und `PedalBeat-Complete-<v>.pkg` mit allen (einzeln abwählbar). Inhalte landen in `/Library/Application Support/PedalBeat` (`Songs/*.pbcp`, `Kits/*.pbkit`; `InstalledContent`). App und Plug-in lesen den Ordner beim Start, sandboxed über die Entitlement-Ausnahme `com.apple.security.temporary-exception.files.absolute-path.read-only` (in `project.yml`). Installierte Kits stehen im Kit-Menü, sind aber nicht löschbar (ein Import derselben Kit-ID ersetzt sie). Song-Pakete laden der Reihe nach; ein Song oder eine Percussion-Spur, die schon geladen ist, wird übersprungen. Der Import bleibt für eigene MIDI-Dateien, .BBS-Karten und Kits. Seit 30.11.2026 in zwei Ausgaben: `build/package/free/` (App mit nur CC0-/CC-BY-Percussion-Kits, die 16 freien Kits, nur die eigenen Factory-Songs) und `build/package/license/` (alles wie bisher, zum eigenen Gebrauch); siehe [rights.md](rights.md). `NOTARIZE=1` notarisiert alle Installer, `COPY_BBS=0` / `COPY_KITS=0` lassen Teile weg. **Deinstallation:** `PedalBeat-Uninstall-<v>.pkg` (ohne Payload, nur Skripte aus `Tools/uninstall/`) entfernt `/Applications/PedalBeat.app` (nur mit Bundle-ID `com.pedalbeat.app`), `/Library/Application Support/PedalBeat` und die Installer-Belege und leert den Audio-Unit-Cache. Optional (unter „Anpassen“, standardmäßig aus) auch die eigenen Daten des angemeldeten Nutzers: die Sandbox-Container von App und Plug-in mit Importen, Mixes und Einstellungen.
 - **Zwei Versionen pro Song:** Ein Song kann eine **MIDI-Version** haben (eigene Drums aus der MIDI-Datei, mit Bass und Percussion; `drum songs › Artist`) und eine **bb-Version** (der BB-Beat, dem der Song-Index ihn zuordnet, mit allen Parts und Fills, dazu der Bass des Songs, wo er passt, sonst ein Bass aus der Kick des Beats, und die Percussion des Songs; `bb songs › Artist` / „Titel · Beat“). Der Songs-Tab zeigt für jede vorhandene Version eine Zeile (Kennung **BB** bzw. **MIDI**, `PedalViewModel.SongRow`); das Filter-Menü zeigt nur eine Art. Ohne beide spielt der ähnliche Factory-Groove (≈). Gibt es keine importierte bb-Version, baut die App sie aus BB-Beat und MIDI-Song zur Laufzeit (`SongLibrary.beat(_:withBassAndPercussionOf:)`). Die Percussion hängt per Artist + Titel an beiden Versionen (`SongIndex.linkKey` schneidet „ · Beat“ ab). Song-Ordner beider Arten stehen nicht im Beats-Tab.
 - **Song-Pakete:** `Tools/build-songpack.sh` baut beide. **MIDI Songs** (`Extension/Resources/Content/SongPack.pbcp`): `drum_songs` mit Bass und die Percussion aus `pedalbeat-data/build/songpack`; unter iOS in die App eingebaut, unter macOS kommt es per Installer. **bb Songs** (`build/content/bb Songs.pbcp`; seit 25.11.2026 unter iOS ebenfalls in die App eingebaut, unter macOS per Installer): die bb-Beats (Inhalt von Singular Sound; aus `pedalbeat-data/bbsongs`, sonst die `.BBS` aus `bbs-content/SONGS`), die bb-Versionen (von `Tools/BBSongs` mit dem Import- und Export-Code der App erzeugt und zur Kontrolle wieder importiert: 851 Versionen von 822 Songs, 1362 Parts mit dem Bass des Songs, 451 generiert; Pack-Schlüssel `pack/bb/…`, `ContentPack.bbSongKey`) und deren Percussion. `BUILD_BB=0` lässt es weg. Ein Import beider Song-Ordner zusätzlich zu den Paketen belegt etwa die Hälfte der `SongStore`-Kapazität.
 - **Mit bb-Beat (eingebaut oder importiert):** Hat ein Song einen bb-Beat (sein Stil, z. B. *Hotel California* → „Ballad 2“), spielt dieser Beat **unverändert** mit allen Parts und Fills. Bass und Percussion des Pack-Songs kommen dazu (Part *i* bekommt den Bass von Groove *i*, bei weniger Grooves den letzten). **Passt dieser Bass nicht zum Part, spielt der generierte Bass**, der der Bassdrum des bb-Parts folgt (`BassGenerator`, Stil nach bb-Genre, Grundton der Tonart des Songs). „Passt“ heißt: Der Bass spielt mindestens die Hälfte der Bassdrum-Schläge mit, und mindestens 80 % seiner Noten liegen auf dem Raster des Beats (gerade 16tel oder Triolen). Intro- und Transition-Bass bleiben nur, wenn sie passen; das Ending bekommt sonst eine generierte Linie. Mit den echten Daten: 862 Songs, 1833 Parts, davon 464 (25 %) generiert; bei 553 Songs passt der eigene Bass überall, bei 139 nirgends. Nur wenn die Taktlänge nicht passt, spielt der Beat allein: 52 von 966 Songs, meist wegen falscher Taktart im Extraktor.
 - **Markierung:** Diese Songs erscheinen nur im Songs-Tab („♪ original drums“, Klatsch-Symbol bei Percussion), nicht im Beats-Tab.
 - **Percussion als eigene Spur:** Sie verhält sich wie der Bass, mit Schalter „Percussion“, Level und je einem Schalter für Shaker, Tambourin und Clap.
 - **Mitgeliefert:** iOS: beide Song-Pakete stecken im Plugin (`PedalBeatAU.appex/Content/SongPack.pbcp`, 2,3 MB, und `Content/bb Songs.pbcp`, 2,7 MB; `ContentPack.builtInPacks` lädt alle `.pbcp` dort nach Dateiname, zusammen ca. 75 ms). Fehlt eines beim Bauen, warnt die Build-Phase „Embed Song Pack“ und baut es nicht ein. macOS: die App enthält nur die Grooves; die Song-Pakete (2,3 MB und 2,7 MB, zusammen ca. 75 ms) kommen mit den Installern.
+
+## 1b. Seit 30.11.2026: geschnitten mit dem MIDISongSplitter der App
+
+`Tools/build-songpack.sh` schneidet die Song-MIDIs jetzt mit `Tools/SongPackSplit` (dem `MIDISongSplitter` der App,
+[midi-split.md](midi-split.md)) statt mit `extract_drums.py` + `laneextract`. Es schreibt dieselben Ordner
+(`drum_songs/…`, `shaker_songs/…` …, je mit `song.json`) nach `pedalbeat-data/build/songpack`; `Tools/SongPack` und
+`Tools/BBSongs` arbeiten unverändert weiter. Der alte Weg: `USE_LANEEXTRACT=1`; nur neu packen: `SKIP_SPLIT=1`.
+
+| | vorher (Python) | jetzt (Splitter) |
+|---|---|---|
+| MIDI Songs | 933 | 1022 |
+| mit Bass | 865 | 1004 |
+| mit Percussion-Spuren | 356 | 345 (421 Spuren: Tambourin 200, Shaker 128, Clap 93) |
+| Teile pro Song | 1–2 (Ø 1,77) | 1–8 (Ø 3,37) |
+| Fills | dieselben für alle Teile | je Teil die eigenen, Übergang |
+| Akkorde, Form, Tonart, Bass-Skalen | laneextract | aus dem Splitter |
+| bb-Versionen | 851 | 954 (327 mit Percussion) |
+
+Percussion-Spuren: ein Instrument, das in einem Achtel der Groove-Takte spielt, wird eine eigene Spur; in Teilen
+ohne das Instrument pausiert die Spur (`PercussionData.make`), damit Teil i der Spur mit Teil i der Drums spielt.
+
+**Eigene Songs** (`pedalbeat-data/cakewalk`, anderer Ordner mit `OWN_SONGS=<Ordner>`): Cakewalk-Projekte (`.cwp`,
+über `CWP2MIDI`, [cwp-import.md](cwp-import.md)) und MIDI-Dateien „Interpret - Titel“ werden eine **dritte Version**
+im Songs-Tab, neben bb und MIDI: Gruppe `own songs › Interpret` (Ordner `own_songs/`), Badge „OWN“, Filter „Own
+only“. Steht der Song im Song-Index (Name gesucht mit Tippfehlern, Abkürzungen wie CCR / SRV, fehlendem
+Bindestrich), bekommt er dessen Schreibweise und steht in derselben Zeile wie bb und MIDI; sonst bekommt er eine
+eigene Zeile (`SongIndex.entry(id:…)`, Tempo aus dem Projekt). Die eigene Version spielt immer im Tempo des
+Projekts. Ihre Percussion-Spuren heißen `shaker songs › own songs › Interpret`, ihr Link-Schlüssel behält
+„own songs“, damit sie nicht mit denen der MIDI-Version vermischt werden.
+
+Stand 01.12.2026: 58 `.cwp` + 2 `.mid` (3 `.cpr` von Cubase werden nicht gelesen, „Tears in Heaven“ hat keine
+MIDI-Spuren) → **56 eigene Songs** (52 mit Bass, 12 mit Percussion; 4 Projekte ohne brauchbares Schlagzeug, die
+`.mid`-Kopie von „Rocks“ doppelt). 27 stehen im Song-Index, 25 davon haben auch eine MIDI-Version. Das
+MIDI-Songs-Paket hat damit 1078 Songs.
+
+**Reproduzierbar**: der Splitter liefert bei jedem Lauf dieselben Dateien (Gleichstände werden nach Reihenfolge
+entschieden, nicht nach der von Lauf zu Lauf anderen Reihenfolge von Swift-Dictionaries; geprüft mit drei Läufen).
+
+**Zum Ansehen**: dieselben Song-Ordner liegen auch in `pedalbeat-data/midi-songs/` (`drum_songs/`, `own_songs/`,
+`shaker_songs/` …, `drum_songs/index.json`, `songpack_report.md`); die alte Python-Ausgabe ist in
+`midi-songs/_python-2026-11/`.
 
 ## 2. Datenfluss
 

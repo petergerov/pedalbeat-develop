@@ -27,15 +27,31 @@ Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor
 `SolititoChord`, `SongChords`, `BassFollow`), `Core/Sequencer.swift` (beats, simple bass),
 `Core/DrumEngine.swift` (parameters), `Extension/UI/BassSection.swift` (UI).
 
+### Keyboard chords by MIDI (01.12.2026)
+
+A keyboard (piano) gives the chords by MIDI, with or without guitar audio (the guitar's chord wins while it is
+heard). Without a setting every channel but 10 counts. **Settings › Keyboard Chords › Chord Channel** (saved with
+the MIDI Settings, `MIDIMappings.chordChannel`) sets the keyboard's channel: then only it gives chords, and
+everything on it is the keyboard's: its notes play no drums and press no actions, its Program Changes (sound
+changes) select no song, its Control Changes (sustain pedal) press nothing (`DrumEngine.handleMIDI`).
+
+Getting the keyboard to PedalBeat: Standalone takes every MIDI input; AUM / Loopy Pro route it in the MIDI matrix;
+Logic has no MIDI side chain for plug-ins: record-enable the piano and the PedalBeat track, then the keyboard
+plays both; MainStage layers the PedalBeat channel strip under the keyboard. "How to Connect › Keyboard (MIDI)"
+says so in the app.
+
 ## 2. Recognition (front ends)
 
-Selectable in the bass section (AU parameter "Follow Source", `ChordTimbre`):
+`ChordTimbre`. The plugin always uses **Basic Pitch**; since 2026-11-30 there is no menu and no AU parameter
+for it (the app wasn't released, so no projects depend on it). The other models stay in the code for
+`Tools/ChordEval`, and the guitar chroma model covers the second or two while Basic Pitch loads. Solitito
+(30 MB in the package) and Mixed / Keys / Voice can go once Basic Pitch's CPU load on iOS is measured.
 
 | Model | What it is | Notes |
 |---|---|---|
 | Mixed / Guitar / Keys / Voice | Goertzel chroma + small MLP/CNN ensemble + HMM | trained almost only on synthetic chroma vectors and `BeatBudyTest.wav`; weak on real guitar |
 | Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow |
-| **Guitar (Basic Pitch)** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **default and recommended** (first in the menu; the others under "Older models"); chords from the notes heard instead of filter-bank chroma |
+| **Basic Pitch** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **the one the plugin uses**; chords from the notes heard instead of filter-bank chroma. Not tied to an instrument (trained on many, piano and voice among them); tuned and measured here on guitar only. Named "Guitar (Basic Pitch)" until 2026-11-30 |
 
 Basic Pitch in detail (`BasicPitchEngine`, `ChordDetector.processBasicPitch`):
 - Runs on its own thread (the audio thread only writes into a ring), resamples to 22.05 kHz, runs every
@@ -55,7 +71,7 @@ Per song in `song.json` and in the pack (format 3–6):
 | Field | Content | Format | Coverage in the pack |
 |---|---|---|---|
 | `chords` | chord profile: major/minor chords with their share | from 3 | 904 / 933 songs |
-| `bassScales` | per bass note the scale of its original chord (M/m/-) | from 4 | ~37,000 bass notes |
+| `bassChords` | per bass note the chord it was played over (`BassChord`: "A", "Am", "A5"; was `bassScales` M/m/- in 4–6) | from 7 | MIDI Songs: all 65,681 notes; bb Songs: 68 % (the rest generated lines on the root) |
 | part `chords` | the part's chord progression in order (`"Bm:4 F#:4 …"`) | from 5 | 1490 / 1649 parts |
 | `form` | the whole song: sections (Intro, Verse 1, Chorus 1, Bridge …) with chords + lengths in beats + part | from 6 | 869 / 933 songs, avg. 12 sections, 104 bars |
 
@@ -108,9 +124,18 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 
 ## 5. Bass line
 
-- **Scale degrees** (like iBassist): every bass note knows the scale of its original chord. Same quality
-  live: as written; major line over minor: Dorian (♭3, ♭7); minor line over major: Mixolydian (3, 6);
-  chromatic notes keep their interval; unknown (own lines): only the major third → minor over minor.
+- **Each note moves from the chord it was played over** (`BassChord`, since 03.12.2026). The song's lines are
+  kept as the song plays them (`MIDISongSplitter`), each note with the song's chord on its beat (none there: the
+  chord before it, else the next). Bass Follow moves a note from that chord to the one played live, the nearest
+  way (−5…+6): the live chord = its own chord plays it as written. Lines without chords (Simple, the beats'
+  lines, older laneextract lines) are written on the song's root (`bassRoot`) and move from there.
+  *Bug until then:* every note moved from the song's root, but the pack's lines (since 01.12.2026) already
+  followed the song's chords: with the right chord applied only 41 % of the 65,681 notes in the MIDI Songs pack
+  played as written (a song in A, D played: the line's D went up a fourth to G); now 100 %.
+- **Scale degrees** (like iBassist), from the note's chord: same quality live: as written; a major chord's
+  notes over minor: Dorian (♭3, ♭7); a minor chord's over major: Mixolydian (3, 6); notes outside the chord's
+  scale keep their interval; no third known (power chord, lines on the root): only the major third → minor
+  over minor.
 - **Bass Line per song** (menu in the bass section, AU parameter "Bass Line", kept per song):
   - **Song Bass Line**: the song's own line (original MIDI or import), with scale degrees and prediction.
   - **Simple**: a plain line from the drum groove in the genre's style (3/4: waltz), on the root; intro
@@ -120,7 +145,7 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 
 ## 6. UI (bass section, Bass Follow on)
 
-- Model menu (Basic Pitch first), **Predict**. The Follow Timing choice (Every Beat / Strong Beats / Bar:
+- **Predict** (the model is fixed: Basic Pitch). The Follow Timing choice (Every Beat / Strong Beats / Bar:
   when a heard chord may take over) is no longer shown: Strong Beats, AU parameter "Follow Timing" only.
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
@@ -130,8 +155,6 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
   section's chord progression, one round of it ("Verse ×4 · bar 2 of 4 · hearing Am"), the current bar
   outlined and the sounding chord lit (in the current bar, or wherever it is in the progression when it
   is not there). While the position is not known yet: the progression of the part being played.
-- Projects saved before Basic Pitch was the default (with the old default Mixed) open with Basic Pitch;
-  the model is saved with the project since (`pedalbeat.followModel`).
 - **Bass Line**: Simple / Song Bass Line (auto).
 
 ## 7. Measurements
@@ -220,6 +243,27 @@ player comes in 60 s into the song (on a bar line), the drums start from the top
 Wrong jumps stay at ≈ 2.4/min, none from the prediction. (A first `--start` run cut the audio off the bar
 grid, which no player does: the predicted changes then fell between beats.)
 
+### 7.5 The form with gaps (03.12.2026)
+
+Symptom: since the packs are cut by MIDISongSplitter (01.12.2026) the song knowledge stopped helping (same 6
+songs: Basic Pitch 29.7 %, + chords 31.0 %, + prediction 30.7 %). Cause: a groove section ended at every fill
+bar, and those bars were in no section, so the form missed 12 % of the bars (97 of 127 songs) and the prediction
+ran ahead of the song at every fill; SongFollowEval also laid the labels out from the MIDI's first tick, not
+from where the form starts. Now the form is every bar from the first groove bar (each section up to the next,
+bars without chords as "N", the intro before it, as PedalBeat counts the song's beats), and the split reports
+where it starts (`Summary.formStartTick`), where SongFollowEval lines up audio and labels. Same 6 songs
+(Teddy Bear, Cover Of The Rolling Stone, Hello Mary Lou, Let It Grow, Powderfinger, Talking in Your Sleep):
+
+| Stage | Bass right | Latency | Wrong jumps/min |
+|---|---|---|---|
+| Basic Pitch | 45.0 % | 0.96 s | 0.9 |
+| + song chords | 64.6 % | 0.62 s | 0.8 |
+| **+ prediction (form)** | **75.6 %** | **0.33 s** | 2.5 |
+
+Four songs reach 92–95 % at 0.06–0.16 s. Let It Grow stays low (33 %; 44 % without the prediction: its chart
+does not fit what is played) and Talking in Your Sleep at 71 %. (The section check reads "Groove A" … now:
+the split names sections by their groove, so it says little.)
+
 ## 8. Tools
 
 | Tool | Purpose |
@@ -228,7 +272,7 @@ grid, which no player does: the predicted changes then fell between beats.)
 | `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
 | `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time); also scores the song map's section kind |
 | `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
-| `Tools/laneextract` (`songpack`) | produces `chords`, `bassScales`, part `chords`, `form` |
+| `Tools/laneextract` (`songpack`) | produces `chords`, `bassChords` (on the key's root), part `chords`, `form` (old way, `USE_LANEEXTRACT=1`) |
 
 Always compare measurements on the **same** songs/recordings; tune on a different selection than the one
 you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).

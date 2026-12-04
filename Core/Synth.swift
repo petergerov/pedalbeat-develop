@@ -37,6 +37,10 @@ public enum Kits {
         KitInfo(name: "Brushes", masterCutoff: 14000),
     ]
     public static var names: [String] { all.map(\.name) }
+    /// The synthesized kits are off for now (01.12.2026: they don't sound good enough): not in the kit menu, and a
+    /// sampled drum kit plays instead (`KitManager.defaultDrumKitIndex`). They stay as the fallback for drums a
+    /// sampled kit lacks, and play only when no sampled drum kit is there at all (iOS before a kit is imported).
+    public static let offered = false
 
     static func studio() -> [DrumParams] {
         var k = [DrumParams](repeating: DrumParams(), count: Drum.count)
@@ -407,9 +411,9 @@ public final class DrumSynth {
             if !voices[vi].active { continue }
             var v = voices[vi]
             let mg = sampler.mixGain[min(max(v.drum, 0), Drum.count - 1)]
-            let bus = multi ? MixBus.forDrumIndex(v.drum).rawValue : 0
             // A channel on its own output plays only there; the rest only in the main mix.
-            let own = multi && bus > 0 && bus < busCount && (ownMask >> bus) & 1 == 1
+            let bus = multi ? MixBus.route(v.drum, ownMask: ownMask, busCount: busCount) : 0
+            let own = bus > 0
             let outL = own ? busesL![bus] : left, outR = own ? busesR![bus] : right
             var i = 0
             while i < frames {

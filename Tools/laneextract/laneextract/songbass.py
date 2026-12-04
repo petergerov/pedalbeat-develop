@@ -12,7 +12,9 @@ midi_songs_available.json. Writes into <out_dir>:
   drum_songs/…        the drum files unchanged, plus "Groove A Bass.mid" …, "Groove A Fill 1 Bass.mid" …, "Intro Bass.mid", "Ending Bass.mid",
                       and song.json with the bass in its layout, "bassRoot" (pitch class of the song's key) and
                       "chords" (each chord of the source with its share of the song, for Bass Follow) and
-                      "bassScales" (per bass file, the scale each note was written in: M major, m minor, - chromatic);
+                      "bassChords" (per bass file, the chord each note counts as played over: the lines are written
+                      chord-relative on the key's root, so the root with the quality of the note's chord: "E", "Em",
+                      "E5" for a power chord or a passing note);
                       each part gets "chords": its chord progression in order ("Bm:4 F#:4 …", chord:beats, one
                       cycle from the start of the sections where its groove plays), for Bass Follow's prediction;
                       and "form": the whole song in order, its sections (intro, verse 1, chorus 1, …) each with its
@@ -605,7 +607,11 @@ def build_song(src_path: str, song_dir: str, out_dir: str) -> SongResult:
     if any("bass" in p for p in lay["parts"]):
         lay["bassRoot"] = tonic
         if scale_letters:
-            lay["bassScales"] = scale_letters
+            # The app's BassChord names, one per note: the key's root (the lines are written on it) with the
+            # quality of the note's chord; "5" (no third) for power chords and passing notes.
+            suffix = {"M": "", "m": "m"}
+            lay["bassChords"] = {fn: " ".join(harmony.PC[tonic] + suffix.get(l, "5") for l in letters)
+                                 for fn, letters in scale_letters.items()}
     else:
         res.reason = res.reason or "bass silent in the drum grooves' bars"
     return finish()

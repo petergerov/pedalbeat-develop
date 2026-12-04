@@ -33,13 +33,17 @@ if [[ ! -f "$ORT/lib/libonnxruntime.dylib" || ! -d "$ORT/ios/onnxruntime.xcframe
       -output "$ORT/lib/libonnxruntime.dylib"
     install_name_tool -id @rpath/libonnxruntime.dylib "$ORT/lib/libonnxruntime.dylib"
   fi
-  # iOS: static framework, linked into PedalBeatAU-iOS (nothing to embed).
+  # iOS: NuGet's static framework, made dynamic below (the app embeds it once, its plug-in links that copy).
   rm -rf "$ORT/ios"
   mkdir -p "$ORT/ios"
   unzip -qo "$TMP/nup/runtimes/ios/native/onnxruntime.xcframework.zip" -d "$ORT/ios"
   cp "$TMP/nup/LICENSE" "$ORT/LICENSE"
   cp "$TMP/nup/ThirdPartyNotices.txt" "$ORT/ThirdPartyNotices.txt" 2>/dev/null || true
   rm -rf "$TMP"
+fi
+
+if [[ ! -d "$ORT/ios/onnxruntime-dynamic.xcframework" ]]; then
+  "$ROOT/Tools/make-ort-dynamic-ios.sh"
 fi
 
 # Sync into AU Resources (hardlink when possible) for XcodeGen bundling.

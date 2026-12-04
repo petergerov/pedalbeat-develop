@@ -30,66 +30,72 @@ public struct BassEvent: Sendable, Equatable {
     public var note: UInt8             // MIDI pitch
     public var velocity: UInt8
     public var durationTicks: Int32    // at least 1
-    /// The scale the note was written in (Bass Follow moves it into the live chord's scale).
-    public var scale: BassScale = .unknown
+    /// The chord the note was played over (nil: the line is written on the song's root, `BassChord`).
+    public var chord: BassChord?
 
-    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32, scale: BassScale = .unknown) {
+    public init(tick: Int32, note: UInt8, velocity: UInt8, durationTicks: Int32, chord: BassChord? = nil) {
         self.tick = tick; self.note = note; self.velocity = velocity; self.durationTicks = max(durationTicks, 1)
-        self.scale = scale
+        self.chord = chord
     }
 }
 
-/// Scale degrees (like iBassist): a bass line is written chord-relative on the song root, and each
-/// note knows the scale of the chord it was written over. Bass Follow keeps its degree and moves it into
-/// the scale of the live chord: over a chord of the same quality nothing changes (a dominant's ♭7 and a
-/// Dorian 6 stay), a major-chord line over a minor chord plays Dorian (♭3, ♭7), a minor-chord line over a
-/// major chord Mixolydian (3, 6). Chromatic notes (passing, approach) keep their interval.
-public enum BassScale: UInt8, Sendable {
-    /// Unknown (own MIDI files, generated lines): only a major third becomes minor over a minor chord.
-    case unknown = 0
-    /// A scale tone of a major chord (Ionian / Mixolydian).
-    case major
-    /// A scale tone of a minor chord (Aeolian / Dorian).
-    case minor
-    /// Not a scale tone: keeps its interval.
-    case chromatic
+/// The chord a bass note was played over. Lines cut from a song (`MIDISongSplitter`) keep the notes as the song
+/// plays them, each with the song's chord on its beat; Bass Follow moves a note from that chord to the one played
+/// live, keeping its degree (like iBassist): over a chord of the same quality nothing changes (a dominant's ♭7 and
+/// a Dorian 6 stay), a major-chord note over a minor chord plays Dorian (♭3, ♭7), a minor-chord note over a major
+/// chord Mixolydian (3, 6); notes outside the chord's scale keep their interval. Notes without a chord (generated
+/// lines, the beats' lines) are written on the song's root (`SongData.bassRootPitchClass`), quality unknown.
+public struct BassChord: Sendable, Equatable {
+    public var root: UInt8                 // pitch class 0…11
+    public var quality: ChordStep.Quality  // power: no third (a power chord, or not known)
 
-    /// song.json "bassScales" letters: M major, m minor, - chromatic, ? unknown.
-    public var letter: Character {
-        switch self {
-        case .unknown: "?"
-        case .major: "M"
-        case .minor: "m"
-        case .chromatic: "-"
+    public init(root: Int, quality: ChordStep.Quality) {
+        self.root = UInt8(((root % 12) + 12) % 12)
+        self.quality = quality
+    }
+
+    /// "A", "Am", "A5" (song.json "bassChords").
+    public var name: String {
+        let base = LiveChord(root: Int(root)).name
+        switch quality {
+        case .major: return base
+        case .minor: return base + "m"
+        case .power: return base + "5"
         }
     }
 
-    public init(letter: Character) {
-        switch letter {
-        case "M": self = .major
-        case "m": self = .minor
-        case "-": self = .chromatic
-        default: self = .unknown
-        }
+    public init?(name: String) {
+        var n = name
+        let power = n.hasSuffix("5")
+        if power { n.removeLast() }
+        guard let c = LiveChord(name: n) else { return nil }
+        self.init(root: c.root, quality: power ? .power : (c.minor ? .minor : .major))
     }
 
-    /// Order of a bass file's notes for the letters: by time, then pitch.
+    /// The song pack's byte: root + 12 × quality, 255 = none.
+    static func code(_ c: BassChord?) -> UInt8 { c.map { $0.root + 12 * $0.quality.rawValue } ?? 255 }
+    init?(code: UInt8) {
+        guard code < 36, let q = ChordStep.Quality(rawValue: code / 12) else { return nil }
+        self.init(root: Int(code % 12), quality: q)
+    }
+
+    /// Order of a bass file's notes for song.json: by time, then pitch.
     private static func order(_ events: [BassEvent]) -> [Int] {
         events.indices.sorted { (events[$0].tick, events[$0].note) < (events[$1].tick, events[$1].note) }
     }
 
-    /// The letters of a bass line ("" when none of its notes knows its scale).
-    public static func letters(of b: BassPattern) -> String {
-        guard b.events.contains(where: { $0.scale != .unknown }) else { return "" }
-        return String(order(b.events).map { b.events[$0].scale.letter })
+    /// A line's chords for song.json, one name per note in time / pitch order ("-": none), "" when no note has one.
+    public static func names(of b: BassPattern) -> String {
+        guard b.events.contains(where: { $0.chord != nil }) else { return "" }
+        return order(b.events).map { b.events[$0].chord?.name ?? "-" }.joined(separator: " ")
     }
 
-    /// `b` with the scales of `letters` (one per note in time / pitch order; another count is ignored).
-    public static func apply(_ letters: String, to b: BassPattern) -> BassPattern {
-        let l = Array(letters)
-        guard l.count == b.events.count else { return b }
+    /// `b` with the chords of `names` (one per note in time / pitch order; another count is ignored).
+    public static func apply(_ names: String, to b: BassPattern) -> BassPattern {
+        let n = names.split(separator: " ").map(String.init)
+        guard n.count == b.events.count else { return b }
         var out = b
-        for (k, i) in order(b.events).enumerated() { out.events[i].scale = BassScale(letter: l[k]) }
+        for (k, i) in order(b.events).enumerated() { out.events[i].chord = BassChord(name: n[k]) }
         return out
     }
 }

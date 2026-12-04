@@ -10,7 +10,7 @@ final class PedalViewModel: ObservableObject {
     @Published var songs: [SongInfo] = []
     @Published var selectedSong: Int = 0
     @Published var search = ""
-    enum BrowserMode: String, CaseIterable { case beats = "Beats", songs = "Songs" }
+    enum BrowserMode: String, CaseIterable { case beats = "Beats", songs = "Songs", setlist = "Setlist" }
     @Published var browserMode: BrowserMode = .beats
     @Published var songSearch = ""
     /// Genre filter in the Songs tab (nil = all).
@@ -27,6 +27,8 @@ final class PedalViewModel: ObservableObject {
     @Published var followTransport = false
     @Published var randomFills = false
     @Published var midiClockOut = false
+    /// MIDI Clock Out keeps ticking at the song tempo while stopped (a follower takes the tempo on load).
+    @Published var midiClockIdle = true
     /// MIDI out channels (0 = not sent) and the drum sound mute.
     @Published var midiDrumChannel = 10
     @Published var midiBassChannel = 2
@@ -57,10 +59,26 @@ final class PedalViewModel: ObservableObject {
     @Published var importMessage: String?
     @Published var kitNames: [String] = Kits.names
     @Published var sampleKits: [KitManager.Installed] = []
+    /// Kits that can be downloaded (`KitCatalog`), and the ones downloading now (id → 0…1).
+    @Published private(set) var kitCatalog: [KitCatalog.Item] = []
+    @Published private(set) var kitDownloads: [String: Double] = [:]
+    private var catalogAsked: Date?
     @Published var kitLoading = false
     @Published var showImporter = false
     @Published var showKitManager = false
     @Published var showMIDISettings = false
+    /// The standalone app hosts PedalBeat: its audio mixer can be opened from here (`openAudioMixer`).
+    @Published var hostHasMixer = false
+
+    func openAudioMixer() { au.openHostMixer() }
+    /// Live view (stage) or Setup; kept with the project (`PedalBeatAudioUnit.liveView`).
+    @Published var liveView = false {
+        didSet { if au.liveView != liveView { au.liveView = liveView } }
+    }
+    /// Setup's open tab; kept with the project (`PedalBeatAudioUnit.setupTab`).
+    @Published var setupTab = SetupTab.drums {
+        didSet { if au.setupTab != setupTab.rawValue { au.setupTab = setupTab.rawValue } }
+    }
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
     /// `ParamAddress.ownOutputs`: the channels on their own output.
     @Published var ownOutputs = 0
@@ -70,6 +88,8 @@ final class PedalViewModel: ObservableObject {
     @Published var songEditor: SongEditor?
     /// Open Mix Song sheet (same pattern as Edit Song).
     @Published var songMixer: SongMixer?
+    /// The Kit Editor, shown in place of PedalBeat's view (like Mix Song).
+    @Published var kitEditor: KitEditor?
     /// The song-index row last loaded (cleared when another song is picked).
     @Published var loadedRow: SongRow?
     var loadedEntry: SongIndex.Entry? { loadedRow?.entry }
@@ -81,6 +101,11 @@ final class PedalViewModel: ObservableObject {
     private var songDrums: [String: SongInfo] = [:]
     /// Imported "bb songs": a song's bb version (beat + the song's bass), by `SongIndex.bbSongKey`.
     private var bbSongs: [String: SongInfo] = [:]
+    /// "own songs": the user's own version of a song (e.g. a Cakewalk project), keyed by `SongIndex.songKey`.
+    private var ownSongs: [String: SongInfo] = [:]
+    /// Songs-tab rows for own songs that aren't in the song index.
+    private var ownEntries: [SongIndex.Entry] = []
+    private static let indexKeys = Set(SongIndex.entries.map { SongIndex.songKey(artist: $0.artist, title: $0.title) })
     private var shownKitError: String?
 
     private var observerToken: AUParameterObserverToken?
@@ -95,6 +120,8 @@ final class PedalViewModel: ObservableObject {
         au.library.onChange = { [weak self] in Task { @MainActor in self?.reloadSongs() } }
         reloadKits()
         au.kits.onChange = { [weak self] in Task { @MainActor in self?.reloadKits() } }
+        pullViewState()
+        au.onViewStateChange = { [weak self] in Task { @MainActor in self?.pullViewState() } }
         observerToken = au.parameterTree?.token(byAddingParameterObserver: { [weak self] _, _ in
             Task { @MainActor in self?.pullParameters() }
         })
@@ -106,6 +133,7 @@ final class PedalViewModel: ObservableObject {
     }
 
     func reloadSongs() {
+        au.applySetlist()   // imports added or removed: setlist songs may have come or gone
         songs = au.library.visibleSongs
         var bb: [String: SongInfo] = [:]
         // Imported .BBS beats, or the built-in ones (an import of the same name wins).
@@ -135,7 +163,31 @@ final class PedalViewModel: ObservableObject {
             bbVersions[key] = s
         }
         bbSongs = bbVersions
+        var own: [String: SongInfo] = [:]
+        var extra: [SongIndex.Entry] = []
+        for s in songs {
+            let parts = s.genre.components(separatedBy: " › ")
+            guard parts.count >= 2, SongIndex.normalize(parts[0]) == SongIndex.normalize(SongIndex.ownSongsPack) else { continue }
+            let artist = parts.dropFirst().joined(separator: " › ")
+            let key = SongIndex.songKey(artist: artist, title: s.name)
+            if let old = own[key], old.isUser || !s.isUser { continue }
+            if own[key] == nil, !Self.indexKeys.contains(key) {
+                extra.append(SongIndex.entry(id: SongIndex.entries.count + extra.count, title: s.name, artist: artist, bpm: s.tempo.rounded()))
+            }
+            own[key] = s
+        }
+        ownSongs = own
+        ownEntries = extra.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         percussionCounts = au.library.percussionCounts
+    }
+
+    /// Live / Setup and Setup's tab from the audio unit (a restored project).
+    private func pullViewState() {
+        if liveView != au.liveView { liveView = au.liveView }
+        if hostHasMixer != au.hostHasMixer { hostHasMixer = au.hostHasMixer }
+        pullSetlists()
+        let tab = SetupTab(rawValue: au.setupTab) ?? .drums
+        if setupTab != tab { setupTab = tab }
     }
 
     func pullParameters() {
@@ -152,6 +204,7 @@ final class PedalViewModel: ObservableObject {
         followTransport = engine.parameter(.followTransport) >= 0.5
         randomFills = engine.parameter(.fillOrder) >= 0.5
         midiClockOut = engine.parameter(.midiClockOut) >= 0.5
+        midiClockIdle = engine.parameter(.midiClockIdle) >= 0.5
         bass.pull(from: engine)
         percOn = engine.parameter(.percOn) >= 0.5
         percVolume = Double(engine.parameter(.percVolume))
@@ -167,6 +220,140 @@ final class PedalViewModel: ObservableObject {
         shakerFeel = ShakerFeel(rawValue: Int(engine.parameter(.shakerFeel))) ?? .grid
         shakerWidth = Double(engine.parameter(.shakerWidth))
         selectedSong = Int(engine.parameter(.song))
+    }
+
+    // MARK: Setlist
+
+    @Published private(set) var setlists: [Setlist] = []
+    @Published private(set) var activeSetlistID: UUID?
+    var activeSetlist: Setlist? { setlists.first { $0.id == activeSetlistID } }
+    var setlistEntries: [SetlistEntry] { activeSetlist?.entries ?? [] }
+    /// Where the gig is in the setlist (the pedal moves it too: read it in a TimelineView).
+    var setlistPosition: Int { engine.setlistPosition }
+
+    func pullSetlists() {
+        let lists = au.setlists.setlists
+        if setlists != lists { setlists = lists }
+        if activeSetlistID != au.activeSetlistID { activeSetlistID = au.activeSetlistID }
+    }
+
+    /// Plays through `id` (nil: the library order again).
+    func activateSetlist(_ id: UUID?) {
+        au.activeSetlistID = id
+        pullSetlists()
+    }
+
+    func newSetlist(named name: String) {
+        let list = Setlist(name: Self.cleanName(name, fallback: "Setlist \(setlists.count + 1)"))
+        au.setlists.update { $0.append(list) }
+        au.activeSetlistID = list.id
+        engine.setSetlistPosition(0)
+        pullSetlists()
+    }
+
+    func renameSetlist(_ id: UUID, to name: String) {
+        let clean = Self.cleanName(name, fallback: "")
+        guard !clean.isEmpty else { return }
+        changeSetlist(id) { $0.name = clean }
+    }
+
+    func deleteSetlist(_ id: UUID) {
+        if au.activeSetlistID == id { au.activeSetlistID = nil }
+        au.setlists.update { $0.removeAll { $0.id == id } }
+        au.applySetlist()
+        pullSetlists()
+    }
+
+    /// Adds what plays now (the selected beat, or the Songs-tab song with its tempo) at the end.
+    func addCurrentToSetlist() {
+        guard let e = currentSetlistEntry else { return }
+        addToSetlist(e)
+    }
+
+    func addToSetlist(_ e: SetlistEntry) {
+        guard let id = activeSetlistID else { return }
+        changeSetlist(id) { $0.entries.append(e) }
+    }
+
+    func removeFromSetlist(at offsets: IndexSet) {
+        guard let id = activeSetlistID else { return }
+        changeSetlist(id) { $0.entries.remove(atOffsets: offsets) }
+    }
+
+    func moveInSetlist(from source: IndexSet, to destination: Int) {
+        guard let id = activeSetlistID else { return }
+        let pos = setlistPosition
+        let playingEntry = setlistEntries.indices.contains(pos) ? setlistEntries[pos].id : nil
+        changeSetlist(id) { $0.entries.move(fromOffsets: source, toOffset: destination) }
+        // The gig stays on the same song.
+        if let e = playingEntry, let i = setlistEntries.firstIndex(where: { $0.id == e }) { engine.setSetlistPosition(i) }
+    }
+
+    /// Selects setlist song `i` at its tempo; the pedal's Next / Previous Song go on from there.
+    func playSetlistEntry(_ i: Int) {
+        guard setlistEntries.indices.contains(i) else { return }
+        let e = setlistEntries[i]
+        guard let song = au.song(for: e) else {
+            importMessage = "“\(e.title)” is no longer in the library."
+            return
+        }
+        select(song)
+        tempo = min(max(e.tempo, 30), 300)
+        set(.tempo, tempo)
+        engine.setSetlistPosition(i)
+    }
+
+    /// The setlist song `step(delta)` goes to. Off the setlist (a song chosen in Beats or Songs), the
+    /// first step goes back to where the gig was.
+    private func setlistTarget(_ delta: Int) -> Int? {
+        let entries = setlistEntries
+        guard !entries.isEmpty else { return nil }
+        let i = min(max(setlistPosition, 0), entries.count - 1)
+        guard au.song(for: entries[i])?.id == selectedSong else { return i }
+        let j = i + delta
+        return entries.indices.contains(j) ? j : nil
+    }
+
+    /// The setlist song `song` is, when it is the one the gig is at: its title (a Songs-tab song's own,
+    /// not its beat's), position and the setlist's length.
+    func setlistPlace(of song: SongInfo?) -> (title: String, number: Int, count: Int)? {
+        let entries = setlistEntries
+        let i = setlistPosition
+        guard let song, entries.indices.contains(i), au.song(for: entries[i])?.id == song.id else { return nil }
+        return (entries[i].title, i + 1, entries.count)
+    }
+
+    /// The setlist entry for what plays now.
+    var currentSetlistEntry: SetlistEntry? {
+        if let row = loadedRow, let e = setlistEntry(for: row, tempo: tempo) { return e }
+        return currentSong.map { setlistEntry(for: $0, tempo: tempo) }
+    }
+
+    func setlistEntry(for song: SongInfo, tempo: Double? = nil) -> SetlistEntry {
+        let parts = song.name.components(separatedBy: " · ")
+        return SetlistEntry(key: song.key, tempo: tempo ?? song.tempo, title: parts.last ?? song.name,
+                            subtitle: parts.count > 1 ? parts.dropLast().joined(separator: " · ") : song.genre)
+    }
+
+    /// A Songs-tab song as `load` plays it: its beat (with the song's bass and percussion on a .BBS
+    /// beat) at the song's tempo.
+    func setlistEntry(for row: SongRow, tempo: Double? = nil) -> SetlistEntry? {
+        guard let (beat, _, original, extras) = resolve(row) else { return nil }
+        let bpm = tempo ?? (row.version == .own ? beat.tempo
+                            : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: beat.tempo, ownDrums: original))
+        return SetlistEntry(key: beat.key, layerKey: original ? nil : extras?.key, tempo: min(max(bpm, 30), 300),
+                            title: row.entry.title, subtitle: row.entry.artist)
+    }
+
+    private func changeSetlist(_ id: UUID, _ change: (inout Setlist) -> Void) {
+        au.setlists.update(id: id, change)
+        au.applySetlist()
+        pullSetlists()
+    }
+
+    private static func cleanName(_ s: String, fallback: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? fallback : String(t.prefix(60))
     }
 
     // MARK: Percussion
@@ -242,6 +429,29 @@ final class PedalViewModel: ObservableObject {
         return au.library.percussion(for: s).isEmpty && !au.library.autoPercussion(for: s).isEmpty
     }
     func percussion(for song: SongInfo) -> [PercussionInstrument] { au.library.percussion(for: song) }
+
+    /// Some percussion part plays with the selected song (on, and at least one of its parts switched on).
+    var percussionPlays: Bool {
+        percOn && currentPercussion.contains { percInstruments[$0.rawValue] }
+    }
+
+    /// What percussion plays with the selected song, in one line (under the Percussion title).
+    var percussionSummary: String {
+        guard percOn else { return "Off: drums only, no percussion sound or MIDI" }
+        let here = currentPercussion
+        if here.isEmpty {
+            if !hasPercussionImports && !percAuto {
+                return "None yet: import shaker_songs, tambourine_songs or clap_songs, or switch on Auto"
+            }
+            return percAuto ? "None for this song, not even with Auto"
+                            : "None for this song: switch on Auto to generate parts"
+        }
+        let on = here.filter { percInstruments[$0.rawValue] }
+        guard !on.isEmpty else { return "All of this song's parts are switched off" }
+        let names = on.map(\.name).joined(separator: " + ")
+        return [currentPercussionIsAuto ? "\(names) (Auto)" : names, percKit.name,
+                "\(Int((percVolume * 100).rounded()))%"].joined(separator: " · ")
+    }
     var hasPercussionImports: Bool { percussionCounts.values.contains { $0 > 0 } }
 
     func removePercussion(_ inst: PercussionInstrument) {
@@ -290,7 +500,8 @@ final class PedalViewModel: ObservableObject {
     /// Songs tab: popular songs matching search, genre and artist filters.
     var songMatches: [SongIndex.Entry] {
         let q = songSearch.trimmingCharacters(in: .whitespaces)
-        var list = q.isEmpty ? SongIndex.entries : SongIndex.search(q, limit: .max)
+        let all = SongIndex.entries + ownEntries
+        var list = q.isEmpty ? all : SongIndex.search(q, limit: .max, in: all)
         if let g = songGenre { list = list.filter { $0.genre == g } }
         if let a = songArtist { list = list.filter { $0.artist == a } }
         return list
@@ -304,12 +515,15 @@ final class PedalViewModel: ObservableObject {
         case midi
         /// Neither is there: the closest factory groove (≈).
         case similar
+        /// The user's own version ("own songs", e.g. a Cakewalk project): its drums, bass and percussion.
+        case own
 
         var label: String {
             switch self {
             case .bb: "bb"
             case .midi: "MIDI"
             case .similar: "Similar groove"
+            case .own: "Own"
             }
         }
     }
@@ -319,7 +533,7 @@ final class PedalViewModel: ObservableObject {
     struct SongRow: Identifiable, Hashable {
         let entry: SongIndex.Entry
         let version: SongVersion
-        var id: Int { entry.id * 4 + version.rawValue }
+        var id: Int { entry.id * 8 + version.rawValue }
     }
 
     /// The Songs tab's rows: every matching song once per version it has, filtered by `songSource`.
@@ -330,15 +544,17 @@ final class PedalViewModel: ObservableObject {
 
     /// Number of rows without search and filters.
     func songRows(filtered: Bool) -> Int {
-        filtered ? songRows.count : SongIndex.entries.reduce(0) { $0 + versions(of: $1).count }
+        filtered ? songRows.count : (SongIndex.entries + ownEntries).reduce(0) { $0 + versions(of: $1).count }
     }
 
-    /// Versions of a song: bb (its imported version, or its beat), MIDI (its own drums); the
-    /// closest factory groove only when it has neither.
+    /// Versions of a song: bb (its imported version, or its beat), MIDI (its own drums), Own (the user's own
+    /// version); the closest factory groove only when it has none of them.
     func versions(of entry: SongIndex.Entry) -> [SongVersion] {
         var out: [SongVersion] = []
+        let key = SongIndex.songKey(artist: entry.artist, title: entry.title)
         if bbVersion(of: entry) != nil || bbsBeats[SongIndex.normalize(entry.style)] != nil { out.append(.bb) }
-        if songDrums[SongIndex.songKey(artist: entry.artist, title: entry.title)] != nil { out.append(.midi) }
+        if songDrums[key] != nil { out.append(.midi) }
+        if ownSongs[key] != nil { out.append(.own) }
         return out.isEmpty ? [.similar] : out
     }
 
@@ -346,8 +562,16 @@ final class PedalViewModel: ObservableObject {
         bbSongs[SongIndex.bbSongKey(artist: entry.artist, title: entry.title, beat: entry.style)]
     }
 
-    /// Artists offered in the Songs filter (scoped to the selected genre when set).
-    var songFilterArtists: [String] { SongIndex.artists(inGenre: songGenre) }
+    /// Artists offered in the Songs filter (scoped to the selected genre when set); with no genre, also the
+    /// artists of own songs that aren't in the index.
+    var songFilterArtists: [String] {
+        let index = SongIndex.artists(inGenre: songGenre)
+        guard songGenre == nil else { return index }
+        let known = Set(index)
+        var extra: [String] = []
+        for e in ownEntries where !known.contains(e.artist) && !extra.contains(e.artist) { extra.append(e.artist) }
+        return index + extra.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
 
     var hasBBSBeats: Bool { !bbsBeats.isEmpty || !bbSongs.isEmpty }
 
@@ -366,6 +590,8 @@ final class PedalViewModel: ObservableObject {
             return bbsBeats[SongIndex.normalize(entry.style)].map { ($0, true, false, own) }
         case .midi:
             return own.map { ($0, true, true, $0) }
+        case .own:
+            return ownSongs[SongIndex.songKey(artist: entry.artist, title: entry.title)].map { ($0, true, true, $0) }
         case .similar:
             return au.library.song(for: entry.target).map { ($0, false, false, nil) }
         }
@@ -381,7 +607,8 @@ final class PedalViewModel: ObservableObject {
         let song = original ? beat : extras.flatMap { au.library.beat(beat, withBassAndPercussionOf: $0) } ?? beat
         select(song)
         loadedRow = row
-        tempo = min(max(SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: song.tempo, ownDrums: original), 30), 300)
+        tempo = min(max(row.version == .own ? song.tempo   // the user's own project: its tempo
+                        : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: song.tempo, ownDrums: original), 30), 300)
         set(.tempo, tempo)
         if hostSync { hostSync = false; set(.hostSync, 0) }
     }
@@ -399,7 +626,22 @@ final class PedalViewModel: ObservableObject {
         }
     }
 
+    /// The name of the song `step(delta)` would select (nil at either end): the setlist's when one is on.
+    func stepTitle(_ delta: Int) -> String? {
+        if let j = setlistTarget(delta) { return setlistEntries[j].title }
+        if !setlistEntries.isEmpty { return nil }
+        let list = genres.flatMap(\.1)
+        guard let i = list.firstIndex(where: { $0.id == selectedSong }) else { return nil }
+        let j = i + delta
+        return list.indices.contains(j) ? list[j].name.components(separatedBy: " · ").last : nil
+    }
+
+    /// Previous / next song: through the active setlist, else the library list.
     func step(_ delta: Int) {
+        if !setlistEntries.isEmpty {
+            if let j = setlistTarget(delta) { playSetlistEntry(j) }
+            return
+        }
         let list = genres.flatMap(\.1)
         guard let i = list.firstIndex(where: { $0.id == selectedSong }) else {
             if let f = list.first { select(f) }
@@ -413,8 +655,11 @@ final class PedalViewModel: ObservableObject {
     func send(_ c: PedalCommand) { engine.send(c) }
     func gotoPart(_ i: Int) { engine.gotoPart(i) }
 
-    func nudgeTempo(_ d: Double) {
-        tempo = min(max((tempo + d).rounded(), 30), 300)
+    func nudgeTempo(_ d: Double) { setTempo(tempo + d) }
+
+    /// A tempo typed in, 30–300 BPM in whole steps.
+    func setTempo(_ bpm: Double) {
+        tempo = min(max(bpm.rounded(), 30), 300)
         set(.tempo, tempo)
     }
 
@@ -452,7 +697,15 @@ final class PedalViewModel: ObservableObject {
                 select(first)
                 expandedGenre = first.genre
             }
-            importMessage = added.count == 1 ? "Imported “\(added[0].name)”" : "Imported \(added.count) songs"
+            // Whole songs were cut into intro, grooves, fills, ending (MIDISongSplitter): say what came out.
+            let split = au.library.lastSplitSummaries
+            if added.count == 1, let one = split.first {
+                importMessage = "Imported “\(added[0].name)”: \(one.text)"
+            } else if added.count == 1 {
+                importMessage = "Imported “\(added[0].name)”"
+            } else {
+                importMessage = "Imported \(added.count) songs" + (split.isEmpty ? "" : " (\(split.count) cut into intro, grooves, fills and ending)")
+            }
         } catch {
             importMessage = "Import failed: \(error.localizedDescription)"
         }
@@ -463,12 +716,63 @@ final class PedalViewModel: ObservableObject {
     var kitName: String { kitNames.indices.contains(kit) ? kitNames[kit] : "Kit" }
     var currentKit: KitManager.Installed? { au.kits.installed(at: kit) }
 
+    // MARK: Kit downloads (KitDownloads.swift)
+
+    /// Fetches the download catalog once (again after a minute when that failed, e.g. offline).
+    func loadKitCatalog() async {
+        guard kitCatalog.isEmpty else { return }
+        if let t = catalogAsked, Date().timeIntervalSince(t) < 60 { return }
+        catalogAsked = Date()
+        do {
+            let (data, response) = try await URLSession.shared.data(from: KitCatalog.catalogURL)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            kitCatalog = try JSONDecoder().decode(KitCatalog.self, from: data).kits
+        } catch {
+            // No connection: the menus just show no Get More section.
+        }
+    }
+
+    /// The catalog's drum (or bass) kits that aren't installed.
+    func downloadableKits(bass: Bool) -> [KitCatalog.Item] {
+        let have = Set(sampleKits.map(\.id))
+        return kitCatalog.filter { $0.isBass == bass && !have.contains($0.id) }
+    }
+
+    /// The progress of a drum (or bass) kit downloading now.
+    func downloadProgress(bass: Bool) -> Double? {
+        kitCatalog.first { $0.isBass == bass && kitDownloads[$0.id] != nil }.flatMap { kitDownloads[$0.id] }
+    }
+
+    /// Downloads `item`, installs it like an imported kit and switches to it.
+    func downloadKit(_ item: KitCatalog.Item) {
+        guard kitDownloads[item.id] == nil else { return }
+        kitDownloads[item.id] = 0
+        Task {
+            defer { kitDownloads[item.id] = nil }
+            do {
+                let file = try await KitDownload { p in
+                    Task { @MainActor in
+                        if self.kitDownloads[item.id] != nil { self.kitDownloads[item.id] = p }
+                    }
+                }.run(item)
+                defer { try? FileManager.default.removeItem(at: file) }
+                importKits([file], selectLast: !item.isBass)
+                if item.isBass, let index = au.kits.bassKitIndex(forID: item.id) { bass.selectKit(index) }
+            } catch {
+                importMessage = "\(item.name) couldn't be downloaded. \(error.localizedDescription)"
+            }
+        }
+    }
+
     func reloadKits() {
         sampleKits = au.kits.kits
         kitNames = au.kits.allKitNames
+        bass.sampledKits = au.kits.bassKits.enumerated().map { (BassKit.count + $0.offset, $0.element.name) }
         availablePercKits = au.kits.availablePercLayerKits
         availableShakerSources = au.kits.availableShakerSources
         kitLoading = au.kits.isLoading
+        // The first sampled drum kit arrived (e.g. imported on iOS) while a synthesized one plays: switch to it.
+        if au.kits.playable(kit) != kit { selectKit(au.kits.playable(kit)) }
         if let e = au.kits.loadError, e != shownKitError {
             shownKitError = e
             importMessage = "The kit couldn't be loaded. \(e)"
@@ -479,6 +783,35 @@ final class PedalViewModel: ObservableObject {
         kit = index
         set(.kit, Double(index))
         kitLoading = au.kits.isLoading
+    }
+
+    // MARK: Kit Editor
+
+    /// Whether the kit playing can be edited (a sampled drum kit).
+    var canEditKit: Bool { currentKit?.manifest.isDrumKit == true }
+
+    func editKit() {
+        guard let k = currentKit, k.manifest.isDrumKit else {
+            importMessage = "Pick a sampled drum kit first: the editor starts from it."
+            return
+        }
+        kitEditor = KitEditor(base: k, returnIndex: kit, au: au, kits: sampleKits)
+    }
+
+    /// Back without saving: the kit from before plays again.
+    func closeKitEditor() {
+        guard let e = kitEditor else { return }
+        kitEditor = nil
+        au.kits.select(index: e.returnIndex)
+        selectKit(e.returnIndex)
+    }
+
+    /// Saved: the new kit plays.
+    func finishKitEditor(selecting index: Int) {
+        kitEditor = nil
+        reloadKits()
+        au.kits.select(index: index)
+        selectKit(index)
     }
 
     // MARK: Mix Song (per-song levels, same entry pattern as Edit Song)
@@ -633,8 +966,12 @@ final class PedalViewModel: ObservableObject {
                 let baseCount = root.deletingLastPathComponent().pathComponents.count
                 guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
                                                                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-                for case let f as URL in en where ["mid", "midi", "smf"].contains(f.pathExtension.lowercased())
-                    || f.lastPathComponent.lowercased() == SongLibrary.songFileName {
+                // `allObjects`, not `for … in en`: an enumerator's iterator isn't available in async contexts.
+                let files = en.allObjects.compactMap { $0 as? URL }.filter {
+                    ["mid", "midi", "smf"].contains($0.pathExtension.lowercased())
+                        || $0.lastPathComponent.lowercased() == SongLibrary.songFileName
+                }
+                for f in files {
                     if entries.count >= maxFiles { limited = true; break }
                     guard let d = try? Data(contentsOf: f), d.count < 4_000_000 else { continue }
                     entries.append(.init(path: Array(f.standardizedFileURL.pathComponents.dropFirst(baseCount)), data: d))
@@ -684,9 +1021,32 @@ final class PedalViewModel: ObservableObject {
         if expandedGenre == genre { expandedGenre = nil }
     }
 
+    /// Song packs (.pbcp): kept with PedalBeat and loaded now (`PedalBeatAudioUnit.importSongPack`).
+    func importSongPacks(_ urls: [URL]) {
+        var lines: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let r = try au.importSongPack(from: url)
+                var line = "“\(url.deletingPathExtension().lastPathComponent)”: \(r.added) of \(r.total) songs added"
+                if r.added < r.total {
+                    line += r.replaces
+                        ? "; the songs PedalBeat already had are replaced by this pack's versions the next time PedalBeat starts"
+                        : "; the others were already there"
+                }
+                lines.append(line + ".")
+            } catch {
+                lines.append("“\(url.lastPathComponent)” is not a PedalBeat song pack: \(error.localizedDescription)")
+            }
+        }
+        reloadSongs()
+        importMessage = lines.joined(separator: "\n")
+    }
+
     func isUserGroup(_ songs: [SongInfo]) -> Bool { !songs.isEmpty && songs.allSatisfy(\.isUser) }
 
-    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, MIDI -> songs.
+    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, .pbcp -> song packs, MIDI -> songs.
     func importAny(_ urls: [URL], askMode: ([URL]) -> Void) {
         let folders = urls.filter { PedalViewModel.isDirectory($0) }
         // Kits inside a picked folder (e.g. "PedalBeat Kits" next to the installer) install like picked
@@ -702,7 +1062,9 @@ final class PedalViewModel: ObservableObject {
         if !songFolders.isEmpty { importFolders(songFolders) }
         let urls = urls.filter { !folders.contains($0) }
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
-        let midi = urls.filter { ["mid", "midi", "smf"].contains($0.pathExtension.lowercased()) }
+        let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
+        if !packURLs.isEmpty { importSongPacks(packURLs) }
+        let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }
         else if midi.count > 1 { askMode(midi) }

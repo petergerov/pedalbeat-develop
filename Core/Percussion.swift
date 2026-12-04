@@ -96,10 +96,10 @@ extension SongIndex {
         isDrumSongPack(pack) || PercussionInstrument(pack: pack) != nil
     }
 
-    /// A pack of whole songs (drums and bass): "drum songs" or "bb songs", not a percussion layer.
+    /// A pack of whole songs (drums and bass): "drum songs", "bb songs" or "own songs", not a percussion layer.
     public static func isDrumSongPack(_ pack: String) -> Bool {
         let p = normalize(pack)
-        return p == normalize(songDrumsPack) || p == normalize(bbSongsPack)
+        return p == normalize(songDrumsPack) || p == normalize(bbSongsPack) || p == normalize(ownSongsPack)
     }
 
     /// Artist + title key of a song from such a folder (group "drum songs › Adele", song
@@ -109,7 +109,21 @@ extension SongIndex {
         let parts = genre.components(separatedBy: " › ")
         guard parts.count >= 2, isSongPack(parts[0]) else { return nil }
         let title = normalize(parts[0]) == normalize(bbSongsPack) ? splitBBSongName(name).title : name
-        return songKey(artist: parts.dropFirst().joined(separator: " "), title: title)
+        // Own songs keep "own songs" in their key, apart from the MIDI version of the same song; their layers
+        // ("shaker songs › own songs › Artist") get the same key.
+        let artist = normalize(parts[0]) == normalize(ownSongsPack) ? parts : Array(parts.dropFirst())
+        return songKey(artist: artist.joined(separator: " "), title: title)
+    }
+}
+
+extension SongIndex {
+    /// The key a song finds its percussion layers by: `linkKey` for songs of a song pack, else its group and
+    /// title (the user's own songs: a whole-song MIDI cut by `MIDISongSplitter` keeps its percussion as layers
+    /// "shaker songs › My Songs" / title, whose `linkKey` is the same).
+    public static func layerKey(genre: String, name: String) -> String? {
+        if let link = linkKey(genre: genre, name: name) { return link }
+        guard !genre.isEmpty else { return nil }
+        return songKey(artist: genre.components(separatedBy: " › ").joined(separator: " "), title: name)
     }
 }
 
@@ -153,12 +167,17 @@ public struct PercussionData: Sendable {
             let events = f.events.filter { voices.contains($0.drum) }.map { var e = $0; e.drum = voice; return e }
             return events.isEmpty ? nil : PatternData(events: events, length: f.lengthTicks)
         }
-        let parts = layout.parts.prefix(SongStore.maxParts).compactMap { p -> PercussionPart? in
+        // A part without the instrument (its file has none of its notes, or there is no file) rests, so part i of
+        // the layer still plays with part i of the drums; trailing rests are left out.
+        let rest = PatternData(events: [], length: files.first?.barTicks ?? 1920)
+        var parts = layout.parts.prefix(SongStore.maxParts).map { p -> PercussionPart? in
             guard let main = pattern(p.main) else { return nil }
             return PercussionPart(main: main, fills: p.fills.prefix(SongStore.maxFills).compactMap(pattern))
         }
+        while let last = parts.last, last == nil { parts.removeLast() }
         guard !parts.isEmpty else { return nil }
-        return PercussionData(instrument: instrument, intro: pattern(layout.intro), parts: parts,
+        let aligned = parts.map { $0 ?? PercussionPart(main: rest) }
+        return PercussionData(instrument: instrument, intro: pattern(layout.intro), parts: aligned,
                               transition: pattern(layout.transition), outro: pattern(layout.outro))
     }
 }

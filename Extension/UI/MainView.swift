@@ -9,6 +9,39 @@ enum Theme {
     static let lcdText = Color(red: 0.45, green: 1.0, blue: 0.72)
     static let accent = Color(red: 1.0, green: 0.62, blue: 0.18)
     static let dim = Color.white.opacity(0.55)
+
+    #if os(iOS)
+    /// Apple's minimum touch target (44 × 44 pt). On the Mac (pointer) controls stay compact.
+    static let touch: CGFloat = 44
+    #else
+    static let touch: CGFloat = 0
+    #endif
+
+    /// A small fixed font size (9–11 pt), 2 pt larger on iOS: readable from a metre away on stage.
+    static func small(_ size: CGFloat) -> CGFloat {
+        #if os(iOS)
+        size + 2
+        #else
+        size
+        #endif
+    }
+}
+
+extension View {
+    /// A menu's label for VoiceOver: one element with the choice as its value (otherwise the Mac lists its
+    /// icon and its text as two menu buttons). The name is for iOS; the Mac reads the value and the help.
+    func menuAccessibility(_ name: String, value: String) -> some View {
+        accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value)
+    }
+
+    /// iOS: at least 44 × 44 pt to tap, the look unchanged (the extra is transparent). macOS: unchanged.
+    @ViewBuilder func touchTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: Theme.touch, minHeight: Theme.touch).contentShape(Rectangle())
+        #else
+        self
+        #endif
+    }
 }
 
 /// The plugin's version and build time, shown in the UI (to see which build a host loaded).
@@ -48,21 +81,37 @@ struct MainView: View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
             Group {
-                if compact {
-                    VStack(spacing: 10) {
-                        PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
-                        SongBrowser(model: model, onImport: { model.showImporter = true })
-                    }
+                if let editor = model.kitEditor {
+                    // The Kit Editor too takes PedalBeat's place in the window; Back returns.
+                    KitEditorView(editor: editor, model: model)
+                        .padding(-12)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if let mixer = model.songMixer {
+                    // Mix Song takes PedalBeat's place in the window, like the app's Audio Mixer; Back returns.
+                    SongMixerView(mixer: mixer, model: model)
+                        .padding(-12)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if geo.size.height < MiniView.maxHeight {
+                    MiniView(model: model)
+                } else if model.liveView {
+                    LiveView(model: model, compact: compact, showHelp: $showHelp)
+                } else if compact {
+                    SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true })
                 } else {
                     HStack(spacing: 12) {
                         SongBrowser(model: model, onImport: { model.showImporter = true })
                             .frame(width: min(320, geo.size.width * 0.34))
-                        PedalPanel(model: model, showHelp: $showHelp, onImport: { model.showImporter = true })
+                        SetupPanel(model: model, showHelp: $showHelp, compact: false, onImport: { model.showImporter = true })
                     }
                 }
             }
             .padding(12)
+            .animation(.easeInOut(duration: 0.2), value: model.songMixer?.id)
+            .animation(.easeInOut(duration: 0.2), value: model.kitEditor?.id)
         }
+        // The on-screen keyboard mustn't change the layout: on an iPad in landscape it left less than MiniView's
+        // height, MiniView replaced the song list, and the New Setlist dialog typed into went with it.
+        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .bottomTrailing) {
             Text(BuildInfo.label)
                 .font(.system(size: 9, design: .monospaced))
@@ -72,7 +121,7 @@ struct MainView: View {
         }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .pedalBeatKit, .folder],
+        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 model.importAny(urls) { pendingURLs = $0; askImportMode = true }
@@ -91,7 +140,37 @@ struct MainView: View {
         .sheet(isPresented: $model.showKitManager) { KitManagerView(model: model) }
         .sheet(isPresented: $model.showMIDISettings) { MIDISettingsView(model: model) }
         .sheet(item: $model.songEditor) { SongEditorView(editor: $0, model: model) }
-        .sheet(item: $model.songMixer) { SongMixerView(mixer: $0, model: model) }
+        .task {
+            // PEDALBEAT_OPEN_SONG_MIXER=1 (environment, plug-in in the app's process) opens Mix Song, for tests.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_SONG_MIXER"] != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if let s = model.currentSong { model.mixSong(s) }
+        }
+        .task {
+            // PEDALBEAT_SHOW=live / bass / play, combined with commas (environment, plug-in in the app's process): the Live view and / or
+            // a running beat after launch, for screenshots.
+            guard let show = ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"] else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if show.contains("live") { model.liveView = true }
+            if show.contains("bass") { model.set(.bassOn, 1); model.set(.bassFollow, 1); model.pullParameters(); model.setupTab = .bass }
+            if show.contains("play") { model.engine.send(.start) }
+        }
+        .task {
+            // PEDALBEAT_OPEN_KIT_EDITOR=1 (environment, plug-in in the app's process) opens the Kit Editor, for tests.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_KIT_EDITOR"] != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            model.editKit()
+        }
+        .task {
+            // PEDALBEAT_TEST_DOWNLOAD=<kit id>[,<kit id>…] downloads those kits after launch, for tests.
+            guard let ids = ProcessInfo.processInfo.environment["PEDALBEAT_TEST_DOWNLOAD"] else { return }
+            try? await Task.sleep(for: .seconds(3))
+            await model.loadKitCatalog()
+            for id in ids.split(separator: ",") {
+                if id == "solitito" { SolititoDownload.start() }   // the chord model (SolititoModel)
+                if let item = model.kitCatalog.first(where: { $0.id == id }) { model.downloadKit(item) }
+            }
+        }
         .alert(model.importMessage ?? "", isPresented: Binding(get: { model.importMessage != nil },
                                                                set: { if !$0 { model.importMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -105,7 +184,7 @@ struct MainView: View {
         for p in providers {
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
-                if let url, ["mid", "midi", "smf", "pbkit"].contains(url.pathExtension.lowercased())
+                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp"].contains(url.pathExtension.lowercased())
                     || PedalViewModel.isDirectory(url) {
                     lock.lock(); urls.append(url); lock.unlock()
                 }
@@ -127,17 +206,19 @@ struct SongBrowser: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Picker("", selection: $model.browserMode) {
+            Picker("Song List", selection: $model.browserMode) {
                 Label("Beats", systemImage: "square.grid.2x2").tag(PedalViewModel.BrowserMode.beats)
                 Label("Songs", systemImage: "music.note.list").tag(PedalViewModel.BrowserMode.songs)
+                Label("Setlist", systemImage: "list.number").tag(PedalViewModel.BrowserMode.setlist)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("Beats: browse grooves by style. Songs: find a popular song and load a matching beat at its tempo.")
+            .help("Beats: browse grooves by style. Songs: find a popular song and load a matching beat at its tempo. Setlist: your song order for a gig.")
 
             switch model.browserMode {
             case .beats: BeatsTab(model: model)
             case .songs: SongsTab(model: model)
+            case .setlist: SetlistTab(model: model)
             }
 
             Button(action: onImport) {
@@ -150,7 +231,7 @@ struct SongBrowser: View {
             }
             .buttonStyle(PanelButtonStyle())
             .disabled(model.importing)
-            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder or a .pbkit kit. You can also drag them here.")
+            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder, a .pbkit kit or a .pbcp song pack. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
         }
         .padding(10)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
@@ -162,13 +243,15 @@ struct SearchField: View {
     @Binding var text: String
     var body: some View {
         HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim).accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").touchTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .accessibilityLabel("Clear search")
             }
         }
         .padding(8)
@@ -200,6 +283,7 @@ struct BeatsTab: View {
                                 Text("\(songs.count)").font(.caption).foregroundStyle(Theme.dim)
                             }
                             .padding(.vertical, 7).padding(.horizontal, 6)
+                            .frame(minHeight: Theme.touch)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -214,7 +298,9 @@ struct BeatsTab: View {
                                         edited: model.isEditedFactorySong(song), percussion: model.percussion(for: song))
                                     .id(song.id)
                                     .onTapGesture { model.select(song) }
+                                    .accessibilityAction { model.select(song) }
                                     .contextMenu {
+                                        AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
                                         Button("Mix Song…") { model.mixSong(song) }
                                         if model.isEditedFactorySong(song) {
@@ -258,9 +344,10 @@ struct SongsTab: View {
             SearchField(prompt: "Song title or artist", text: $model.songSearch)
             Menu {
                 Picker("Version", selection: $model.songSource) {
-                    Text("bb and MIDI").tag(PedalViewModel.SongVersion?.none)
+                    Text("All versions").tag(PedalViewModel.SongVersion?.none)
                     Text("bb only").tag(PedalViewModel.SongVersion?.some(.bb))
                     Text("MIDI only").tag(PedalViewModel.SongVersion?.some(.midi))
+                    Text("Own only").tag(PedalViewModel.SongVersion?.some(.own))
                 }
                 .pickerStyle(.inline)
                 Divider()
@@ -280,19 +367,23 @@ struct SongsTab: View {
                 Image(systemName: model.songGenre == nil && model.songSource == nil
                   ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .foregroundStyle(model.songGenre == nil && model.songSource == nil ? Theme.dim : Theme.accent)
+                    .touchTarget()
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Filter by version and genre")
+            .accessibilityLabel("Filter by version and genre")
 
             Button { pickArtist = true } label: {
                 Image(systemName: model.songArtist == nil ? "person" : "person.fill")
                     .foregroundStyle(model.songArtist == nil ? Theme.dim : Theme.accent)
+                    .touchTarget()
             }
             .buttonStyle(.plain)
             .help("Filter by artist")
+            .accessibilityLabel("Filter by artist")
             .sheet(isPresented: $pickArtist) {
                 ArtistFilterView(artists: model.songFilterArtists, selected: model.songArtist) { artist in
                     model.songArtist = artist
@@ -304,7 +395,7 @@ struct SongsTab: View {
             Text(summary(matches.count)).font(.caption).foregroundStyle(Theme.dim)
             Spacer()
             if let a = model.songArtist {
-                Button { model.songArtist = nil } label: { Label(a, systemImage: "xmark").font(.caption).lineLimit(1) }
+                Button { model.songArtist = nil } label: { Label(a, systemImage: "xmark").font(.caption).lineLimit(1).touchTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.accent)
             }
             if let g = model.songGenre {
@@ -330,6 +421,10 @@ struct SongsTab: View {
                                      selected: model.loadedRow == row)
                             .id(row.id)
                             .onTapGesture { model.load(row) }
+                            .accessibilityAction { model.load(row) }
+                            .contextMenu {
+                                AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: row))
+                            }
                     }
                     if matches.isEmpty {
                         Text("No songs match.").font(.callout).foregroundStyle(Theme.dim)
@@ -383,6 +478,7 @@ private struct ArtistFilterView: View {
                     if selected == nil { Image(systemName: "checkmark") }
                 }
                 .padding(.vertical, 6).padding(.horizontal, 8)
+                .frame(minHeight: Theme.touch)
                 .background(selected == nil ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -399,6 +495,7 @@ private struct ArtistFilterView: View {
                                 if selected == name { Image(systemName: "checkmark") }
                             }
                             .padding(.vertical, 6).padding(.horizontal, 8)
+                            .frame(minHeight: Theme.touch)
                             .background(selected == name ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                         }
@@ -440,7 +537,7 @@ struct SongIndexRow: View {
                     if !entry.artist.isEmpty { Text(entry.artist).lineLimit(1) }
                     Text("·")
                     VersionBadge(version: version)
-                    Text(version == .midi ? "original drums" : beatName)
+                    Text(detail)
                         .foregroundStyle(version == .similar ? Theme.dim : Theme.lcdText.opacity(0.8))
                         .lineLimit(1)
                 }
@@ -449,7 +546,7 @@ struct SongIndexRow: View {
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 0) {
                 Text("\(Int(entry.bpm))").font(.callout.monospacedDigit())
-                Text("BPM").font(.system(size: 9)).foregroundStyle(Theme.dim)
+                Text("BPM").font(.system(size: Theme.small(9))).foregroundStyle(Theme.dim)
             }
             .frame(width: 34, alignment: .trailing)
         }
@@ -460,6 +557,17 @@ struct SongIndexRow: View {
         }
         .contentShape(Rectangle())
         .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .own ? "own version" : detail), \(Int(entry.bpm)) BPM")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var detail: String {
+        switch version {
+        case .midi: "original drums"
+        case .own: "own song"
+        default: beatName
+        }
     }
 
     private var help: String {
@@ -468,16 +576,17 @@ struct SongIndexRow: View {
         case .bb: return "\(song): bb beat “\(beatName)” with the song's bass and percussion, at \(Int(entry.bpm)) BPM"
         case .midi: return "\(song): the song's own drums, bass and percussion from its MIDI file, at \(Int(entry.bpm)) BPM"
         case .similar: return "\(song): similar groove \(entry.target.label) at \(Int(entry.bpm)) BPM (no bb or MIDI version)"
+        case .own: return "\(song): your own version, its drums, bass and percussion, at \(Int(entry.bpm)) BPM"
         }
     }
 }
 
-/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums) or ≈ (similar groove).
+/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums), OWN (the user's own version) or ≈ (similar groove).
 private struct VersionBadge: View {
     let version: PedalViewModel.SongVersion
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .bold, design: .monospaced))
+            .font(.system(size: Theme.small(9), weight: .bold, design: .monospaced))
             .padding(.horizontal, 4).padding(.vertical, 1)
             .foregroundStyle(version == .similar ? Theme.dim : Theme.accent)
             .overlay(RoundedRectangle(cornerRadius: 3).stroke(version == .similar ? Theme.dim : Theme.accent, lineWidth: 0.5))
@@ -487,6 +596,7 @@ private struct VersionBadge: View {
         case .bb: "BB"
         case .midi: "MIDI"
         case .similar: "≈"
+        case .own: "OWN"
         }
     }
 }
@@ -544,37 +654,21 @@ struct SongRow: View {
             if selected { RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3).padding(.vertical, 4) }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var accessibilityText: String {
+        var parts = [song.name.components(separatedBy: " · ").last ?? song.name, song.timeSignature, "\(Int(song.tempo)) BPM"]
+        if song.hasBass { parts.append("with bass") }
+        if !percussion.isEmpty { parts.append("with " + percussion.map { $0.name.lowercased() }.joined(separator: ", ")) }
+        if edited { parts.append("edited") }
+        return parts.joined(separator: ", ")
     }
 }
 
 // MARK: - Pedal panel
-
-struct PedalPanel: View {
-    @ObservedObject var model: PedalViewModel
-    @Binding var showHelp: Bool
-    var onImport: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
-                StatusDisplay(model: model, status: model.engine.status)
-            }
-            ControlsRow(model: model)
-            HStack(alignment: .center, spacing: 16) {
-                SideButtons(model: model)
-                PedalButton(model: model)
-                    .frame(maxWidth: 260)
-                TempoBlock(model: model)
-            }
-            .frame(maxHeight: .infinity)
-            MixRow(model: model, showHelp: $showHelp)
-            BassSection(bass: model.bass, model: model)
-            PercussionSection(model: model)
-        }
-        .padding(12)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
 
 struct StatusDisplay: View {
     @ObservedObject var model: PedalViewModel
@@ -590,12 +684,7 @@ struct StatusDisplay: View {
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Spacer()
-                Text(status.state == .fill && status.fillCount > 1
-                     ? "\(status.state.label) \(status.fillNumber)/\(status.fillCount)" : status.state.label)
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(stateColor.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(stateColor)
+                StateBadge(status: status)
             }
             HStack(spacing: 10) {
                 if let e = model.loadedEntry, shown?.id == model.selectedSong {
@@ -613,12 +702,7 @@ struct StatusDisplay: View {
             }
             .opacity(0.8)
             HStack(spacing: 6) {
-                ForEach(0..<max(status.beatsPerBar, 1), id: \.self) { b in
-                    let lit = status.state != .stopped && status.state != .paused && b == status.beat
-                    Circle()
-                        .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
-                        .frame(width: 14, height: 14)
-                }
+                BeatDots(status: status, size: 14, spacing: 6)
                 Spacer()
                 if status.bassFollow {
                     Text("FOLLOW \(status.followChord)")
@@ -627,26 +711,26 @@ struct StatusDisplay: View {
                     let input = model.au.inputStatus
                     if status.guitarLevel > 0.02 {
                         Text(input.source == .trackInput ? "GTR · IN" : "GTR · SC")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .font(.system(size: Theme.small(11), weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .help(input.source == .trackInput
                                   ? "Bass Follow hears this track's own audio."
                                   : "Bass Follow hears the Side Chain.")
-                        LevelMeter(level: status.guitarLevel).frame(width: 40, height: 8)
+                        LevelMeter(level: status.guitarLevel, label: "Guitar level").frame(width: 40, height: 8)
                     } else {
-                        Text(status.state == .stopped ? "tap PEDAL · Side Chain → Guitar track" : noGuitarHint(input))
-                            .font(.system(size: 11, design: .monospaced))
+                        Text(noGuitarHint(input))
+                            .font(.system(size: Theme.small(11), design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .help("Bass Follow needs guitar audio. Either put PedalBeat Drums FX on the Guitar track, or set the plugin Side Chain menu to that track (e.g. Audio 1), not to the PedalBeat track.")
+                            .help("Bass Follow needs guitar audio or MIDI chord notes. The check under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
                     }
                 }
                 if status.state != .stopped {
                     Text("BAR \(status.bar + 1)/\(max(status.barsInPattern, 1))")
                         .font(.system(size: 13, design: .monospaced))
                 }
-                LevelMeter(level: status.level).frame(width: 60, height: 8)
+                LevelMeter(level: status.level, label: "Output level").frame(width: 60, height: 8)
             }
             PartSelector(model: model, status: status)
         }
@@ -656,21 +740,11 @@ struct StatusDisplay: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lcdText.opacity(0.18)))
     }
 
-    private var stateColor: Color {
-        switch status.state {
-        case .stopped: Theme.dim
-        case .paused: .yellow
-        case .fill, .transition: Theme.accent
-        case .outro: .pink
-        default: Theme.lcdText
-        }
-    }
-
     private func noGuitarHint(_ input: InputStatus) -> String {
         switch input.sideChainResult {
-        case nil: "no GTR · host sends no audio input"
+        case nil: "no GTR · host sends no audio"
         case noErr?: "no GTR · Side Chain silent"
-        default: "no GTR · Side Chain → Guitar track (not this track)"
+        default: "no GTR · no Side Chain"
         }
     }
 
@@ -681,8 +755,32 @@ struct StatusDisplay: View {
     }
 }
 
+/// The beats of the bar, the current one lit (the one accented). VoiceOver: "Beat 2 of 4".
+struct BeatDots: View {
+    let status: EngineStatus
+    var size: CGFloat = 14
+    var spacing: CGFloat = 6
+
+    var body: some View {
+        let count = max(status.beatsPerBar, 1)
+        let running = status.state != .stopped && status.state != .paused
+        HStack(spacing: spacing) {
+            ForEach(0..<count, id: \.self) { b in
+                let lit = running && b == status.beat
+                Circle()
+                    .fill(lit ? (b == 0 ? Theme.accent : Theme.lcdText) : Theme.lcdText.opacity(0.15))
+                    .frame(width: size, height: size)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Beat")
+        .accessibilityValue(running ? "\(status.beat + 1) of \(count)" : "\(count) beats per bar")
+    }
+}
+
 struct LevelMeter: View {
     let level: Float
+    var label = "Level"
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -691,6 +789,9 @@ struct LevelMeter: View {
                     .frame(width: g.size.width * CGFloat(min(level, 1)))
             }
         }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(level > 0.0005 ? "\(Int((20 * log10(Double(level))).rounded())) dB" : "silent")
     }
 }
 
@@ -700,17 +801,19 @@ struct PartSelector: View {
     var body: some View {
         let count = status.state == .stopped ? (model.currentSong?.partCount ?? 1) : max(status.partCount, 1)
         HStack(spacing: 6) {
-            Text("PARTS").font(.system(size: 11, weight: .bold, design: .monospaced)).opacity(0.6)
+            Text("PARTS").font(.system(size: Theme.small(11), weight: .bold, design: .monospaced)).opacity(0.6)
             ForEach(0..<count, id: \.self) { i in
                 let active = status.state != .stopped && status.part == i
                 Button { model.gotoPart(i) } label: {
                     Text("\(i + 1)")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .frame(width: 34, height: 24)
+                        .font(.system(size: Theme.touch > 0 ? 17 : 14, weight: .bold, design: .monospaced))
+                        .frame(width: max(34, Theme.touch), height: Theme.touch > 0 ? 36 : 24)
                         .background(active ? Theme.lcdText : Theme.lcdText.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
                         .foregroundStyle(active ? Theme.lcd : Theme.lcdText)
+                        .touchTarget()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Part \(i + 1)\(active ? ", playing" : "")")
                 .help("Transition to part \(i + 1)")
             }
             Spacer()
@@ -718,67 +821,125 @@ struct PartSelector: View {
     }
 }
 
-struct ControlsRow: View {
+/// Setup's top row: the view (Live) on the left, Settings and Help on the right.
+struct SetupTopBar: View {
     @ObservedObject var model: PedalViewModel
+    @Binding var showHelp: Bool
+
     var body: some View {
         HStack(spacing: 8) {
-            Button { model.step(-1) } label: { Image(systemName: "backward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Previous song")
-            Button { model.step(1) } label: { Image(systemName: "forward.end.fill") }
-                .buttonStyle(PanelButtonStyle()).help("Next song")
+            Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
+                .buttonStyle(PanelButtonStyle(highlight: true, large: true))
+                .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
             Spacer()
-            if let s = model.currentSong {
-                Button { model.editSong(s) } label: { Label("Edit Song", systemImage: "square.and.pencil") }
-                    .buttonStyle(PanelButtonStyle())
-                    .help("Choose which file plays as intro, groove, fills, transition and ending")
-                Button { model.mixSong(s) } label: { Label("Mix Song", systemImage: "slider.vertical.3") }
-                    .buttonStyle(PanelButtonStyle())
-                    .help("Open the mixer for this song — per-voice levels, stored with the song")
-            }
-            KitMenu(model: model)
+            MasterVolume(model: model)
+            SettingsButtons(model: model, showHelp: $showHelp)
         }
     }
 }
 
+/// Settings (gear) and Help (?), at the top of Setup and Live: icon and text, icons only when narrow.
+struct SettingsButtons: View {
+    @ObservedObject var model: PedalViewModel
+    @Binding var showHelp: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            buttons(text: true)
+            buttons(text: false)
+        }
+    }
+
+    private func buttons(text: Bool) -> some View {
+        HStack(spacing: 6) {
+            Button { model.showMIDISettings = true } label: { TopLabel("Settings", "gearshape.fill", text: text) }
+                .help("Settings: host tempo and transport, pedals and MIDI (Learn), MIDI out")
+                .accessibilityLabel("Settings")
+            Button { showHelp = true } label: { TopLabel("Help", "questionmark.circle.fill", text: text) }
+                .help("How the pedal, MIDI and Bass Follow work")
+                .accessibilityLabel("Help")
+        }
+        .buttonStyle(PanelButtonStyle(large: true))
+        .fixedSize()
+    }
+}
+
+/// A top-row button's label: icon and text, or the icon alone where the row is narrow.
+struct TopLabel: View {
+    let title: String
+    let symbol: String
+    var text = true
+    init(_ title: String, _ symbol: String, text: Bool = true) {
+        self.title = title; self.symbol = symbol; self.text = text
+    }
+
+    var body: some View {
+        if text { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
+    }
+}
+
 extension UTType {
+    /// Cakewalk SONAR / Cakewalk by BandLab project: its MIDI is imported (`CWP2MIDI`). A hidden feature: the
+    /// picker and drag and drop take it, the UI doesn't mention it.
+    static let cakewalkProject = UTType(filenameExtension: "cwp", conformingTo: .data) ?? .data
+
     /// PedalBeat drum kit (.pbkit): a CAF file with an embedded kit manifest.
     static let pedalBeatKit = UTType(exportedAs: "com.pedalbeat.kit", conformingTo: .data)
+    /// PedalBeat song pack (.pbcp): songs with their bass and percussion (`ContentPack`).
+    static let pedalBeatSongPack = UTType(exportedAs: "com.pedalbeat.songpack", conformingTo: .data)
 }
 
 struct KitMenu: View {
     @ObservedObject var model: PedalViewModel
     var body: some View {
         Menu {
-            Section("Synthesized") {
-                ForEach(0..<Kits.all.count, id: \.self) { i in kitButton(i, Kits.names[i]) }
-            }
-            let drumKits = model.sampleKits.filter { !$0.manifest.isPercussionOnly }
-            if !drumKits.isEmpty {
-                Section("Sampled") {
-                    ForEach(drumKits, id: \.id) { k in
-                        if let idx = model.sampleKits.firstIndex(where: { $0.id == k.id }) {
-                            kitButton(Kits.all.count + idx, k.name)
-                        }
-                    }
+            let drumKits = model.sampleKits.filter { $0.manifest.isDrumKit }
+            // Synthesized kits are off for now (`Kits.offered`); they show only while no sampled drum kit is there.
+            if Kits.offered || drumKits.isEmpty {
+                Section("Synthesized") {
+                    ForEach(0..<Kits.all.count, id: \.self) { i in kitButton(i, Kits.names[i]) }
                 }
             }
+            // Your own kits (made in the Kit Editor) first, then the ones on this device (built in, downloaded,
+            // installed or imported), then the ones to download.
+            let own = drumKits.filter(\.isOwnKit)
+            let installed = drumKits.filter { !$0.isOwnKit }
+            if !own.isEmpty {
+                Section("My Kits") {
+                    ForEach(own, id: \.id) { k in sampledButton(k) }
+                }
+            }
+            if !installed.isEmpty {
+                Section("Installed") {
+                    ForEach(installed, id: \.id) { k in sampledButton(k) }
+                }
+            }
+            KitDownloadSection(model: model, bass: false)
             Divider()
             if let s = model.currentSong {
                 Button { model.mixSong(s) } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
             }
+            Button { model.editKit() } label: { Label("Edit Kit…", systemImage: "slider.horizontal.2.square") }
+                .disabled(!model.canEditKit)
             Button { model.showImporter = true } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
             Button { model.showKitManager = true } label: { Label("Manage Kits…", systemImage: "info.circle") }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "circle.grid.cross")
                 Text(model.kitName).lineLimit(1)
-                if model.kitLoading { ProgressView().controlSize(.small) }
+                if let p = model.downloadProgress(bass: false) {
+                    Text("\(Int(p * 100)) %").font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                } else if model.kitLoading {
+                    ProgressView().controlSize(.small)
+                }
             }
+            .menuAccessibility("Drum kit", value: model.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
         .frame(maxWidth: 200)
-        .help("Drum kit. Sampled kits are imported from .pbkit files.")
+        .help("Drum kit: your own kits, the installed ones, and more to download under Get More Kits.")
+        .task { await model.loadKitCatalog() }
     }
 
     private func kitButton(_ index: Int, _ name: String) -> some View {
@@ -786,6 +947,17 @@ struct KitMenu: View {
             if index == model.kit { Label(name, systemImage: "checkmark") } else { Text(name) }
         }
     }
+
+    @ViewBuilder private func sampledButton(_ k: KitManager.Installed) -> some View {
+        if let idx = model.sampleKits.firstIndex(where: { $0.id == k.id }) {
+            kitButton(Kits.all.count + idx, k.name)
+        }
+    }
+}
+
+extension KitManager.Installed {
+    /// A kit made in the Kit Editor (`KitEditor`: id "user.…", with the user's kits).
+    var isOwnKit: Bool { removable && id.hasPrefix("user.") }
 }
 
 /// Mix Song session — mirrors `SongEditor` as the sheet identity for Mix Song.
@@ -807,45 +979,49 @@ final class SongMixer: Identifiable {
 struct SongMixerView: View {
     let mixer: SongMixer
     @ObservedObject var model: PedalViewModel
-    @Environment(\.dismiss) private var dismiss
+    /// The faders take the height the window gives them.
+    @State private var faderHeight: CGFloat = 220
 
     private let stripWidth: CGFloat = 78
-    private let faderHeight: CGFloat = 220
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                Button { model.songMixer = nil } label: {
+                    Label("Back", systemImage: "chevron.left")
+                        .font(.headline)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Back to PedalBeat")
                 Text("Mix Song").font(.title2.bold())
                 Text(mixer.name)
                     .font(.title3)
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
+                CardHelpButton(topic: "Mix Song") { CardHelpText(help: help) }
                 Spacer()
                 Text(model.kitName)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Theme.panelHi, in: Capsule())
-                if showsBass { BassKitMenu(bass: model.bass) }
+                if showsBass { BassKitMenu(bass: model.bass, model: model) }
+                Button("Edit Kit…") {
+                    model.songMixer = nil
+                    model.editKit()
+                }
+                .buttonStyle(PanelButtonStyle())
+                .disabled(!model.canEditKit)
+                .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
                 Button("Reset") { model.resetMixGains() }
                     .buttonStyle(PanelButtonStyle())
                     .help("All faders back to 0 dB for this song")
-                Button("Done") {
-                    model.songMixer = nil
-                    dismiss()
-                }
-                .buttonStyle(PanelButtonStyle(highlight: true))
-                .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
             .background(Theme.panel)
-
-            Text(mixerNote)
-                .font(.caption)
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
 
             TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
                 ScrollView(.horizontal, showsIndicators: true) {
@@ -899,13 +1075,17 @@ struct SongMixerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                // The strip's parts around the fader (bus, dB, level, mute, name) and the padding take ~200 pt.
+                faderHeight = min(max(h - 210, 140), 520)
+            }
             .background(
                 LinearGradient(
                     colors: [Color(red: 0.09, green: 0.095, blue: 0.11), Color(red: 0.05, green: 0.055, blue: 0.065)],
                     startPoint: .top, endPoint: .bottom)
             )
         }
-        .frame(minWidth: 980, idealWidth: 1100, minHeight: 520, idealHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
     }
@@ -918,14 +1098,21 @@ struct SongMixerView: View {
         return MixerOutputSwitch(bus: bus, own: model.isOwnOutput(bus)) { model.setOwnOutput(bus, $0) }
     }
 
-    private var mixerNote: String {
-        var base = "Levels for the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song."
+    /// Behind the "?" next to the title.
+    private var help: CardHelp {
+        var items: [(lead: String, text: LocalizedStringKey)] = [
+            ("Levels", "The levels of the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song."),
+            ("Reset", "All faders back to 0 dB for this song."),
+        ]
         if model.hasOwnOutputs {
-            base += " PedalBeat has three outputs: Main (the drums), Percussion and Bass. Main / Own: Percussion or Bass on its own output leaves Main and plays only on its output, for plugins of its own (in a DAW on that output's channel, in the PedalBeat app under Plugins). In Logic: PedalBeat Drums › Multi-Output; Percussion is on outputs 3–4, Bass on 5–6 (the + on the channel strip adds them)."
+            items.append(("Main / Own", "PedalBeat has three outputs: Main (the drums), Percussion and Bass. **Own** puts Percussion or Bass on its own output only, for plugins of its own: in a DAW on that output's channel, in the PedalBeat app in its Audio Mixer."))
+            items.append(("In Logic", "PedalBeat Drums › Multi-Output; Percussion is on outputs 3–4, Bass on 5–6 (the + on the channel strip adds them)."))
         }
-        if !mixer.hasBass { return base }
-        return model.bass.isOn ? base + " Bass: level, mute, meter, multi-out."
-                               : base + " Bass is off in the Bass section — turn it on there to mix the bass bus."
+        if mixer.hasBass {
+            items.append(("Bass", model.bass.isOn ? "Level, mute, meter and its own output."
+                                                  : "Bass is off in the Bass section: turn it on there to mix the bass."))
+        }
+        return CardHelp(title: "Mix Song", items: items)
     }
 
     private func shortName(_ drum: Drum) -> String {
@@ -974,6 +1161,8 @@ struct MixerOutputButton: View {
                 .background(output.own ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(output.bus.displayName) output")
+        .accessibilityValue(output.own ? "own output" : "main mix")
         .help(output.own
               ? "\(output.bus.displayName) plays only on its own output \"\(output.bus.displayName)\" (not in the main mix). Click for the main mix."
               : "\(output.bus.displayName) plays in the main mix. Click to put it on its own output \"\(output.bus.displayName)\" for plugins.")
@@ -1021,7 +1210,8 @@ struct MixerChannelStrip: View {
             HStack(alignment: .bottom, spacing: 6) {
                 ChannelLevelMeter(level: level, height: faderHeight)
                     .frame(width: 12, height: faderHeight)
-                VerticalFader(value: $gain, range: gainRange, height: faderHeight)
+                VerticalFader(value: $gain, range: gainRange, height: faderHeight,
+                              accessibilityName: "\(title) level", accessibilityText: muted ? "muted" : "\(gainDbText) dB")
                     .frame(width: 36, height: faderHeight)
                     .opacity(muted ? 0.45 : 1)
             }
@@ -1043,6 +1233,7 @@ struct MixerChannelStrip: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(muted ? Theme.accent : Theme.dim)
                 .help(muted ? "Unmute" : "Mute")
+                .accessibilityLabel(muted ? "Unmute \(title)" : "Mute \(title)")
             }
 
             Text(title)
@@ -1103,6 +1294,9 @@ struct VerticalFader: View {
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...2
     var height: CGFloat = 220
+    /// For VoiceOver: what it sets (the channel) and its value as shown.
+    var accessibilityName = "Level"
+    var accessibilityText = ""
 
     private var span: Double { range.upperBound - range.lowerBound }
 
@@ -1172,6 +1366,17 @@ struct VerticalFader: View {
         }
         .frame(height: height)
         .help("Drag to set level · double-tap for 0 dB")
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(accessibilityText)
+        .accessibilityAdjustableAction { direction in
+            let step = span / 40
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -1209,6 +1414,7 @@ struct KitManagerView: View {
                                 Spacer()
                                 if k.removable {
                                     Button(role: .destructive) { model.removeKit(k) } label: { Image(systemName: "trash") }
+                                        .accessibilityLabel("Remove \(k.name)")
                                         .buttonStyle(.borderless)
                                         .help("Remove this kit")
                                 } else {
@@ -1241,24 +1447,11 @@ struct KitManagerView: View {
     }
 }
 
-struct SideButtons: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        VStack(spacing: 8) {
-            Button { model.send(.startStop) } label: { Label("Start / Stop", systemImage: "playpause.fill").frame(maxWidth: .infinity) }
-            Button { model.send(.pauseResume) } label: { Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity) }
-            Button { model.send(.transition) } label: { Label("Next Part", systemImage: "arrow.right.to.line").frame(maxWidth: .infinity) }
-            Button { model.send(.outro) } label: { Label("Outro", systemImage: "flag.checkered").frame(maxWidth: .infinity) }
-            Button { model.send(.accent) } label: { Label("Accent", systemImage: "burst.fill").frame(maxWidth: .infinity) }
-        }
-        .buttonStyle(PanelButtonStyle())
-        .frame(width: 150)
-    }
-}
-
 /// The big footswitch: tap = start / fill / resume, hold = transition, double tap = outro.
 struct PedalButton: View {
     @ObservedObject var model: PedalViewModel
+    /// The Live view's pedal: larger symbol and labels.
+    var large = false
     @State private var pressed = false
     @State private var pressStart: Date?
     @State private var holdFired = false
@@ -1272,12 +1465,19 @@ struct PedalButton: View {
                 .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 4))
                 .overlay(Circle().inset(by: 10).stroke(Color.white.opacity(0.12), lineWidth: 2))
                 .shadow(color: .black.opacity(0.6), radius: pressed ? 2 : 10, y: pressed ? 1 : 6)
-            VStack(spacing: 4) {
-                Image(systemName: "shoe.fill").font(.system(size: 28))
-                Text("PEDAL").font(.system(size: 15, weight: .heavy, design: .rounded))
-                Text("tap · hold · double").font(.system(size: 10, design: .rounded)).opacity(0.7)
+            VStack(spacing: large ? 6 : 4) {
+                Image(systemName: "shoe.fill").font(.system(size: large ? 40 : 28))
+                Text("PEDAL").font(.system(size: large ? 22 : 15, weight: .heavy, design: .rounded))
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    VStack(spacing: 1) {
+                        ForEach(hints, id: \.self) { Text($0) }
+                    }
+                    .font(.system(size: large ? 14 : 10, weight: .medium, design: .rounded))
+                    .opacity(0.75)
+                }
             }
             .foregroundStyle(.white.opacity(0.85))
+            .minimumScaleFactor(0.6)
         }
         .aspectRatio(1, contentMode: .fit)
         .scaleEffect(pressed ? 0.97 : 1)
@@ -1312,70 +1512,21 @@ struct PedalButton: View {
                     pressStart = nil
                 }
         )
+        // The drag gesture doesn't answer VoiceOver: activate = tap, the others as named actions.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Pedal")
+        .accessibilityHint(hints.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.send(.pedalTap) }
+        .accessibilityAction(named: "Next Part") { model.send(.cancelPending); model.send(.transition) }
+        .accessibilityAction(named: "Outro") { model.send(.outro) }
     }
-}
 
-struct TempoBlock: View {
-    @ObservedObject var model: PedalViewModel
-    var body: some View {
-        VStack(spacing: 8) {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                let eff = model.engine.status.effectiveTempo
-                VStack(spacing: 0) {
-                    Text("\(Int(eff.rounded()))")
-                        .font(.system(size: 40, weight: .bold, design: .monospaced))
-                    Text(model.hostSync ? "BPM · HOST" : "BPM").font(.caption.monospaced()).foregroundStyle(Theme.dim)
-                }
-            }
-            HStack(spacing: 6) {
-                Button { model.nudgeTempo(-1) } label: { Image(systemName: "minus").frame(maxWidth: .infinity) }
-                Button { model.nudgeTempo(1) } label: { Image(systemName: "plus").frame(maxWidth: .infinity) }
-            }
-            .buttonStyle(PanelButtonStyle())
-            Button { model.tapTempo() } label: { Text("TAP").bold().frame(maxWidth: .infinity) }
-                .buttonStyle(PanelButtonStyle(highlight: true))
-            Button { model.resetTempoToSong() } label: { Text("Song tempo").font(.caption).frame(maxWidth: .infinity) }
-                .buttonStyle(PanelButtonStyle())
-        }
-        .frame(width: 140)
-    }
-}
-
-struct MixRow: View {
-    @ObservedObject var model: PedalViewModel
-    @Binding var showHelp: Bool
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 14) {
-                LabeledSlider(title: "Volume", value: Binding(get: { model.volume }, set: { model.volume = $0; model.set(.volume, $0) }),
-                              range: 0...1.5, format: { "\(Int($0 * 100))%" })
-                LabeledSlider(title: "Swing", value: Binding(get: { model.swing }, set: { model.swing = $0; model.set(.swing, $0) }),
-                              range: 0...100, format: { "\(Int($0))%" })
-                LabeledSlider(title: "Humanize", value: Binding(get: { model.humanize }, set: { model.humanize = $0; model.set(.humanize, $0) }),
-                              range: 0...100, format: { "\(Int($0))%" })
-            }
-            HStack(spacing: 16) {
-                Toggle("Sync tempo to host", isOn: Binding(get: { model.hostSync }, set: { model.hostSync = $0; model.set(.hostSync, $0 ? 1 : 0) }))
-                    .help("PedalBeat follows Loopy / the DAW project tempo")
-                Toggle("MIDI Clock Out", isOn: Binding(get: { model.midiClockOut }, set: { model.midiClockOut = $0; model.set(.midiClockOut, $0 ? 1 : 0) }))
-                    .help("Send MIDI Clock so Loopy (or another app) can follow PedalBeat’s tempo. Turn Sync tempo to host off.")
-                Toggle("Start/stop with host", isOn: Binding(get: { model.followTransport }, set: { model.followTransport = $0; model.set(.followTransport, $0 ? 1 : 0) }))
-                Toggle("Random fills", isOn: Binding(get: { model.randomFills }, set: { model.randomFills = $0; model.set(.fillOrder, $0 ? 1 : 0) }))
-                    .help("Parts with several fills play them in order, or at random (never the same twice in a row)")
-                Spacer()
-                Button { model.showMIDISettings = true } label: { Label("MIDI Settings", systemImage: "pianokeys") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .help("Choose which pedal, key or button does what")
-                Button { showHelp = true } label: { Label("Help", systemImage: "questionmark.circle") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .help("Pedal and MIDI help")
-            }
-            .font(.caption)
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-        }
+    /// What the next press does (see `PedalHint`).
+    private var hints: [String] {
+        let status = model.engine.status
+        let parts = status.state == .stopped ? (model.currentSong?.partCount ?? 1) : status.partCount
+        return PedalHint.actions(state: status.state, partCount: parts)
     }
 }
 
@@ -1387,6 +1538,10 @@ struct PercussionSection: View {
         let here = model.currentPercussion
         VStack(alignment: .leading, spacing: 10) {
             PercussionHeader(model: model, here: here)
+            SummaryLine(text: model.percussionSummary, active: model.percOn && model.percussionPlays)
+                .help(here.isEmpty
+                      ? "Percussion parts play with the song of the same artist and title from an imported “drum_songs” folder."
+                      : "What plays with this song's drums")
             if model.percOn && !here.isEmpty {
                 PercussionPartsRow(model: model, here: here)
                 if here.contains(.shaker) && model.percInstruments[PercussionInstrument.shaker.rawValue] {
@@ -1414,9 +1569,7 @@ private struct PercussionHeader: View {
             .controlSize(.mini)
             .fixedSize()
             .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
-            if model.percOn {
-                PercussionSummary(here: here, auto: model.currentPercussionIsAuto, anyImported: model.hasPercussionImports)
-            }
+            .accessibilityLabel("Percussion")
             Spacer(minLength: 4)
             if model.percOn {
                 Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
@@ -1426,9 +1579,11 @@ private struct PercussionHeader: View {
                 .controlSize(.mini)
                 .fixedSize()
                 .help("Beats without percussion of their own play generated shaker, tambourine, maracas or clap, following their hi-hats and backbeats.")
+                .accessibilityLabel("Auto percussion")
                 PercKitMenu(model: model)
             }
             if model.hasPercussionImports { PercussionImportsMenu(model: model) }
+            CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
         }
     }
 }
@@ -1460,7 +1615,6 @@ private struct PercussionPartsRow: View {
 private struct ShakerStackPanel: View {
     @ObservedObject var model: PedalViewModel
     @State private var expanded = false
-    @State private var showingInfo = false
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1507,14 +1661,8 @@ private struct ShakerStackPanel: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } }
-                Button { showingInfo = true } label: { Image(systemName: "info.circle") }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Theme.dim)
-                    .accessibilityLabel("About the shaker settings")
-                    .help("What the shaker settings do")
-                    .popover(isPresented: $showingInfo) {
-                        ShakerStackInfo().presentationCompactAdaptation(.popover)
-                    }
+                Spacer(minLength: 4)
+                CardHelpButton(topic: "the shaker settings") { ShakerStackInfo() }
             }
         }
         .font(.caption)
@@ -1589,6 +1737,8 @@ private struct ShakerLaneRow: View {
                 }
                 .font(.caption)
                 .frame(width: 150, alignment: .leading)
+                .touchTarget()
+                .menuAccessibility("Shaker \(lane + 1) sound", value: source.name)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1596,11 +1746,12 @@ private struct ShakerLaneRow: View {
             .help("Sound of shaker \(lane + 1). Perc Kit = the shaker of the Percussion Kit; Virtuosity plays forward and back strokes.")
             if source != .off {
                 CompactSlider(value: Binding(get: { model.shakerLevels[lane] }, set: { model.setShakerLevel(lane, $0) }),
-                              range: 0...1.5, format: { "\(Int($0 * 100))%" })
+                              range: 0...1.5, format: { "\(Int($0 * 100))%" }, name: "Shaker \(lane + 1) level")
                     .frame(width: 150)
                 CompactSlider(value: Binding(get: { model.shakerPans[lane] }, set: { model.setShakerPan(lane, $0) }),
                               range: -1...1,
-                              format: { v in abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))" })
+                              format: { v in abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))" },
+                              name: "Shaker \(lane + 1) pan")
                     .frame(width: 130)
             } else {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
@@ -1615,10 +1766,15 @@ private struct CompactSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let format: (Double) -> String
+    /// For VoiceOver.
+    var name = ""
     var body: some View {
         HStack(spacing: 6) {
             Slider(value: $value, in: range).tint(Theme.accent).controlSize(.mini)
+                .accessibilityLabel(name)
+                .accessibilityValue(format(value))
             Text(format(value)).font(.caption.monospacedDigit()).frame(width: 36, alignment: .trailing)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -1645,28 +1801,13 @@ private struct PercKitMenu: View {
                 Text(model.percKit.name).lineLimit(1)
             }
             .font(.caption)
+            .touchTarget()
+            .menuAccessibility("Percussion kit", value: model.percKit.name)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
         .help("Sample kit for shaker, tambourine, clap and maracas layers. Drum Kit = same as the drums; FreePats and World are dedicated layer kits with real hand-perc samples.")
-    }
-}
-
-/// What the selected song has, or how to get percussion at all.
-private struct PercussionSummary: View {
-    let here: [PercussionInstrument]
-    let auto: Bool
-    let anyImported: Bool
-    var body: some View {
-        Text(here.isEmpty ? (anyImported ? "None for this song" : "Import shaker_songs, tambourine_songs or clap_songs, or switch on Auto")
-                          : (auto ? "Auto: " : "") + here.map(\.name).joined(separator: " · "))
-            .font(.caption2)
-            .foregroundStyle(here.isEmpty ? Theme.dim : Theme.lcdText.opacity(0.8))
-            .lineLimit(1)
-            .help(here.isEmpty
-                  ? "Percussion parts play with the song of the same artist and title from an imported “drum_songs” folder."
-                  : "This song plays these percussion parts with its drums")
     }
 }
 
@@ -1677,6 +1818,7 @@ private struct PercussionToggle: View {
         Toggle(instrument.name, isOn: Binding(get: { model.percInstruments[instrument.rawValue] },
                                               set: { model.setPercussion(instrument, on: $0) }))
             .help("Play the \(instrument.name.lowercased()) part")
+            .accessibilityLabel(instrument.name)
     }
 }
 
@@ -1694,7 +1836,8 @@ private struct PercussionImportsMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle").foregroundStyle(Theme.dim)
+            Image(systemName: "ellipsis.circle").foregroundStyle(Theme.dim).touchTarget()
+                .accessibilityLabel("Imported percussion parts")
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1718,17 +1861,23 @@ struct LabeledSlider: View {
                 Spacer()
                 Text(format(value)).font(.caption.monospacedDigit())
             }
+            .accessibilityHidden(true)
             Slider(value: $value, in: range).tint(Theme.accent)
+                .accessibilityLabel(title)
+                .accessibilityValue(format(value))
         }
     }
 }
 
 struct PanelButtonStyle: ButtonStyle {
     var highlight = false
+    /// The top rows of Setup and Live: a bigger target and text.
+    var large = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.medium))
-            .padding(.vertical, 8).padding(.horizontal, 10)
+            .font(large ? .system(size: 15, weight: .semibold) : .callout.weight(.medium))
+            .padding(.vertical, large ? 11 : 8).padding(.horizontal, large ? 14 : 10)
+            .frame(minHeight: large ? max(42, Theme.touch) : (Theme.touch > 0 ? Theme.touch : nil))
             .background((highlight ? Theme.accent.opacity(configuration.isPressed ? 0.6 : 0.85)
                          : Theme.panelHi.opacity(configuration.isPressed ? 0.6 : 1)),
                         in: RoundedRectangle(cornerRadius: 8))
@@ -1751,31 +1900,56 @@ struct HelpView: View {
             Text("Late presses (less than a beat left in the bar) are queued for the next bar, so fills always land on the downbeat.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Bass").font(.title3.bold())
-            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in MIDI Settings).")
+            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Percussion").font(.title3.bold())
             Text("A separate track like the bass: a song's own shaker, tambourine and clap. Import the folders shaker_songs, tambourine_songs and clap_songs (Artist / Title / Groove A.mid …); each part plays with the song of the same artist and title from drum_songs. The Percussion switch turns them all on or off, and each instrument has its own switch. The kit menu next to Auto picks the samples for those layers (Drum Kit, FreePats or World). Fills and transitions play the part's own fill if it has one, otherwise its groove keeps going.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack(spacing: 8) { Text("Bass Follow").font(.title3.bold()); BetaBadge() }
-            Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. MIDI chords (any channel except 10) also work.")
+            Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. Keyboard chords by MIDI also work (Settings › Keyboard Chords). The check under Bass Follow (Bass tab) shows what arrives, with How to Connect per host.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("MIDI Control (any channel)").font(.title3.bold())
-            Text("These are the defaults. To use your own pedal, key or button, open MIDI Settings and tap Learn.")
+            Text("These are the defaults. To use your own pedal, key or button, open Settings (the gear at the top) and tap Learn.")
                 .font(.callout).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                 ForEach(MIDIAction.allCases) { action in
                     GridRow { Text(MIDIMappings.default.triggers[action]?.title ?? "–"); Text(action.title) }
                 }
-                GridRow { Text("Program change"); Text("Select song by number (can be turned off)") }
+                GridRow { Text("Program change"); Text("Select song by number: in the setlist when one is on (can be turned off)") }
                 GridRow { Text("GM drum notes"); Text("Play the kit live (35–82)") }
                 GridRow { Text("Note 88"); Text("Brush sweep (sustained until the next sweep)") }
             }
             .font(.callout.monospaced())
-            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. Change the channels, or switch either off, in MIDI Settings › MIDI Out; Mute Drum Sound there keeps the notes but silences PedalBeat's own drums. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync tempo to host off).")
+            Text("MIDI Out sends every drum hit on channel 10 (GM notes; brush sweeps on note 88) to drive another drum module, and the bass line on channel 2 for a bass synth. Change the channels, or switch either off, in Settings › MIDI Out; Mute Drum Sound there keeps the notes but silences PedalBeat's own drums. With MIDI Clock Out on, Start/Stop/Continue and 24 PPQN clock leave the same port so Loopy Pro can follow PedalBeat’s tempo (turn Sync Tempo to Host off in Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             HStack { Spacer(); Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction) }
         }
         .padding(24)
         .frame(minWidth: 460)
+    }
+}
+
+/// After the installed kits: the catalog's kits not installed yet (`KitCatalog`), each with its size; picking one
+/// downloads, installs and selects it. "Get More Kits" in the Kit menu, "Get More Basses" in the Bass Kit menu.
+struct KitDownloadSection: View {
+    @ObservedObject var model: PedalViewModel
+    let bass: Bool
+
+    var body: some View {
+        let items = model.downloadableKits(bass: bass)
+        if !items.isEmpty {
+            Section(bass ? "Get More Basses" : "Get More Kits") {
+                ForEach(items) { item in
+                    Button { model.downloadKit(item) } label: {
+                        if let p = model.kitDownloads[item.id] {
+                            Label("\(item.name) · \(Int(p * 100)) %", systemImage: "arrow.down.circle.dotted")
+                        } else {
+                            Label("\(item.name) (\(item.sizeText))", systemImage: "arrow.down.circle")
+                        }
+                    }
+                    .disabled(model.kitDownloads[item.id] != nil)
+                }
+            }
+        }
     }
 }

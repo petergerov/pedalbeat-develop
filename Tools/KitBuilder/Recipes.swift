@@ -7,7 +7,86 @@ enum Recipes {
         body, bodyStomp, bodyHands, bodyChest, bodyStereo,
         // Slim kits for the Percussion-layer picker (shaker / tamb / clap / maracas only).
         layerFreepats,
+        // Sampled bass kits (the Bass sound menu; built into the plug-in).
+        uprightBass, jazzBass, electricBass, acousticBass,
     ]
+
+    // MARK: Bass kits (category "bass", sources in pedalbeat-data/bass-src, articulation programs from
+    // Tools/KitBuilder/bass-programs.py). Zones every minor third from C1 to C4 (sounding pitch); the player
+    // pitches each zone ±1–2 semitones. Karoryfer maps Black And Blue (and Growlybass) an octave up: transpose 12.
+
+    static let thirds = [24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60]
+    static let sixths = [24, 30, 36, 42, 48, 54, 60]
+
+    // Meatbass: a 1958 Otto Rubner double bass, pizzicato (CC0). Mapped at sounding pitch; zones = its samples.
+    // Its own body / string noises (keys 72–79) are the "x" noises.
+    static let uprightBass = BassKitRecipe(
+        id: "pedalbeat.bass-upright", name: "Upright Bass",
+        author: "Karoryfer Samples (Meatbass; Drogomir Smolken, Ludwik Zamenhof)", license: "CC0-1.0",
+        source: "https://github.com/sfzinstruments/karoryfer.meatbass",
+        notes: "1958 Otto Rubner double bass played pizzicato (three of the library's four velocity layers, two round robins), with its string and body noises.",
+        dir: "karoryfer.meatbass",
+        articulations: [
+            BassArticulation(prefix: "n", program: "Programs/pizz_basic.sfz", zones: thirds, layers: 3, rr: 2, sec: 2.4),
+            BassArticulation(prefix: "x", program: "Programs/pizz_basic.sfz", zones: Array(0..<8), rr: 2, sec: 0.8,
+                             keys: Array(72...79)),
+        ])
+
+    // Fashionbass: a Killer KB-Simmony bass guitar, roundwound strings, neck pickup, played with the fingers (CC0):
+    // sustained notes (five velocity layers in the library), release noises and fingering noises. (Growlybass, a
+    // Squier Jazz, was the first source: its DI recording buzzes, 15 dB more off the harmonics.) Mapped at
+    // sounding pitch; zones = its samples (every minor third, the low C string at 24).
+    static let jazzBass = BassKitRecipe(
+        id: "pedalbeat.bass-jazz", name: "Electric Jazz Bass",
+        author: "Karoryfer Samples (Fashionbass; D. Smolken)", license: "CC0-1.0",
+        source: "https://github.com/sfzinstruments/karoryfer.fashionbass",
+        notes: "Killer KB-Simmony bass guitar, roundwound strings, neck pickup, fingered: sustained notes (three of the library's five velocity layers, two round robins), release noises and fingering noises.",
+        dir: "karoryfer.fashionbass",
+        articulations: [
+            BassArticulation(prefix: "n", program: "fashionbass_clean.sfz",
+                             zones: [24, 26, 29, 32, 35, 38, 41, 44, 47, 50, 53, 56, 59, 62], layers: 3, rr: 2, sec: 3.0),
+            BassArticulation(prefix: "r", program: "pb_release.sfz", zones: [26, 32, 38, 44, 50, 56, 62], rr: 3, sec: 0.6),
+            BassArticulation(prefix: "x", program: "fashionbass.sfz", zones: Array(0..<4), rr: 2, sec: 0.8,
+                             keys: [92, 93, 94, 95], db: -3),
+        ])
+
+    // Black And Blue Basses: "Dark Black", a 5-string bass guitar played with the fingers (CC0): sustained,
+    // staccato, ghost notes and release noises.
+    static let electricBass = BassKitRecipe(
+        id: "pedalbeat.bass-electric", name: "Electric Bass",
+        author: "Karoryfer Samples (Black And Blue Basses)", license: "CC0-1.0",
+        source: "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses",
+        notes: "5-string bass guitar (Dark Black), fingered: sustained notes (three velocity layers, two round robins), staccato and ghost notes, release noises.",
+        dir: "karoryfer.black-and-blue-basses",
+        articulations: [
+            BassArticulation(prefix: "n", program: "Programs/05-darkblack_pluck.sfz", zones: thirds,
+                             transpose: 12, layers: 3, rr: 2, sec: 3.0),
+            BassArticulation(prefix: "s", program: "Programs/pb_stac.sfz", zones: thirds, transpose: 12, rr: 2, sec: 0.5),
+            BassArticulation(prefix: "g", program: "Programs/pb_ghost.sfz", zones: sixths, transpose: 12, rr: 3, sec: 0.35),
+            BassArticulation(prefix: "r", program: "Programs/pb_rel.sfz", zones: sixths, transpose: 12, rr: 3, sec: 0.6),
+        ])
+
+    // Acoustic bass guitar: no open-licensed sample library exists, so it is made from Dark Black (5-string,
+    // fingered) through `AcousticBody` (body resonances, less deep fundamental, brighter strings, a shorter ring, a
+    // little room), with Meatbass's body knocks as its noises (both CC0).
+    static let acousticBass = BassKitRecipe(
+        id: "pedalbeat.bass-acoustic", name: "Acoustic Bass Guitar",
+        author: "Karoryfer Samples (Black And Blue Basses, Meatbass); acoustic body by PedalBeat", license: "CC0-1.0",
+        source: "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses",
+        notes: "Made from a 5-string bass guitar (Dark Black, fingered) with a modelled acoustic body: body resonances, a lighter low end, brighter strings, a shorter ring and a little room. Staccato and ghost notes, release noises, and body knocks from Meatbass.",
+        dir: "karoryfer.black-and-blue-basses",
+        articulations: [
+            BassArticulation(prefix: "n", program: "Programs/05-darkblack_pluck.sfz", zones: thirds,
+                             transpose: 12, layers: 3, rr: 2, sec: 2.4, body: true),
+            BassArticulation(prefix: "s", program: "Programs/pb_stac.sfz", zones: thirds, transpose: 12, rr: 2, sec: 0.5,
+                             body: true),
+            BassArticulation(prefix: "g", program: "Programs/pb_ghost.sfz", zones: sixths, transpose: 12, rr: 3, sec: 0.35,
+                             body: true),
+            BassArticulation(prefix: "r", program: "Programs/pb_rel.sfz", zones: sixths, transpose: 12, rr: 3, sec: 0.6,
+                             body: true),
+            BassArticulation(prefix: "x", program: "../karoryfer.meatbass/Programs/pizz_basic.sfz", zones: Array(0..<4),
+                             rr: 2, sec: 0.6, keys: [72, 73, 76, 77], db: -4),
+        ])
 
     // Virtuosity Drums: contemporary jazz kit played with sticks (CC0).
     // CC4 = hi-hat pedal (127 closed, 0 open).

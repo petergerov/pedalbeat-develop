@@ -1,3 +1,4 @@
+import AVFAudio
 import Foundation
 
 // Offline checks for the core engine: library integrity, pedal state machine,
@@ -887,6 +888,22 @@ do {
     _ = notesPlayed(0xB0, 80, 0)
     check(engine.songParam.value == 4, "footswitch release ignored in the engine")
 
+    // Keyboard chord channel (channel 2): its notes are chords only, its Program Changes select no song;
+    // the other channels give no chords then. Old saved mappings (no chordChannel) still read.
+    var keys = MIDIMappings.default
+    keys.chordChannel = 1
+    check(try! JSONDecoder().decode(MIDIMappings.self, from: JSONEncoder().encode(keys)).chordChannel == 1
+          && (try? JSONDecoder().decode(MIDIMappings.self, from: Data(#"{"triggers":{},"programChangeSelectsSong":true}"#.utf8)))?.chordChannel == nil,
+          "chord channel saved; old mappings read")
+    check(keys.selectedSong(status: 0xC1, data1: 5, data2: 0) == nil && keys.selectedSong(status: 0xC0, data1: 5, data2: 0) == 5
+          && keys.command(status: 0x91, data1: 2, data2: 100) == nil && keys.command(status: 0x90, data1: 2, data2: 100) == .fill,
+          "chord channel: no song select, no actions")
+    engine.setMIDIMappings(keys)
+    engine.setParameter(.song, 3)
+    _ = notesPlayed(0xC1, 5, 0)
+    check(engine.songParam.value == 3, "chord channel's Program Change selects no song")
+    check(notesPlayed(0x91, Drum.snare.gmNote, 100).isEmpty && notesPlayed(0x90, Drum.snare.gmNote, 100).contains(Drum.snare.gmNote),
+          "chord channel's notes play no drums (other channels still do)")
     engine.setMIDIMappings(.default)
     engine.setParameter(.song, 0)
     print("MIDI Settings: Learn, defaults, table and engine checked")
@@ -903,7 +920,32 @@ do {
     engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
     var idle: [UInt8] = []
     engine.forEachClockEvent { _, b0, _, _, _ in idle.append(b0) }
-    check(idle.isEmpty, "no clock while stopped")
+    check(idle.allSatisfy { $0 == 0xF8 }, "stopped: no Start / Stop, at most ticks")
+
+    /// One second stopped: the clock bytes it sends.
+    func stoppedSecond() -> [UInt8] {
+        var bytes: [UInt8] = [], left = Int(sr)
+        while left > 0 {
+            let n = min(frames, left)
+            engine.beginRender()
+            engine.render(frames: n, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            engine.forEachClockEvent { _, b0, _, _, _ in bytes.append(b0) }
+            left -= n
+        }
+        return bytes
+    }
+    // Clock While Stopped (default on): ticks at the song tempo without Start, so a follower (Loopy Pro) takes a
+    // loaded song's tempo at once; off: silent until the pedal starts.
+    check(engine.parameter(.midiClockIdle) == 1, "clock while stopped is on by default")
+    let idle120 = stoppedSecond()
+    engine.setParameter(.tempo, 90)
+    let idle90 = stoppedSecond()
+    check(idle120.allSatisfy { $0 == 0xF8 } && (46...50).contains(idle120.count) && (34...38).contains(idle90.count),
+          "stopped: ticks only, at the tempo (\(idle120.count) at 120, \(idle90.count) at 90 BPM)")
+    engine.setParameter(.midiClockIdle, 0)
+    check(stoppedSecond().isEmpty, "clock while stopped off: nothing until the pedal starts")
+    engine.setParameter(.midiClockIdle, 1)
+    engine.setParameter(.tempo, 120)
 
     engine.send(.pedalTap) // start intro
     engine.beginRender()
@@ -1030,6 +1072,9 @@ do {
     }
 
     // Level and mute: a song with only a bass line.
+    // The bass is off until the player turns it on.
+    check(DrumEngine().parameter(.bassOn) == 0, "bass is off by default")
+    engine.setParameter(.bassOn, 1)
     let bassOnly = try store.add(testSong("Bass Only", [PartData(main: PatternData(events: [], length: 1920), fill: nil, bass: line([28, 31, 33, 35]))]))
     let on = run(bassOnly, seconds: 2)
     check(on.rms > 0.02 && on.peak < 1 && notes(on, from: 0, to: 2) == [28, 31, 33, 35] && balanced(on),
@@ -1443,6 +1488,19 @@ do {
     check(gNotes.contains(31), "after G chord, bass hits G1: \(gNotes) chord=\(engine.status.followChord)")
     check(engine.status.followChord == "G", "applied chord G, got \(engine.status.followChord)")
 
+    // Chord channel 2 set: channel 1 gives no chords any more, channel 2 does.
+    var chordKeys = MIDIMappings.default
+    chordKeys.chordChannel = 1
+    engine.setMIDIMappings(chordKeys)
+    for n: UInt8 in [55, 59, 62] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    for n: UInt8 in [57, 60, 64] { engine.handleMIDI(0x90, n, 100, offset: 0) }   // A minor on channel 1
+    check(engine.bassFollow.follower.pendingChord?.root != 9, "chord channel 2: channel 1 ignored")
+    for n: UInt8 in [57, 60, 64] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    for n: UInt8 in [50, 54, 57] { engine.handleMIDI(0x91, n, 100, offset: 0) }   // D major on channel 2
+    check(engine.bassFollow.follower.pendingChord?.root == 2, "chord channel 2 gives the chord \(String(describing: engine.bassFollow.follower.pendingChord))")
+    for n: UInt8 in [50, 54, 57] { engine.handleMIDI(0x81, n, 0, offset: 0) }
+    engine.setMIDIMappings(.default)
+
     // Commit grid: weak beats must not apply a pending change (anti mid-bar flicker).
     let gridFollower = ChordFollower()
     gridFollower.enabled = true
@@ -1705,21 +1763,35 @@ do {
     f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     check([40, 44, 47].map { f.followed(UInt8($0)) } == [45, 49, 52], "A: E G# B → A C# E")
-    // Scale degrees: each note keeps its degree in the live chord's scale (major line over minor →
-    // Dorian, minor line over major → Mixolydian; same quality and chromatic notes as written).
-    // E line: E G# A B C# D# (major chord, iv 0 4 5 7 9 11) and G C D (minor chord: ♭3 ♭6 ♭7).
+    // Scale degrees: each note keeps its degree in the live chord's scale (a major chord's notes over minor →
+    // Dorian, a minor chord's over major → Mixolydian; same quality and notes outside the scale as written).
+    // Played over E: E G# A B C# D# (iv 0 4 5 7 9 11); over Em: G C D (♭3 ♭6 ♭7).
     let maj: [UInt8] = [40, 44, 45, 47, 49, 51], minL: [UInt8] = [43, 48, 50]
+    let overE = BassChord(root: 4, quality: .major), overEm = BassChord(root: 4, quality: .minor)
     f.setLiveChord(LiveChord(root: 9, minor: true, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
-    check(maj.map { f.followed($0, scale: .major) } == [45, 48, 50, 52, 54, 55],
-          "major line over Am: Dorian A C D E F# G \(maj.map { f.followed($0, scale: .major) })")
-    check(minL.map { f.followed($0, scale: .minor) } == [48, 53, 55], "minor line over Am: as written C F G")
-    check(f.followed(44, scale: .chromatic) == 49, "a chromatic note keeps its interval over Am")
+    check(maj.map { f.followed($0, chord: overE) } == [45, 48, 50, 52, 54, 55],
+          "E's notes over Am: Dorian A C D E F# G \(maj.map { f.followed($0, chord: overE) })")
+    check(minL.map { f.followed($0, chord: overEm) } == [48, 53, 55], "Em's notes over Am: as written C F G")
+    check(f.followed(44, chord: overEm) == 49, "a note outside its chord's scale keeps its interval over Am")
     f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
-    check(minL.map { f.followed($0, scale: .minor) } == [49, 54, 55], "minor line over A: Mixolydian C# F# G")
-    check(maj.map { f.followed($0, scale: .major) } == maj.map { $0 + 5 }, "major line over A: as written")
-    check(f.followed(43) == 48, "own lines over a major chord: a minor third stays (blue note)")
+    check(minL.map { f.followed($0, chord: overEm) } == [49, 54, 55], "Em's notes over A: Mixolydian C# F# G")
+    check(maj.map { f.followed($0, chord: overE) } == maj.map { $0 + 5 }, "E's notes over A: as written, up a fourth")
+    check(f.followed(43) == 48, "lines on the song root over a major chord: a minor third stays (blue note)")
+    // Lines as the song plays them: each note moves from the chord it was played over, not from the song's
+    // root. Song in E, a line over A (A C# E): over A as written, over D up a fourth, over F#m up a third.
+    let overA = BassChord(root: 9, quality: .major), lineA: [UInt8] = [45, 49, 52]
+    check(lineA.map { f.followed($0, chord: overA) } == lineA, "a line played over A, A live: as written")
+    f.setLiveChord(LiveChord(root: 2, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(lineA.map { f.followed($0, chord: overA) } == [50, 54, 57], "a line played over A, D live: D F# A")
+    f.setLiveChord(LiveChord(root: 6, minor: true, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
+    check(lineA.map { f.followed($0, chord: overA) } == [42, 45, 49],
+          "a line played over A, F#m live: F# A C# \(lineA.map { f.followed($0, chord: overA) })")
+    f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
+    f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     f.commitGrid = .bar
     f.setLiveChord(LiveChord(root: 5, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 2, beatsPerBar: 4)
@@ -2145,6 +2217,12 @@ do {
           && PercussionInstrument(pack: "drum songs") == nil, "percussion packs")
     check(SongIndex.linkKey(genre: "drum songs › AC/DC", name: "What's Up?") == SongIndex.linkKey(genre: "tambourine songs › AC DC", name: "What's up")
           && SongIndex.linkKey(genre: "Rock", name: "Straight Eights") == nil, "song link keys")
+    // Own songs: a version of their own, with their own percussion layers (not the MIDI version's).
+    check(SongIndex.linkKey(genre: "own songs › Tom Petty", name: "Learning to Fly")
+            == SongIndex.linkKey(genre: "shaker songs › own songs › Tom Petty", name: "Learning to Fly")
+          && SongIndex.linkKey(genre: "own songs › Tom Petty", name: "Learning to Fly")
+            != SongIndex.linkKey(genre: "drum songs › Tom Petty", name: "Learning to Fly")
+          && SongIndex.isDrumSongPack("own songs"), "own song link keys")
     let one = MIDISongImporter.SongLayout(parts: [.init(main: "Groove A.mid")])
     func folder(_ path: [String], _ genre: String, _ title: String, _ groove: Data, fill: Data? = nil) -> [MIDIFolderImport.Entry] {
         var layout = one
@@ -2361,28 +2439,32 @@ do {
         check(again.songs.first?.form == form, "the pack keeps the song's form")
     } else { check(false, "song with part chords imports") }
 
-    // "bassScales": the scale each bass note was written in, by file, in time / pitch order.
+    // "bassChords": the chord each bass note was played over, by file, in time / pitch order.
     let twoNotes = BassPattern(events: [BassEvent(tick: 480, note: 43, velocity: 100, durationTicks: 200),
                                         BassEvent(tick: 0, note: 40, velocity: 100, durationTicks: 200),
                                         BassEvent(tick: 0, note: 52, velocity: 100, durationTicks: 200)], length: 1920)
-    let scaled = BassScale.apply("Mm-", to: twoNotes)
-    check(scaled.events.map(\.scale) == [.major, .minor, .chromatic] && BassScale.letters(of: scaled) == "Mm-"
-          && BassScale.apply("Mm", to: twoNotes) == twoNotes && BassScale.letters(of: twoNotes) == "",
-          "scale letters by time and pitch; a wrong count is ignored")
+    let noteChords = BassChord.apply("E Am D5", to: twoNotes)
+    check(noteChords.events.map { $0.chord?.name ?? "-" } == ["E", "Am", "D5"] && BassChord.names(of: noteChords) == "E Am D5"
+          && BassChord.apply("E Am", to: twoNotes) == twoNotes && BassChord.names(of: twoNotes) == ""
+          && BassChord.names(of: BassChord.apply("E - D", to: twoNotes)) == "E - D",
+          "bass chords by time and pitch; a wrong count is ignored")
+    check((0..<36).allSatisfy { BassChord(code: UInt8($0)).map { BassChord.code($0) } == UInt8($0) }
+          && BassChord(code: 255) == nil && BassChord.code(nil) == 255, "bass chord codes round-trip")
     var scaledLayout = rooted
-    scaledLayout.bassScales = ["Groove A Bass.mid": "MmMm"]
+    scaledLayout.bassChords = ["Groove A Bass.mid": "E Am E Am"]
     let scaledJSON = try JSONEncoder().encode(SongLibrary.SongFile(name: "Scaled", genre: "Root Test", layout: scaledLayout))
     let rs = lib.importFolder([.init(path: ["Root Test", "Scaled", "Groove A.mid"], data: smf([(0, 36), (48, 38), (192, 36), (288, 38)])),
                                .init(path: ["Root Test", "Scaled", "Groove A Bass.mid"], data: bassOnly),
                                .init(path: ["Root Test", "Scaled", SongLibrary.songFileName], data: scaledJSON)])
     if let ss = rs.songs.first, let line = engine2.store.bassPattern(engine2.store.bass(song: ss.id, part: 0)) {
-        check(line.events.map(\.scale) == [.major, .minor, .major, .minor], "bass scales from song.json reach the engine")
-        check(lib.beginEditing(ss)?.layout?.bassScales?["Groove A Bass.mid"] == "MmMm", "an edited song keeps its bass scales")
+        check(line.events.map { $0.chord?.name ?? "-" } == ["E", "Am", "E", "Am"], "bass chords from song.json reach the engine")
+        check(lib.beginEditing(ss)?.layout?.bassChords?["Groove A Bass.mid"] == "E Am E Am", "an edited song keeps its bass chords")
         var packed = withChords
         packed.parts[0].bass = line
         let again = try ContentPack.decode(ContentPack.encode(.init(songs: [packed], percussion: [])))
-        check(again.songs.first?.parts.first?.bass?.events.map(\.scale) == [.major, .minor, .major, .minor], "the pack keeps the bass scales")
-    } else { check(false, "song with bass scales imports") }
+        check(again.songs.first?.parts.first?.bass?.events.map { $0.chord?.name ?? "-" } == ["E", "Am", "E", "Am"],
+              "the pack keeps the bass chords")
+    } else { check(false, "song with bass chords imports") }
 
     // Songs tab tempo: the index BPM, or the drums' own when they were written at double or half of it.
     check(SongIndex.playTempo(indexBPM: 198, drumsTempo: 99, ownDrums: true) == 99
@@ -2513,7 +2595,22 @@ do {
 do {
     check(Drum.fromGM(70) == .maracas && Drum.fromGM(82) == .shaker && Drum.fromGM(69) == .shaker
           && Drum.shaker.gmNote == 82 && Drum.maracas.gmNote == 70 && MixBus.forDrum(.maracas) == .percussion
-          && MixBus.forDrum(.shaker) == .percussion && MixBus.forDrum(.clap) == .main, "maracas and shaker notes")
+          && MixBus.forDrum(.shaker) == .percussion && MixBus.forDrum(.clap) == .percussion
+          && MixBus.forDrum(.cowbell) == .main, "maracas and shaker notes; clap on Percussion, cowbell on Main")
+    // Single instruments split off their group: their own output when on, else the group's, else Main.
+    do {
+        func bit(_ b: MixBus) -> Int { 1 << b.rawValue }
+        let n = MixBus.count
+        check(MixBus.route(Drum.kick.rawValue, ownMask: 0, busCount: n) == 0
+              && MixBus.route(Drum.kick.rawValue, ownMask: bit(.kick), busCount: n) == MixBus.kick.rawValue
+              && MixBus.route(Drum.rim.rawValue, ownMask: bit(.snare), busCount: n) == MixBus.snare.rawValue
+              && MixBus.route(Drum.snare.rawValue, ownMask: bit(.kick), busCount: n) == 0
+              && MixBus.route(Drum.tambourine.rawValue, ownMask: bit(.percussion), busCount: n) == MixBus.percussion.rawValue
+              && MixBus.route(Drum.tambourine.rawValue, ownMask: bit(.percussion) | bit(.tambourine), busCount: n) == MixBus.tambourine.rawValue
+              && MixBus.route(Drum.clap.rawValue, ownMask: bit(.clap), busCount: n) == MixBus.clap.rawValue
+              && MixBus.route(Drum.kick.rawValue, ownMask: bit(.kick), busCount: 3) == 0,
+              "split instruments route to their own outputs")
+    }
     check(PercussionInstrument.maracas.drum == .maracas && PercussionInstrument(pack: "maracas songs") == .maracas, "maracas layers")
     // Old shaker files hold maracas notes too: they stay shaker.
     let shakerMix = try MIDIDrumFile(data: smf([(0, 70), (48, 82), (96, 70)]), name: "Groove A.mid")
@@ -2884,6 +2981,252 @@ do {
     }
     print("Shaker stack checked")
 } catch { check(false, "shaker stack tests threw \(error)") }
+
+// MARK: Whole-song MIDI split (MIDISongSplitter)
+
+do {
+    // A song of known shape: 2-bar intro, verse groove (8 bars, its fill on bar 8), chorus groove with
+    // ride (8 bars, fill on bar 8), verse again (4 bars), a 1-bar ending; bass on every beat; shaker.
+    let bar = 1920
+    func e(_ t: Int, _ d: Drum, _ v: UInt8 = 100) -> SeqEvent { SeqEvent(tick: Int32(t), drum: UInt8(d.rawValue), velocity: v) }
+    func groove(_ at: Int, ride: Bool) -> [SeqEvent] {
+        var ev: [SeqEvent] = []
+        for k in 0..<8 { ev.append(e(at + k * 240, ride ? .ride : .hatClosed, 80)) }
+        ev += [e(at, .kick), e(at + 960, .kick), e(at + 1200, .kick), e(at + 480, .snare), e(at + 1440, .snare)]
+        for k in 0..<8 { ev.append(e(at + k * 240 + 120, .shaker, 60)) }
+        return ev
+    }
+    func fill(_ at: Int) -> [SeqEvent] {
+        [e(at, .kick), e(at + 480, .snare)] + (0..<8).map { e(at + 960 + $0 * 120, $0 < 4 ? .tomHigh : .tomLow) }
+    }
+    var ev: [SeqEvent] = [e(0, .hatClosed), e(480, .hatClosed), e(960, .hatClosed), e(1440, .snare),
+                          e(bar, .snare), e(bar + 480, .snare), e(bar + 960, .snare), e(bar + 1200, .snare), e(bar + 1440, .tomLow)]
+    var b = 2
+    for (len, ride) in [(8, false), (8, true), (4, false)] {
+        for k in 0..<len { ev += k == len - 1 && len == 8 ? fill((b + k) * bar) : groove((b + k) * bar, ride: ride) }
+        b += len
+    }
+    ev += [e(b * bar, .crash, 120), e(b * bar, .kick, 120)]
+    let total = (b + 1) * bar
+    let bassLine = BassPattern(events: (0..<(total / 480)).map { BassEvent(tick: Int32($0 * 480), note: 40, velocity: 90, durationTicks: 400) }, length: total)
+    let songMid = MIDIWriter.drumFile(PatternData(events: ev, length: total), tempo: 112, signature: "4/4", bass: bassLine)
+    if let r = MIDISongSplitter.split(songMid, name: "Test Band - Split Song.mid") {
+        let l = r.layout
+        check(r.title == "Split Song" && r.artist == "Test Band", "split: title and artist from the file name")
+        check(l.parts.count == 2, "split: verse and chorus grooves (got \(l.parts.count))")
+        check(l.intro != nil && l.outro != nil, "split: intro and ending")
+        check(l.parts.allSatisfy { !$0.fills.isEmpty }, "split: each groove has a fill")
+        check(r.summary.bass && r.percussion == [.shaker], "split: bass, shaker as a layer (got \(r.percussion))")
+        check(abs(r.summary.tempo - 112) < 0.5 && r.summary.signature == "4/4", "split: tempo and meter")
+        let parsed = r.files.compactMap { try? MIDIDrumFile(data: $0.data, name: $0.name) }
+        let song = MIDISongImporter.makeSong(name: r.title, files: parsed, layout: l, key: "split-test", genre: "My Songs")
+        check(song.map { $0.parts.count == 2 && $0.hasBass && $0.intro != nil } ?? false, "split: imports as a song")
+        // The grooves keep no shaker (it plays as the layer) and no section crash.
+        let groove = parsed.first { $0.name == l.parts[0].main }
+        check(groove.map { !$0.events.contains { $0.drum == UInt8(Drum.shaker.rawValue) } } ?? false, "split: shaker left the drums")
+    } else {
+        check(false, "split: the test song was not split")
+    }
+    let lib = SongLibrary(store: SongStore())
+    let added = try lib.importMIDI([.init(name: "Test Band - Split Song.mid", data: songMid)], asOneSong: true)
+    check(added.first.map { $0.partCount == 2 && lib.percussion(for: $0) == [.shaker] } ?? false, "split: library import with its shaker layer")
+    let loopOnly = try lib.importMIDI([.init(name: "Loop.mid", data: MIDIWriter.drumFile(PatternData(events: groove(0, ride: false), length: bar), tempo: 100, signature: "4/4"))], asOneSong: true)
+    check(loopOnly.first?.partCount == 1 && lib.lastSplitSummaries.isEmpty, "split: a one-bar loop imports as before")
+    print("Whole-song split checked")
+} catch { check(false, "split tests threw \(error)") }
+
+// MARK: Cakewalk project → MIDI (CWP2MIDI)
+
+do {
+    // A minimal project as SONAR writes it: header, the tempo record (86 BPM × 100, twice), then a drum track
+    // (kick, snare, hat; 24 bars) and a bass track, each a run of 17-byte note records at 960 PPQ.
+    func le(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24 & 0xFF)] }
+    var bytes: [UInt8] = le(1000) + [0, 0, 0, 0, 2, 0, 0, 0x10] + le(990) + [0, 0, 0, 0, 2, 0, 0, 0x10]
+    bytes += Array("Cakewalk_SONAR".utf8) + [UInt8](repeating: 0, count: 40)
+    bytes += [3, 0, 0, 0] + le(8600) + le(0) + le(8600) + [UInt8](repeating: 0, count: 16)
+    func note(_ t: Int, _ status: UInt8, _ key: UInt8, _ vel: UInt8, _ dur: Int) -> [UInt8] {
+        le(t) + [0xFF, 0xFF, status, key, vel] + le(dur) + [0, 0, 0, 0]
+    }
+    var drums: [UInt8] = []
+    for bar in 0..<24 {
+        let t = bar * 3840
+        for k in 0..<8 { drums += note(t + k * 480, 0x99, 42, 80, 100) }
+        drums += note(t, 0x99, 36, 110, 100) + note(t + 960, 0x99, 38, 110, 100) + note(t + 1920, 0x99, 36, 110, 100)
+            + note(t + 2880, 0x99, 38, 110, 100)
+    }
+    // Records sorted by time within the track, as SONAR stores them.
+    var drumRecs = stride(from: 0, to: drums.count, by: 17).map { Array(drums[$0..<$0 + 17]) }
+    drumRecs.sort { (Int($0[0]) | Int($0[1]) << 8 | Int($0[2]) << 16) < (Int($1[0]) | Int($1[1]) << 8 | Int($1[2]) << 16) }
+    bytes += drumRecs.flatMap { $0 } + [UInt8](repeating: 0, count: 32)
+    for k in 0..<(24 * 4) { bytes += note(k * 960, 0x91, UInt8([40, 43, 45, 47][k % 4]), 90, 900) }
+    let project = Data(bytes)
+    let p = CWP2MIDI.read(project)
+    check(p?.tempo == 86 && p?.tracks.map(\.channel) == [9, 1] && p?.noteCount == 24 * 12 + 96,
+          "cwp: tempo, tracks and notes (got \(p.map { "\($0.tempo) \($0.tracks.map(\.channel)) \($0.noteCount)" } ?? "nil"))")
+    let lib = SongLibrary(store: SongStore())
+    let added = try lib.importMIDI([.init(name: "Test.cwp", data: project)], asOneSong: true)
+    check(added.first.map { $0.hasBass && abs($0.tempo - 86) < 0.5 } ?? false, "cwp: imports as a song with bass at 86 BPM")
+    check(CWP2MIDI.read(Data("MThd not a project".utf8)) == nil, "cwp: other files are no project")
+    print("Cakewalk import checked")
+} catch { check(false, "cwp tests threw \(error)") }
+
+// MARK: Sampled bass kits (Extension/Resources/BassKits, built by kitbuilder; skipped when not built)
+do {
+    let dir = URL(fileURLWithPath: "Extension/Resources/BassKits")
+    let urls = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.pathExtension == "pbkit" }
+    for url in urls {
+        guard let kit = try? LoadedBassKit(url: url) else { check(false, "bass kit \(url.lastPathComponent) loads"); continue }
+        let b = BassSynth()
+        b.setSampleRate(48000)
+        b.setSampleKit(bits: Int(bitPattern: kit.raw))
+        var L = [Float](repeating: 0, count: 512), R = [Float](repeating: 0, count: 512)
+        var peak: Float = 0, finite = true
+        // Long, legato, short and soft notes, then all off: it sounds, stays finite and falls silent.
+        let notes: [(Int, UInt8, Int, Float)] = [(0, 28, 20000, 0.9), (20000, 31, 20000, 0.8), (40000, 33, 4000, 0.2),
+                                                 (48000, 40, 6000, 0.7), (60000, 45, 30000, 1)]
+        var next = 0
+        for block in 0..<240 {
+            let pos = block * 512
+            while next < notes.count, notes[next].0 < pos + 512 {
+                b.noteOn(notes[next].1, velocity: notes[next].3, delay: notes[next].0 - pos, length: notes[next].2)
+                next += 1
+            }
+            if block == 200 { b.allNotesOff() }
+            for i in 0..<512 { L[i] = 0; R[i] = 0 }
+            b.render(left: &L, right: &R, frames: 512, gain: 1)
+            for i in 0..<512 { peak = max(peak, abs(L[i])); if !L[i].isFinite || !R[i].isFinite { finite = false } }
+        }
+        check(peak > 0.1 && peak < 1.5 && finite && b.activeVoices == 0,
+              "bass kit \(kit.manifest.name): plays (peak \(peak)), finite, silent after all off (\(b.activeVoices) voices)")
+    }
+    // A bass kit imports like a drum kit and is then a bass sound, not a drum kit.
+    if let url = urls.first {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pb-basskit-import-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let km = KitManager(engine: DrumEngine(), directory: dir)
+        let imported = (try? km.importKit(from: url)) != nil
+        check(imported && km.bassKits.count == 1 && km.kits.filter(\.manifest.isDrumKit).isEmpty,
+              "bass kit imports as a bass sound (\(km.bassKits.count) bass, \(km.kits.count) kits)")
+    }
+    if !urls.isEmpty { print("Sampled bass kits: \(urls.count) checked") }
+}
+
+// MARK: Own kits (KitDraft, KitComposer)
+do {
+    let studio = URL(fileURLWithPath: "Extension/Resources/Kits/pedalbeat.studio-acoustic.pbkit")
+    let jazz = URL(fileURLWithPath: "../pedalbeat-data/kits/pedalbeat.jazz-sticks.pbkit")
+    if let base = try? KitFile.readManifest(url: studio), let other = try? KitFile.readManifest(url: jazz) {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pb-kitedit-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // An own sample: a 0.3 s mono 22.05 kHz tone.
+        let wav = dir.appendingPathComponent("clap.wav")
+        let fmt = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 1)!
+        let tone = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 6615)!
+        tone.frameLength = 6615
+        for i in 0..<6615 { tone.floatChannelData![0][i] = 0.25 * sinf(Float(i) * 0.2) }
+        try? AVAudioFile(forWriting: wav, settings: fmt.settings).write(from: tone)
+
+        var draft = KitDraft(base: base)
+        check(draft.voices.count == base.drums.keys.filter { Drum.named($0) != nil }.count && draft.name == base.name,
+              "a draft starts as a copy of its kit")
+        draft.name = "My Kit"
+        draft.voices[Drum.snare.key] = .init(source: .kit(id: other.id, drum: Drum.snare.key), volume: 0.8, pan: -0.2)
+        draft.voices[Drum.clap.key] = .init(source: .sample(url: wav, name: "clap.wav"))
+        draft.voices[Drum.kick.key]?.pitch = -2
+        draft.voices[Drum.cowbell.key] = .init(source: .off)
+        let urls = [base.id: studio, other.id: jazz]
+        if let (m, audio) = try? KitComposer.compose(draft, id: "user.my-kit", kitURL: { urls[$0] }) {
+            check(m.id == "user.my-kit" && m.name == "My Kit" && m.sampleRate == base.sampleRate && m.frames == audio.count / 2,
+                  "the new kit: its own id and name, the starting kit's sample rate")
+            check(m.drums[Drum.snare.key]?.layers.count == other.drums[Drum.snare.key]?.layers.count
+                  && m.drums[Drum.snare.key]?.volume == 0.8 && m.drums[Drum.snare.key]?.pan == -0.2,
+                  "the snare from the other kit, all its layers, with its level and pan")
+            check(m.drums[Drum.clap.key]?.layers.first?.regions.first.map { abs($0.length - Int(0.3 * base.sampleRate)) < 50 } == true,
+                  "the own sample converted to the kit's rate (\(m.drums[Drum.clap.key]?.layers.first?.regions.first?.length ?? 0) frames)")
+            check(m.drums[Drum.kick.key]?.pitch == -2 && m.drums[Drum.cowbell.key] == nil, "tuning kept, an instrument off")
+            check(m.license == "Mixed: see notes" && m.notes.contains("clap.wav") && m.author.contains(other.name),
+                  "credits: the kits it comes from and the own sample")
+            let loaded = try? LoadedSampleKit(manifest: m, audio: audio)
+            check(loaded != nil, "the new kit plays from memory (the editor's preview)")
+            let saved = dir.appendingPathComponent("user.my-kit.pbkit")
+            try? KitFile.write(url: saved, manifest: m, audio: audio)
+            check((try? LoadedSampleKit(url: saved))?.manifest.drums[Drum.kick.key]?.pitch == -2, "saved and read back")
+            let km = KitManager(engine: DrumEngine(), directory: dir.appendingPathComponent("kits"))
+            let index = try? km.saveKit(manifest: m, audio: audio)
+            check(index.flatMap { km.installed(at: $0) }?.name == "My Kit" && km.url(forID: "user.my-kit") != nil,
+                  "Save as New Kit: with the user's kits, in the Kit menu")
+            // Save on an own kit: the same id, written over (one kit, the new tuning).
+            if let own = km.installed(at: index ?? -1) {
+                var again = KitDraft(base: own.manifest)
+                again.voices[Drum.kick.key]?.pitch = 3
+                let ownURLs = urls.merging([own.id: own.url]) { a, _ in a }
+                if let (m2, a2) = try? KitComposer.compose(again, id: own.id) { ownURLs[$0] } {
+                    _ = try? km.saveKit(manifest: m2, audio: a2)
+                    check(km.kits.filter { $0.id == own.id }.count == 1
+                          && km.kits.first { $0.id == own.id }?.manifest.drums[Drum.kick.key]?.pitch == 3
+                          && km.kits.first { $0.id == own.id }?.name == "My Kit",
+                          "Save on an own kit writes over it")
+                } else { check(false, "an own kit composes from itself") }
+            }
+        } else { check(false, "a draft composes") }
+    } else { print("Kit editor: no Studio Acoustic / Jazz Kit here, skipped") }
+}
+
+// MARK: Setlists across devices (SetlistStore.merge, SetlistCloud)
+do {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pb-setlists-\(getpid())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let entry = SetlistEntry(key: "k1", tempo: 100, title: "One", subtitle: "")
+    // A file from before 04.12.2026 (an array of setlists, no dates) still reads.
+    let oldURL = dir.appendingPathComponent("old.json")
+    try? JSONSerialization.data(withJSONObject: [["id": UUID().uuidString, "name": "Gig", "entries": []]]).write(to: oldURL)
+    let old = SetlistStore(url: oldURL)
+    check(old.setlists.map(\.name) == ["Gig"] && old.setlists[0].modified == .distantPast, "setlists of the old file read")
+
+    // This device: a change stamps the setlist, a removal is remembered.
+    let a = SetlistStore(url: nil)
+    a.update { $0 = [Setlist(name: "Friday"), Setlist(name: "Saturday")] }
+    let friday = a.setlists[0], saturday = a.setlists[1]
+    check(friday.modified > Date().addingTimeInterval(-5) && a.deletions.isEmpty, "a new setlist gets today's date")
+    var localChanges = 0
+    a.onLocalChange = { localChanges += 1 }
+    a.update(id: saturday.id) { $0.entries.append(entry) }
+    check(localChanges == 1 && a.setlists[1].modified >= saturday.modified, "a change here is sent on")
+
+    // Another device's copies: the newer one of each wins; new setlists come after the ones here.
+    var newerFriday = friday; newerFriday.name = "Friday (club)"; newerFriday.modified = Date().addingTimeInterval(60)
+    var olderSaturday = saturday; olderSaturday.entries = []; olderSaturday.modified = .distantPast
+    var sunday = Setlist(name: "Sunday"); sunday.modified = Date()
+    check(a.merge(remote: [newerFriday, olderSaturday, sunday], deleted: [:]) && localChanges == 1,
+          "a merge changes the setlists and is not sent back as a change here")
+    check(a.setlists.map(\.name) == ["Friday (club)", "Saturday", "Sunday"] && a.setlists[1].entries == [entry],
+          "the newer copy wins: \(a.setlists.map(\.name))")
+    check(!a.merge(remote: [newerFriday, olderSaturday, sunday], deleted: [:]), "the same merge again changes nothing")
+
+    // Deletions: one newer than the last change removes the setlist; an older one doesn't.
+    check(a.merge(remote: [], deleted: [sunday.id: Date().addingTimeInterval(120)]) && a.setlists.map(\.name) == ["Friday (club)", "Saturday"],
+          "a deletion on another device removes the setlist")
+    a.merge(remote: [], deleted: [newerFriday.id: Date().addingTimeInterval(-3600)])
+    check(a.setlists.count == 2 && a.deletions[newerFriday.id] == nil, "a deletion older than the last change doesn't")
+    a.update { $0.removeAll { $0.id == saturday.id } }
+    check(a.deletions[saturday.id] != nil, "a setlist removed here is remembered as deleted")
+    var resurrected = saturday; resurrected.modified = Date().addingTimeInterval(600)
+    a.merge(remote: [resurrected], deleted: [:])
+    check(a.setlists.contains { $0.id == saturday.id } && a.deletions[saturday.id] == nil,
+          "changed on another device after its deletion here: back")
+
+    // The file keeps the setlists and the deletions.
+    let fileURL = dir.appendingPathComponent("setlists.json")
+    let b = SetlistStore(url: fileURL)
+    b.update { $0 = [Setlist(name: "Kept")] }
+    b.update { $0 = [] }
+    Thread.sleep(forTimeInterval: 0.3)
+    let again = SetlistStore(url: fileURL)
+    check(again.setlists.isEmpty && again.deletions.count == 1, "the file keeps the deletions (\(again.deletions.count))")
+}
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

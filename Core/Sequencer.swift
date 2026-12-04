@@ -71,6 +71,35 @@ final class Sequencer {
     private var pendingPart = -1
 
     var requestedSong = 0
+
+    /// One song of the active setlist: a store index (-1 = not in the library) and its tempo.
+    struct SetlistSlot { var song: Int; var tempo: Float }
+    /// The active setlist (empty = none). Next / Previous Song step through it instead of the library.
+    var setlist: [SetlistSlot] = []
+    /// Where the gig is in the setlist (the last setlist song chosen).
+    var setlistPos = 0
+
+    /// Moves `delta` songs through the setlist, skipping songs not in the library, and requests that
+    /// song. Off the setlist (another song was chosen), the first step goes back to where the gig was.
+    /// False without a setlist (then the library order applies).
+    func stepSetlist(_ delta: Int) -> Bool {
+        guard !setlist.isEmpty else { return false }
+        var i = min(max(setlistPos, 0), setlist.count - 1)
+        if setlist[i].song >= 0 && setlist[i].song != requestedSong {
+            requestedSong = setlist[i].song
+            return true
+        }
+        repeat {
+            let j = i + delta
+            guard setlist.indices.contains(j) else { break }
+            i = j
+        } while setlist[i].song < 0
+        if setlist[i].song >= 0 {
+            setlistPos = i
+            requestedSong = setlist[i].song
+        }
+        return true
+    }
     // Audition of a single pattern (song editor); only while the pedal player is stopped.
     private(set) var previewPattern: Int32 = -1
     private var previewLoop = false
@@ -468,8 +497,8 @@ final class Sequencer {
         case .accent: accentHit(offset: 0)
         case .pauseResume:
             if state == .paused { resume() } else if state != .stopped { stateBeforePause = state; state = .paused; releaseBass() }
-        case .nextSong: requestedSong = min(requestedSong + 1, max(store.count - 1, 0))
-        case .prevSong: requestedSong = max(requestedSong - 1, 0)
+        case .nextSong: if !stepSetlist(1) { requestedSong = min(requestedSong + 1, max(store.count - 1, 0)) }
+        case .prevSong: if !stepSetlist(-1) { requestedSong = max(requestedSong - 1, 0) }
         case .cancelPending: clearPending()
         case .gotoPartBase: break
         }
@@ -742,7 +771,7 @@ final class Sequencer {
     }
 
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
-        let note = bassFollow.transposed(e.note, scale: e.scale)
+        let note = bassFollow.transposed(e.note, chord: e.chord)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)
         // Earlier note-offs go out first, and a note still held on this pitch ends here.

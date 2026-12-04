@@ -43,7 +43,12 @@ targetTemplates:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
-        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in MIDI Settings."
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
+        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).AudioUnitViewController
@@ -117,7 +122,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pedalbeat.app
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "Apple Development"
-        PROVISIONING_PROFILE_SPECIFIER: ""
+        # Empty: no profile. Tools/package-macos.sh ICLOUD=1 names the Developer ID profile with iCloud.
+        PROVISIONING_PROFILE_SPECIFIER: $(PEDALBEAT_PROFILE_APP)
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     entitlements:
@@ -141,6 +147,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
 
   PedalBeatAU-macOS:
@@ -156,23 +167,46 @@ targets:
         codeSign: true
     postCompileScripts:
       # Shared with PedalBeatAU-iOS (*embedSolitito / *embedPercKits).
+      # The Solitito chord model (31 MB) isn't built in: it is downloaded when the Solitito Guitar profile first
+      # needs it (SolititoModel, KitDownloads.swift; Tools/publish-kits.sh uploads it). Bass Follow's default model,
+      # Basic Pitch, stays built in. This removes an earlier build's copy.
       - &embedSolitito
-        name: Embed Solitito Assets
+        name: Remove Built-in Solitito Model
         basedOnDependencyAnalysis: false
-        inputFiles:
-          - $(SRCROOT)/Extension/Resources/Solitito/best_model_v2_take6_chords.onnx
-          - $(SRCROOT)/Extension/Resources/Solitito/dsp_weights.json
-          - $(SRCROOT)/Extension/Resources/Solitito/LICENSE
-        outputFiles:
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Solitito/best_model_v2_take6_chords.onnx
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Solitito/dsp_weights.json
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Solitito/LICENSE
+        script: |
+          rm -rf "${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Solitito"
+      # The sampled bass kits (CC0, built by `kitbuilder build ../pedalbeat-data/bass-src
+      # Extension/Resources/BassKits …`, gitignored): only Electric Bass is built in (the default bass); the others
+      # are downloaded on demand from the GitHub release (Tools/publish-kits.sh, Extension/UI/KitDownloads.swift),
+      # like the sampled drum kits. The folder is emptied first, so an earlier build's other kits don't stay.
+      # The same for the drums: Studio Acoustic (CC BY 4.0, the default kit; credits in its manifest) is built in, so
+      # the synthesized kits never show; the other sampled kits come with the Kits installer or as downloads.
+      - &embedDrumKit
+        name: Embed Studio Acoustic Kit
+        basedOnDependencyAnalysis: false
         script: |
           set -euo pipefail
-          SRC="${SRCROOT}/Extension/Resources/Solitito"
-          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Solitito"
-          mkdir -p "${DEST}"
-          cp -f "${SRC}/best_model_v2_take6_chords.onnx" "${SRC}/dsp_weights.json" "${SRC}/LICENSE" "${DEST}/"
+          KIT="${SRCROOT}/Extension/Resources/Kits/pedalbeat.studio-acoustic.pbkit"
+          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Kits"
+          rm -rf "${DEST}"
+          if [ -f "${KIT}" ]; then
+            mkdir -p "${DEST}" && cp -f "${KIT}" "${DEST}/"
+          else
+            echo "warning: ${KIT} is missing (copy it from pedalbeat-data/kits), so no sampled drum kit is built in"
+          fi
+      - &embedBassKits
+        name: Embed Electric Bass Kit
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          KIT="${SRCROOT}/Extension/Resources/BassKits/pedalbeat.bass-electric.pbkit"
+          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BassKits"
+          rm -rf "${DEST}"
+          if [ -f "${KIT}" ]; then
+            mkdir -p "${DEST}" && cp -f "${KIT}" "${DEST}/"
+          else
+            echo "warning: ${KIT} is missing, so no sampled bass is built in (see project.yml)"
+          fi
       - &embedBasicPitch
         name: Embed Basic Pitch Model
         basedOnDependencyAnalysis: false
@@ -201,19 +235,29 @@ targets:
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.layer-world.pbkit
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.shaker-virtuosity.pbkit
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PercKits/pedalbeat.shaker-wpplus.pbkit
+        # PEDALBEAT_FREE=YES (the free packages, Tools/package-macos.sh): only kits whose manifest says
+        # CC0 or CC BY (Tools/kit-license.py); the others are removed from an earlier build too.
         script: |
           set -euo pipefail
           SRC="${SRCROOT}/Extension/Resources/PercKits"
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/PercKits"
           mkdir -p "${DEST}"
-          cp -f "${SRC}"/*.pbkit "${DEST}/"
+          rm -f "${DEST}"/*.pbkit
+          if [ "${PEDALBEAT_FREE:-NO}" = "YES" ]; then
+            /usr/bin/python3 -I "${SRCROOT}/Tools/kit-license.py" free "${SRC}"/*.pbkit | while read -r kit; do
+              cp -f "${kit}" "${DEST}/"
+            done
+          else
+            cp -f "${SRC}"/*.pbkit "${DEST}/"
+          fi
     settings:
       base:
         PRODUCT_NAME: PedalBeatAU
         PRODUCT_BUNDLE_IDENTIFIER: com.pedalbeat.app.au
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "Apple Development"
-        PROVISIONING_PROFILE_SPECIFIER: ""
+        # Empty: no profile. Tools/package-macos.sh ICLOUD=1 names the Developer ID profile with iCloud.
+        PROVISIONING_PROFILE_SPECIFIER: $(PEDALBEAT_PROFILE_AU)
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
@@ -227,6 +271,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.files.user-selected.read-only: true
+        # Kit downloads (KitDownloads.swift: the sampled kits' GitHub release).
+        com.apple.security.network.client: true
         # Songs and kits the PedalBeat installers put in place (InstalledContent).
         com.apple.security.temporary-exception.files.absolute-path.read-only:
           - "/Library/Application Support/PedalBeat/"
@@ -234,22 +280,52 @@ targets:
   PedalBeat-iOS:
     type: application
     platform: iOS
+    # The app also builds PedalBeat itself: when iPadOS doesn't list the plug-in to its own app, HostModel runs
+    # PedalBeat in the app's process (AUAudioUnit.registerSubclass), with the resources of the embedded plug-in.
     sources:
       - path: App
         excludes:
           - "Info-*.plist"
           - "*.entitlements"
+      - path: Core
+        excludes:
+          - BassFollow/SolititoORT.h
+          - PedalBeat-Bridging-Header.h
+      - path: Extension
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - Resources
     dependencies:
       - target: PedalBeatAU-iOS
         embed: true
+      # ONNX Runtime as a dynamic framework (Tools/make-ort-dynamic-ios.sh): embedded once, here; the plug-in links
+      # this copy. Statically, the app and the plug-in each carried it (the app builds PedalBeat too).
+      - framework: ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework
+        embed: true
+        codeSign: true
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
+        OTHER_LDFLAGS: $(inherited) -lc++
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
         PRODUCT_NAME: PedalBeat
         PRODUCT_BUNDLE_IDENTIFIER: com.pedalbeat.app
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+    # Inter-App Audio: without it iOS lists only Apple's audio units to a host, not other makers' AUv3 plugins
+    # (the mixer's plugin list).
+    # iCloud key-value storage: the setlists on every device (SetlistCloud). The same identifier for the app and the
+    # plug-in, and for the Mac (Tools/package-macos.sh ICLOUD=1).
+    entitlements:
+      path: App/PedalBeat-iOS.entitlements
+      properties:
+        inter-app-audio: true
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.pedalbeat.app
     info:
       path: App/Info-iOS.plist
       properties:
@@ -261,8 +337,13 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbkit]
+          - UTTypeIdentifier: com.pedalbeat.songpack
+            UTTypeDescription: PedalBeat Song Pack
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbcp]
         UIBackgroundModes: [audio]
-        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in MIDI Settings."
+        NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations~ipad:
@@ -283,11 +364,13 @@ targets:
       - path: Core/BassFollow/SolititoORT.h
         buildPhase: none
     dependencies:
-      # Static ONNX Runtime from Tools/fetch-solitito.sh: linked into the extension, nothing to embed.
-      - framework: ThirdParty/onnxruntime/ios/onnxruntime.xcframework
+      # ONNX Runtime: the app's embedded copy (onnxruntime-dynamic.xcframework, LD_RUNPATH_SEARCH_PATHS below).
+      - framework: ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework
         embed: false
     postCompileScripts:
       - *embedPercKits
+      - *embedBassKits
+      - *embedDrumKit
       - *embedBasicPitch
       - *embedSolitito
       - name: Embed Song Pack
@@ -316,4 +399,11 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
         OTHER_LDFLAGS: $(inherited) -lc++
+        # The containing app's Frameworks (PedalBeat.app/PlugIns/PedalBeatAU.appex → PedalBeat.app/Frameworks).
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
         CLANG_CXX_LANGUAGE_STANDARD: c++17
+    # iCloud key-value storage: the setlists, shared with the app (SetlistCloud).
+    entitlements:
+      path: Extension/PedalBeatAU-iOS.entitlements
+      properties:
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.pedalbeat.app

@@ -56,7 +56,10 @@ public final class AtomicInt: @unchecked Sendable {
 /// Parameter addresses shared by the engine and the AU parameter tree.
 public enum ParamAddress: UInt64, CaseIterable, Sendable {
     case volume = 0, tempo, hostSync, kit, swing, humanize, song, followTransport, fillVolume, fillOrder,
-         midiClockOut, bassVolume, bassMute, bassFollow, bassKit, chordTimbre,
+         midiClockOut, bassVolume, bassMute, bassFollow, bassKit,
+         /// Bass Follow's chord model (`ChordTimbre`). Not in the AU tree: the plugin always uses Basic
+         /// Pitch (the detector's default); kept for the measuring tools.
+         chordTimbre,
          /// Master bass switch: off = no bass audio or MIDI, regardless of the song.
          bassOn,
          /// Master percussion switch (shaker, tambourine, clap layers): off = none of their audio or MIDI.
@@ -89,7 +92,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          midiDrumChannel, midiBassChannel,
          /// Mutes the drum and percussion sounds; their notes still go out on MIDI (another drum
          /// plugin plays them).
-         drumsMute
+         drumsMute,
+         /// MIDI Clock Out also while stopped or paused (clock ticks at the song tempo, no Start): a host or app
+         /// following the clock (Loopy Pro) takes a song's tempo as soon as it is loaded. Default on.
+         midiClockIdle
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -175,11 +181,13 @@ public final class DrumEngine: @unchecked Sendable {
     public let fillOrder = AtomicInt(0)      // 0 in order, 1 random
     /// Send MIDI Clock / Start / Stop / Continue on the AU MIDI out (24 PPQN).
     public let midiClockOut = AtomicInt(0)
+    /// MIDI Clock Out keeps ticking while stopped / paused (`ParamAddress.midiClockIdle`).
+    public let midiClockIdle = AtomicInt(1)
     /// Bass track level (0…1.5) and mute. Muting only silences the synth bass; MIDI out keeps sending.
     public let bassVolume = AtomicFloat(0.8)
     public let bassMute = AtomicInt(0)
-    /// Master on/off for the bass track (default on). Off stops audio and MIDI for bass.
-    public let bassOn = AtomicInt(1)
+    /// Master on/off for the bass track (default off: each player turns it on). Off stops audio and MIDI for bass.
+    public let bassOn = AtomicInt(0)
     /// Master on/off for the percussion layers (default on), their level (0…1.5) and which
     /// instruments play (bit per `PercussionInstrument`).
     public let percOn = AtomicInt(1)
@@ -257,6 +265,12 @@ public final class DrumEngine: @unchecked Sendable {
     private var clockWasPaused = false
     private let sampleKitSlot = Atomic<Int>(0)   // published LoadedSampleKit (raw bits), 0 = none
     private let sampleKitAck = Atomic<Int>(0)    // kit the audio thread is currently using
+    private let bassKitSlot = Atomic<Int>(0)     // published LoadedBassKit (raw bits), 0 = the synth bass
+    private let bassKitAck = Atomic<Int>(0)
+    /// The bass sound: 0..<BassKit.count the synth characters, from BassKit.count on the sampled bass kits
+    /// (`KitManager.bassKits`, loaded and published by `KitManager.selectBass`).
+    public let bassKitIndex = AtomicInt(BassKit.electricJazz.rawValue)
+    public static let maxBassKits = 16
     private let percSampleKitSlot = Atomic<Int>(0)
     private let percSampleKitAck = Atomic<Int>(0)
     private var levelMeter: Float = 0
@@ -372,6 +386,10 @@ public final class DrumEngine: @unchecked Sendable {
     /// Guitar input level 0…1 (for the UI meter).
     public func guitarInputLevel() -> Float { bassFollow.inputLevel }
 
+    /// The chord Bass Follow hears now, before it reaches the bass, and whether it comes from the guitar
+    /// (else MIDI chord notes). Nil: nothing heard.
+    public var bassFollowHeard: (chord: LiveChord, fromGuitar: Bool)? { bassFollow.heardChord }
+
     /// Live per-drum mixer gain (linear, 0…2). Applies immediately on the audio thread.
     public func setMixGain(drum: Drum, _ gain: Float) {
         synth.sampler.mixGain[drum.rawValue] = min(max(gain, 0), 2)
@@ -395,6 +413,13 @@ public final class DrumEngine: @unchecked Sendable {
     /// Which MIDI messages press which pedal actions (MIDI Settings). Any thread; applies to the next message.
     public func setMIDIMappings(_ mappings: MIDIMappings) { midiControl.update(mappings) }
 
+    /// Plays one drum now, like a MIDI note (the Kit Editor's audition). Any thread.
+    public func audition(_ drum: Drum, velocity: Float = 0.8) {
+        sequencerLock.lock()
+        sequencer.playDrum(drum.rawValue, velocity: velocity, offset: 0)
+        sequencerLock.unlock()
+    }
+
     /// Auditions a stored pattern with the current kit and tempo (stops pedal playback),
     /// with a stored bass line along when `bass` >= 0 and the bass is on.
     public func preview(pattern: Int32, loop: Bool, bass: Int32 = -1) {
@@ -415,12 +440,45 @@ public final class DrumEngine: @unchecked Sendable {
         defer { sequencerLock.unlock() }
         while let c = commands.pop() {
             sequencer.handle(c)
-            if c == PedalCommand.nextSong.rawValue || c == PedalCommand.prevSong.rawValue {
-                songParam.value = sequencer.requestedSong
-            }
+            if c == PedalCommand.nextSong.rawValue || c == PedalCommand.prevSong.rawValue { songStepped() }
         }
         publishPlayStatus()
     }
+
+    /// After Next / Previous Song or a Program Change (sequencer lock held): the song parameter follows,
+    /// and a setlist song brings its tempo (unless the host sets the tempo).
+    private func songStepped() {
+        songParam.value = sequencer.requestedSong
+        guard !sequencer.setlist.isEmpty else { return }
+        let slot = sequencer.setlist[min(max(sequencer.setlistPos, 0), sequencer.setlist.count - 1)]
+        setlistPosPub.value = sequencer.setlistPos
+        if hostSync.value == 0, slot.song == sequencer.requestedSong, slot.tempo > 0 {
+            tempo.value = min(max(slot.tempo, 30), 300)
+        }
+    }
+
+    /// The active setlist: per song its store index (-1 = missing) and tempo. Empty = none.
+    /// Next / Previous Song and Program Change then follow it, also without the plugin window.
+    public func setSetlist(_ slots: [(song: Int, tempo: Double)]) {
+        let new = slots.map { Sequencer.SetlistSlot(song: $0.song, tempo: Float($0.tempo)) }
+        sequencerLock.lock()
+        sequencer.setlist = new
+        sequencer.setlistPos = min(sequencer.setlistPos, max(new.count - 1, 0))
+        setlistPosPub.value = sequencer.setlistPos
+        sequencerLock.unlock()
+    }
+
+    /// The UI chose setlist song `i` (it selects the song and tempo itself).
+    public func setSetlistPosition(_ i: Int) {
+        sequencerLock.lock()
+        sequencer.setlistPos = max(i, 0)
+        setlistPosPub.value = sequencer.setlistPos
+        sequencerLock.unlock()
+    }
+
+    /// Where the gig is in the setlist (read by the UI).
+    public var setlistPosition: Int { setlistPosPub.value }
+    private let setlistPosPub = AtomicInt(0)
 
     private func publishPlayStatus(bpm: Double? = nil) {
         let s = sequencer
@@ -453,6 +511,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .fillVolume: break
         case .fillOrder: fillOrder.value = value >= 0.5 ? 1 : 0
         case .midiClockOut: midiClockOut.value = value >= 0.5 ? 1 : 0
+        case .midiClockIdle: midiClockIdle.value = value >= 0.5 ? 1 : 0
         case .bassVolume: bassVolume.value = min(max(value, 0), 1.5)
         case .bassMute: bassMute.value = value >= 0.5 ? 1 : 0
         case .bassOn:
@@ -463,8 +522,9 @@ public final class DrumEngine: @unchecked Sendable {
         case .bassFollow:
             bassFollow.setOn(value >= 0.5 && bassOn.value != 0)
         case .bassKit:
-            let idx = min(max(Int(value.rounded()), 0), BassKit.count - 1)
-            bass.setKit(BassKit(rawValue: idx) ?? .electricJazz)
+            let idx = min(max(Int(value.rounded()), 0), BassKit.count + Self.maxBassKits - 1)
+            bassKitIndex.value = idx
+            if let k = BassKit(rawValue: idx) { bass.setKit(k) }
         case .chordTimbre:
             let idx = min(max(Int(value.rounded()), 0), ChordTimbre.count - 1)
             bassFollow.timbre = ChordTimbre(rawValue: idx) ?? .mixed
@@ -531,11 +591,12 @@ public final class DrumEngine: @unchecked Sendable {
         case .fillVolume: 1
         case .fillOrder: Float(fillOrder.value)
         case .midiClockOut: Float(midiClockOut.value)
+        case .midiClockIdle: Float(midiClockIdle.value)
         case .bassVolume: bassVolume.value
         case .bassMute: Float(bassMute.value)
         case .bassOn: Float(bassOn.value)
         case .bassFollow: bassFollow.isOn ? 1 : 0
-        case .bassKit: Float(bass.kit.rawValue)
+        case .bassKit: Float(bassKitIndex.value)
         case .chordTimbre: Float(bassFollow.timbre.rawValue)
         case .chordCommitGrid: Float(bassFollow.commitGrid.rawValue)
         case .percOn: Float(percOn.value)
@@ -631,6 +692,9 @@ public final class DrumEngine: @unchecked Sendable {
 
     /// Hands a loaded sample kit to the audio thread (see KitManager).
     func publishSampleKit(bits: Int) { sampleKitSlot.store(bits, ordering: .releasing) }
+    func publishBassKit(bits: Int) { bassKitSlot.store(bits, ordering: .releasing) }
+    var publishedBassKit: Int { bassKitSlot.load(ordering: .acquiring) }
+    var bassKitInUse: Int { bassKitAck.load(ordering: .acquiring) }
     var publishedSampleKit: Int { sampleKitSlot.load(ordering: .acquiring) }
     var sampleKitInUse: Int { sampleKitAck.load(ordering: .acquiring) }
 
@@ -661,21 +725,28 @@ public final class DrumEngine: @unchecked Sendable {
     /// Handles a MIDI 1.0 channel message. Messages assigned in MIDI Settings (notes 0-9 by
     /// default) are pedal commands, other GM percussion notes play the kit, and program
     /// change selects a song unless that's turned off. With Bass Follow on, non–channel-10
-    /// notes update the live chord (applied to the bass on the next beat).
+    /// notes update the live chord (applied to the bass on the next beat); with a chord channel set in
+    /// MIDI Settings only that channel's, and nothing else on it counts.
     public func handleMIDI(_ status: UInt8, _ d1: UInt8, _ d2: UInt8, offset: Int) {
         midiMonitor.record(status, d1, d2)
         if midiMonitor.takesForLearn(status, d2) { return }
+        // The keyboard's chord channel (MIDI Settings): its notes are only chords for Bass Follow; its sound
+        // changes and sustain pedal do nothing here.
+        if midiControl.isChordChannel(status) {
+            _ = bassFollow.takeMIDINote(command: status & 0xF0, channel: status & 0x0F, note: d1, velocity: d2)
+            return
+        }
         if let command = midiControl.command(status: status, data1: d1, data2: d2) {
             sequencerLock.lock()
             sequencer.handle(command.rawValue)
-            if command == .nextSong || command == .prevSong { songParam.value = sequencer.requestedSong }
+            if command == .nextSong || command == .prevSong { songStepped() }
             publishPlayStatus()
             sequencerLock.unlock()
             return
         }
         let ch = status & 0x0F
         let cmd = status & 0xF0
-        if bassFollow.takeMIDINote(command: cmd, channel: ch, note: d1, velocity: d2) { return }
+        if !midiControl.hasChordChannel, bassFollow.takeMIDINote(command: cmd, channel: ch, note: d1, velocity: d2) { return }
         switch cmd {
         case 0x90 where d2 > 0:
             if let drum = Drum.fromGM(d1) {
@@ -684,7 +755,19 @@ public final class DrumEngine: @unchecked Sendable {
                 sequencerLock.unlock()
             }
         case 0xC0:
-            if midiControl.programChangeSelectsSong, Int(d1) < store.count { songParam.value = Int(d1) }
+            guard midiControl.programChangeSelectsSong else { break }
+            // With a setlist, Program Change n is its song n; else the library's.
+            sequencerLock.lock()
+            if !sequencer.setlist.isEmpty {
+                if Int(d1) < sequencer.setlist.count, sequencer.setlist[Int(d1)].song >= 0 {
+                    sequencer.setlistPos = Int(d1)
+                    sequencer.requestedSong = sequencer.setlist[Int(d1)].song
+                    songStepped()
+                }
+            } else if Int(d1) < store.count {
+                songParam.value = Int(d1)
+            }
+            sequencerLock.unlock()
         default:
             break
         }
@@ -757,6 +840,11 @@ public final class DrumEngine: @unchecked Sendable {
         if kitBits != synth.sampler.kitBits {
             synth.sampler.setKit(bits: kitBits)
             sampleKitAck.store(kitBits, ordering: .releasing)
+        }
+        let bassBits = bassKitSlot.load(ordering: .acquiring)
+        if bassBits != bass.sampleKitBits {
+            bass.setSampleKit(bits: bassBits)
+            bassKitAck.store(bassBits, ordering: .releasing)
         }
         let percBits = percSampleKitSlot.load(ordering: .acquiring)
         if percBits != synth.sampler.percKitBits {
@@ -955,7 +1043,8 @@ public final class DrumEngine: @unchecked Sendable {
         clockCount += 1
     }
 
-    /// 24 PPQN realtime clock while the pedal runs; Start / Continue / Stop on transitions.
+    /// 24 PPQN realtime clock while the pedal runs (and, with `midiClockIdle`, while it is stopped or paused, without
+    /// Start); Start / Continue / Stop on transitions.
     private func emitMIDIClock(frames: Int, bpm: Double) {
         let want = clockShouldRun
         let paused = midiClockOut.value == 1 && !sequencer.isPreviewing && sequencer.state == .paused
@@ -978,8 +1067,18 @@ public final class DrumEngine: @unchecked Sendable {
             return
         } else if !want {
             if !paused { clockWasPaused = false }
+            // Stopped or paused: keep ticking at the tempo (no Start), so a follower already has the song's tempo.
+            guard midiClockOut.value == 1, midiClockIdle.value == 1, !sequencer.isPreviewing else { return }
+            ticks(frames: frames, bpm: bpm)
             return
         }
+        ticks(frames: frames, bpm: bpm)
+        clockWasRunning = true
+        clockWasPaused = false
+    }
+
+    /// 24 clock ticks per quarter note at `bpm` through this render call, continuing the phase.
+    private func ticks(frames: Int, bpm: Double) {
 
         let safeBPM = max(bpm, 1)
         let samplesPerTick = sampleRate * 60.0 / (safeBPM * 24.0)
@@ -1000,7 +1099,5 @@ public final class DrumEngine: @unchecked Sendable {
             if clockCount >= clockCapacity { break }
         }
         clockPhase = phase
-        clockWasRunning = true
-        clockWasPaused = false
     }
 }

@@ -360,9 +360,9 @@ public enum MIDISongImporter {
         }
         /// The song's form in order (`SongData.form`).
         public var form: [FormSection]?
-        /// Per bass file, the scale each note was written in (`BassScale` letters in time / pitch order),
-        /// e.g. ["Groove A Bass.mid": "MM-m"]: Bass Follow keeps the notes' degrees in the live chord's scale.
-        public var bassScales: [String: String]?
+        /// Per bass file, the chord each note was played over (`BassChord` names in time / pitch order, "-" none),
+        /// e.g. ["Groove A.mid": "A A D D E"]: Bass Follow moves each note from its chord to the one played live.
+        public var bassChords: [String: String]?
         public init(intro: String? = nil, parts: [Part], transition: String? = nil, outro: String? = nil,
                     introCrash: Bool? = nil, fillCrash: Bool? = nil, kitHint: Int? = nil,
                     introBass: String? = nil, transitionBass: String? = nil, outroBass: String? = nil, bassEnabled: Bool? = nil,
@@ -456,7 +456,7 @@ public enum MIDISongImporter {
 
         func bassLine(_ file: String?) -> BassPattern? {
             guard let file, let b = byName[file]?.bass else { return nil }
-            return layout.bassScales?[file].map { BassScale.apply($0, to: b) } ?? b
+            return layout.bassChords?[file].map { BassChord.apply($0, to: b) } ?? b
         }
         var parts: [PartData] = []
         for (i, (p, m)) in mains.enumerated() {

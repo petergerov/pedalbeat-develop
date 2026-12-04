@@ -153,3 +153,9 @@ enum AudioIO {
     }
     #endif
 }
+
+/// An input the user can pick: an interface's UID (macOS) or an iOS input port's UID.
+struct InputInterface: Identifiable, Hashable {
+    let id: String
+    let name: String
+}

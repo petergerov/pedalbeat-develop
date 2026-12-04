@@ -2,7 +2,7 @@
 
 Step-by-step setup: load PedalBeat as an AUv3, route a footswitch to it, assign buttons with Learn, and sync tempo.
 
-PedalBeat listens on **every MIDI channel**. What each button does is set in PedalBeat → **MIDI Settings** with **Learn**. Until you change that, notes **0–9** are the defaults (see step 5).
+PedalBeat listens on **every MIDI channel**. What each button does is set in PedalBeat → **Settings** (the gear at the top) with **Learn**. Until you change that, notes **0–9** are the defaults (see step 5).
 
 ---
 
@@ -22,7 +22,7 @@ PedalBeat needs a mixer output like any other instrument.
 
 1. Plug in USB, or pair Bluetooth:
    - Loopy menu → **Bluetooth Devices**, or
-   - PedalBeat → **MIDI Settings** → **Connect Bluetooth MIDI Device** (iPad/iPhone).
+   - PedalBeat → **Settings** → **Connect Bluetooth MIDI Device** (iPad/iPhone).
 2. In the Loopy mixer, your controller should appear as a **MIDI source**.  
    If it doesn’t: mixer **+** → **Add MIDI** → pick the device.
 3. On that MIDI row, tap **Destination**.
@@ -45,7 +45,7 @@ PedalBeat itself does not filter channels — Loopy does.
 
 You do **not** need to reprogram the controller to notes 0–9.
 
-1. In PedalBeat, open **MIDI Settings** (bottom row, next to **Help**).
+1. In PedalBeat, open **Settings** (the gear at the top, next to **Help**).
 2. Tap **Learn** on an action (e.g. **Pedal Tap**).
 3. Press the footswitch, key, or pad you want.  
    Note, Control Change, or Program Change — any channel.
@@ -75,7 +75,7 @@ With a song loaded and MIDI routed to PedalBeat:
 
 If nothing happens:
 
-1. Open **MIDI Settings** and watch **Last Received**.
+1. Open **Settings** and watch **Last Received**.
 2. Nothing arrives → Loopy destination / channel filter.
 3. Something arrives → Learn that switch to the action you want.
 
@@ -102,7 +102,7 @@ A late tap (less than a beat left in the bar) is queued for the next downbeat.
 
 | Other MIDI | Behavior |
 |---|---|
-| **Program Change** *n* | Select song *n* (0 = first). Toggle off in MIDI Settings if you don’t want that. |
+| **Program Change** *n* | Select song *n* (0 = first). Toggle off in Settings if you don’t want that. |
 | **GM drum notes 35–82** | Play the kit live |
 | **Note 88** | Brush sweep |
 
@@ -170,25 +170,29 @@ Set the project tempo in Loopy; PedalBeat stays on the same grid.
 
 ### PedalBeat → Loopy (song sets the tempo via MIDI Clock)
 
-Apple’s AU API only sends tempo *from* the host *to* the plugin, so PedalBeat cannot set Loopy’s BPM as a parameter. Instead PedalBeat can send **MIDI Clock** on its MIDI out; Loopy follows that clock.
+Apple’s AU API only sends tempo *from* the host *to* the plugin, so PedalBeat cannot set Loopy’s BPM as a parameter. Instead PedalBeat sends **MIDI Clock**, and Loopy follows it. Loopy's clock settings list the device's MIDI sources (interfaces, other apps' ports), not a plugin's own MIDI output inside Loopy; so PedalBeat also sends its clock on a MIDI port of its own, **PedalBeat Clock**, which every app sees.
 
 **Setup (once per project)**
 
-1. In PedalBeat, turn **Sync tempo to host** **off**.  
+1. In PedalBeat, turn **Sync tempo to host** **off**.
    (Loading a song from the **Songs** tab already turns it off and sets PedalBeat to that song’s BPM.)
-2. Turn **MIDI Clock Out** **on**.
-3. In Loopy’s mixer: **+** → **Add MIDI** → choose the **PedalBeat** instance (its MIDI out; may show as a lettered instance).
-4. Loopy menu / clock → **MIDI Clock** → set **Clock Source** to that PedalBeat MIDI source.  
-   Turn off other clock sources so only PedalBeat drives the clock.
-5. Optional: enable **Sync Start/Stop** on that source so Loopy’s transport follows PedalBeat Start/Stop.
+2. In PedalBeat **Settings › MIDI Out**, turn **MIDI Clock Out** **on**, and leave **Clock Also While Stopped** on.
+   The line under it says whether the **PedalBeat Clock** port is there (or why not).
+3. In Loopy, open the **Synchronization** settings. Under **MIDI Clock** sources (receive), check
+   **PedalBeat Clock** and nothing else. Under MIDI Clock *destinations* (send), leave PedalBeat unchecked, so the two
+   don't drive each other.
+4. Optional: let Loopy's transport follow Start/Stop from that source, if you want Loopy to start with the pedal.
 
 **In use**
 
-1. Pick a song in PedalBeat (BPM updates).
+1. Pick a song in PedalBeat: its BPM goes out as clock at once, and Loopy's project tempo follows.
 2. Tap the pedal (or send Pedal Tap) — PedalBeat sends MIDI **Start** + 24 PPQN clock at the song tempo.
-3. Loopy’s project tempo follows. Pause sends **Stop**, resume sends **Continue**, full stop sends **Stop**.
+3. Pause sends **Stop**, resume sends **Continue**, full stop sends **Stop**; the clock keeps ticking in between.
 
 **Avoid a feedback loop:** do not leave **Sync tempo to host** on while Loopy is also following PedalBeat’s MIDI Clock.
+
+Tested on a Mac (the port is listed and its clock arrives in time). Not yet tested in Loopy on an iPad; if the line in
+MIDI Out says the port couldn't be made inside Loopy, iPadOS doesn't allow a plug-in to make one there.
 
 **Manual fallback:** turn Clock Out off, read PedalBeat’s BPM, tap Loopy’s tempo display and type the same number.
 
@@ -202,7 +206,8 @@ PedalBeat can transpose the bass line to the chords you play on guitar.
 
 1. Load PedalBeat as an instrument and pick a **Bass & Drums** song (written in E).
 2. Route your guitar (or a clean DI / send) into PedalBeat’s **Guitar** input / sidechain.
-3. Turn **Bass Follow** on. Status shows `FOLLOW` + chord; **GTR** when input is live.
+3. Turn **Bass Follow** on. Status shows `FOLLOW` + chord; **GTR** when input is live. The check under Bass
+   Follow (Bass tab) shows whether audio arrives, its level and the chord heard, with How to Connect.
 4. Chord changes land on the next beat. Prefer a clean DI/send over heavy distortion.
 
 ### MainStage / Logic Pro (Mac) — use the FX plug-in
@@ -224,15 +229,59 @@ Apple hosts usually **do not show Side Chain** on PedalBeat as a Software Instru
 
 Many pedals send e.g. C3 (note 60) instead of note 0.
 
-1. **Easiest:** MIDI Settings → **Learn** → press the switch. Done.
+1. **Easiest:** Settings → **Learn** → press the switch. Done.
 2. Or reprogram the controller to notes 0, 3, 4…
 3. Or insert **StreamByter** in Loopy (Controller → StreamByter → PedalBeat) and remap there — only needed if you want the same map for other apps.
 
 ---
 
+## 11. Separate outputs (drums, percussion, bass)
+
+PedalBeat has three stereo outputs: **Main** (the drums), **Percussion** and **Bass**. In PedalBeat's mixer, a channel
+set to **Own** leaves the main mix and plays only on its own output, for effects of its own.
+
+**Loopy Pro doesn't route a plugin's extra outputs yet** (01.12.2026): it only plays the first one. Multi-output AUv3
+support is on Loopy's roadmap as planned, and the Loopy team says it is being worked on, without a date.
+
+**So in Loopy: leave every channel on Main.** A channel on **Own** is silent in Loopy (its output goes nowhere).
+Effects then go on PedalBeat's one channel in Loopy and apply to drums, percussion and bass together.
+
+**Separate channels anyway, through AUM** (as Loopy users describe it in the forum; not tested with PedalBeat):
+1. In AUM, load PedalBeat and set Percussion and Bass to **Own** in PedalBeat's mixer.
+2. Give each PedalBeat output its own AUM channel, with its effects.
+3. In Loopy Pro, add an **Inter-App Audio input** for each of them: those are your separate channels.
+
+This costs more setup and CPU than one output. When Loopy supports multi-output plugins, PedalBeat's outputs should
+show up there directly (they are the standard AUv3 output busses).
+
+**Separate channels inside Loopy: one PedalBeat instance per part** (not tested). Each instance plays only its part,
+on a Loopy channel of its own with its own effects, using the switches PedalBeat already has:
+
+| Instance | Settings | Plays |
+|---|---|---|
+| **A – Drums** | Bass **off**, Percussion **off** | the drums only |
+| **B – Bass** | **Mute Drum Sound** on (Settings › MIDI Out), Percussion **off**, Bass on | the bass only (Bass Follow too: the guitar's Side Chain goes to this one only) |
+| **C – Percussion** (optional) | **Mute Drum Sound** on, Bass **off**, Percussion on | shaker, tambourine, clap, maracas only |
+
+To keep them playing as one:
+1. **Footswitch to all of them:** in Loopy, send your controller's MIDI to every instance (a MIDI source can go to
+   several destinations). Start, fill, next part and outro then reach them at the same moment.
+2. **The same song in each:** choose songs by **Program Change** from the pedal, or use the same setlist in each.
+3. **The same tempo:** turn **Sync tempo to host** on in every instance, so all follow Loopy's tempo. If a song should
+   set Loopy's tempo (section 8), let only one instance send the clock; the others follow Loopy.
+4. **The same fills:** turn **Random order** (Drums › Fills) off in every instance, or each plays a different fill.
+
+Drawbacks: every setting has to be made in each instance; memory and CPU count once per instance (each loads the
+song packs and kits); Humanize varies the timing slightly differently in each (hardly audible).
+
+---
+
 ## See also
 
-- PedalBeat: **MIDI Settings** (Learn, Last Received) and **Help**
+- PedalBeat: **Settings** (Learn, Last Received) and **Help**
 - German MIDI notes: [Loopy-Pro-MIDI.md](Loopy-Pro-MIDI.md)
 - Chord follow plan: [chord-follow-plan.md](chord-follow-plan.md)
+- Loopy and multi-output plugins: [roadmap: Support for Multi-Output AUv3 Plugins](https://roadmap.loopypro.com/feature-requests/p/support-for-multi-output-auv3),
+  [forum: Does Loopy Pro support multi-output AUv3s](https://forum.loopypro.com/discussion/54005/does-loopy-pro-support-multi-output-auv3-s),
+  [forum: AUM outputs as Inter-App Audio inputs](https://forum.loopypro.com/discussion/comment/1442479/)
 - Loopy wiki: [MIDI Essential Tips](https://wiki.loopypro.com/MIDI_Essential_Tips_and_Tricks), [MIDI Learn](https://wiki.loopypro.com/Getting_Started_With_MIDI_Learn)

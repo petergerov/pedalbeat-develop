@@ -90,6 +90,54 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public let engine = DrumEngine()
     public let library: SongLibrary
     public let kits: KitManager
+    /// The user's setlists (shared by the app and every host), next to the user library.
+    public let setlists = SetlistStore(url: PedalBeatAudioUnit.libraryFolder.appendingPathComponent("setlists.json"))
+    /// The setlists in iCloud too, the same on every device (`SetlistCloud`).
+    private lazy var setlistCloud = SetlistCloud(store: setlists)
+    /// The setlist Next / Previous Song follow (nil = the library order). Kept with the project; a new
+    /// instance starts with the one used last.
+    public var activeSetlistID: UUID? = PedalBeatAudioUnit.lastActiveSetlist {
+        didSet {
+            guard activeSetlistID != oldValue else { return }
+            PedalBeatAudioUnit.lastActiveSetlist = activeSetlistID
+            applySetlist()
+            onViewStateChange?()
+        }
+    }
+    static let libraryFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("PedalBeat/Library")
+    /// Song packs (.pbcp) the user imported: kept here and loaded at every launch, before the built-in ones.
+    static let importedSongsFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("PedalBeat/Songs", isDirectory: true)
+
+    /// Imports a song pack (.pbcp): checks it, keeps a copy (replacing one of the same name) and loads its songs.
+    /// Songs PedalBeat already has (the built-in pack, an earlier import) stay until the next launch, when the
+    /// imported copy loads first and so replaces them. Returns the songs added now and the songs in the pack.
+    public func importSongPack(from url: URL) throws -> (added: Int, total: Int, replaces: Bool) {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let contents = try ContentPack.decode(data)
+        let folder = Self.importedSongsFolder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = url.pathExtension.lowercased() == ContentPack.fileExtension ? url.lastPathComponent
+            : url.deletingPathExtension().lastPathComponent + "." + ContentPack.fileExtension
+        let dest = folder.appendingPathComponent(name)
+        let builtInNames = Set(ContentPack.builtInPacks(in: ResourceBundles.all(PedalBeatAudioUnit.self))
+            .map(\.lastPathComponent) + ContentPack.installedPacks().map(\.lastPathComponent))
+        let replaces = FileManager.default.fileExists(atPath: dest.path) || builtInNames.contains(name)
+        if dest.standardizedFileURL != url.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            try data.write(to: dest, options: .atomic)
+        }
+        let added = library.loadContentPack(at: dest)
+        if added > 0 { library.onChange?() }
+        Self.log.notice("Imported song pack \(name, privacy: .public): \(added) of \(contents.songs.count) songs added")
+        return (added, contents.songs.count, replaces)
+    }
+    private static let lastSetlistDefaultsKey = "pedalbeat.lastActiveSetlist"
+    private static var lastActiveSetlist: UUID? {
+        get { UserDefaults.standard.string(forKey: lastSetlistDefaultsKey).flatMap(UUID.init(uuidString:)) }
+        set { UserDefaults.standard.set(newValue?.uuidString ?? "", forKey: lastSetlistDefaultsKey) }
+    }
 
     private var outputBuses: [AUAudioUnitBus] = []
     private var _outputBusses: AUAudioUnitBusArray!
@@ -100,6 +148,22 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var renderFrames = 4096
     /// The MIDI out channels the last render sent on (render thread only).
     fileprivate var midiDrumChannelSent = 10
+    /// The virtual MIDI source "PedalBeat Clock" (`MIDIClockPort`): made the first time MIDI Clock Out is turned on
+    /// and then kept (the render thread reads it without a lock, so it is set once and never cleared).
+    nonisolated(unsafe) fileprivate var clockPort: MIDIClockPort?
+    nonisolated(unsafe) fileprivate var renderSampleRate: Double = 48000
+    /// For MIDI Settings: whether other apps see the clock port, or why not (nil: not made yet).
+    public var clockPortStatus: String? {
+        guard let p = clockPort else { return nil }
+        return p.isAvailable ? "Other apps (Loopy Pro: Synchronization › MIDI Clock sources) see it as “\(MIDIClockPort.name)”."
+            : "The “\(MIDIClockPort.name)” MIDI port couldn't be made here: \(p.error ?? "")."
+    }
+
+    /// Makes the clock port once (main thread).
+    fileprivate func makeClockPort() {
+        guard clockPort == nil else { return }
+        clockPort = MIDIClockPort()
+    }
     fileprivate var midiBassChannelSent = 2
     /// Side Chain audio for analysis (audio-thread only after allocate).
     private var guitarL: UnsafeMutablePointer<Float>!
@@ -111,6 +175,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var sideChainInput: InputBusBuffer?
     /// `true` when loaded as Music Effect (`aumf`).
     private let guitarOnMainInput: Bool
+    /// PedalBeat Drums FX (a Music Effect on the guitar track: Bass Follow hears its own input).
+    public var isGuitarEffect: Bool { guitarOnMainInput }
     /// Track audio ready to mix under the drums (aumf only).
     private var trackPulledThisCycle = false
     /// A quiet Side Chain keeps priority over the track input for this many frames.
@@ -120,6 +186,20 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var trackPeak: Float = 0
     /// Input diagnostics (audio thread writes, UI and log read).
     private let inSource = AtomicInt(InputStatus.Source.none.rawValue)
+    /// `mach_absolute_time` of the last render cycle (0 = never): shows whether the host runs the plugin.
+    private let lastRenderTicks = AtomicInt(0)
+
+    /// Seconds since the host last ran the plugin (infinity: not yet). Logic, for one, runs a
+    /// software instrument only while its track is selected or playing.
+    public var secondsSinceRender: Double {
+        let t = UInt64(truncatingIfNeeded: lastRenderTicks.value)
+        guard t > 0 else { return .infinity }
+        var tb = mach_timebase_info_data_t()
+        mach_timebase_info(&tb)
+        let now = mach_absolute_time()
+        guard now > t else { return 0 }
+        return Double(now - t) * Double(tb.numer) / Double(tb.denom) / 1e9
+    }
     private let inSideChainResult = AtomicInt(Int(kAudioUnitErr_NoConnection))
     private let inSideChainLevel = AtomicFloat(0)
     private let inTrackLevel = AtomicFloat(0)
@@ -132,17 +212,21 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                          options: AudioComponentInstantiationOptions = []) throws {
         library = SongLibrary(store: engine.store)
         kits = KitManager(engine: engine, installedDirectory: InstalledContent.kitsFolder)
-        kits.ensureBundledLayerKits(from: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
+        kits.ensureBundledLayerKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
+        // The Solitito chord model is downloaded when the Solitito Guitar profile first needs it.
+        SolititoModel.onMissing = { SolititoDownload.start() }
+        // The sampled drum and bass kit built into the plug-in (Kits/, BassKits/).
+        kits.addBundledKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
         // Songs that ship with PedalBeat (iOS: MIDI Songs and bb Songs built in) or were installed with it
         // (macOS: the MIDI Songs and bb Songs installers); before the user library so edited copies replace them.
-        let builtIn = ContentPack.builtInPacks(in: [Bundle(for: PedalBeatAudioUnit.self), Bundle.main])
-        for pack in builtIn + ContentPack.installedPacks() {
+        // Song packs the user imported (.pbcp, `importSongPack`) come first, so a newer copy of a pack wins.
+        let builtIn = ContentPack.builtInPacks(in: ResourceBundles.all(PedalBeatAudioUnit.self))
+        for pack in ContentPack.installedPacks(in: Self.importedSongsFolder) + builtIn + ContentPack.installedPacks() {
             let t0 = Date()
             let n = library.loadContentPack(at: pack)
             Self.log.notice("Song pack \(pack.lastPathComponent, privacy: .public): \(n) songs in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
         }
-        library.useUserLibrary(at: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PedalBeat/Library/imports.plist"))
+        library.useUserLibrary(at: Self.libraryFolder.appendingPathComponent("imports.plist"))
         guitarOnMainInput = componentDescription.componentType == kAudioUnitType_MusicEffect
         engine.multiOut = !guitarOnMainInput
         try super.init(componentDescription: componentDescription, options: options)
@@ -178,11 +262,48 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                                            busses: [mainInputBus, guitarInputBus])
         maximumFramesToRender = 4096
         _parameterTree = makeParameterTree()
+        // Synthesized kits are off: start on a sampled drum kit.
+        if let p = parameter(.kit), kits.playable(Int(p.value)) != Int(p.value) { p.value = Float(kits.playable(Int(p.value))) }
+        // A new PedalBeat plays a sampled bass (Electric Bass) when the plug-in has one; a project brings its own.
+        if let d = kits.defaultBassKitIndex { parameter(.bassKit)?.value = Float(d) }
         loadShakerLanes()
         if let first = library.songs.first { engine.setParameter(.tempo, Float(first.tempo)) }
         engine.setMIDIMappings(.load())
         NotificationCenter.default.addObserver(self, selector: #selector(midiMappingsChanged),
                                                name: MIDIMappings.didChange, object: nil)
+        if setlists.setlist(id: activeSetlistID) == nil { activeSetlistID = nil }
+        applySetlist()
+        // Setlists from another device: the shown ones and the one playing follow; changes here go to iCloud.
+        setlists.onChange = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.setlists.setlist(id: self.activeSetlistID) == nil { self.activeSetlistID = nil }
+                self.applySetlist()
+                self.onViewStateChange?()
+            }
+        }
+        setlists.onLocalChange = { [weak self] in self?.setlistCloud.localChange() }
+        setlistCloud.start()
+    }
+
+    // MARK: Setlist
+
+    public var activeSetlist: Setlist? { setlists.setlist(id: activeSetlistID) }
+
+    /// The library song a setlist entry plays (a Songs-tab song with a .BBS beat is built here, as
+    /// the Songs tab does). Nil when it is no longer in the library.
+    public func song(for entry: SetlistEntry) -> SongInfo? {
+        guard let i = library.index(forKey: entry.key), let base = library.song(at: i) else { return nil }
+        guard let layerKey = entry.layerKey else { return base }
+        guard let j = library.index(forKey: layerKey), let layer = library.song(at: j) else { return base }
+        return library.beat(base, withBassAndPercussionOf: layer) ?? base
+    }
+
+    /// Hands the active setlist to the engine (after a change to it, to the library, or another one
+    /// was chosen), so the pedal and MIDI follow it even with the plugin window closed.
+    public func applySetlist() {
+        let entries = activeSetlist?.entries ?? []
+        engine.setSetlist(entries.map { (song(for: $0)?.id ?? -1, $0.tempo) })
     }
 
     /// MIDI Settings are shared by every project and host, so each instance follows a change.
@@ -195,6 +316,14 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         for lane in 0..<ShakerStack.laneCount {
             let raw = Int(engine.parameter(ShakerStack.address(lane: lane, .source)))
             kits.selectShakerLane(lane, source: ShakerSource(rawValue: raw) ?? .off)
+        }
+    }
+
+    /// The bass sounds by index: the synth characters, then the sampled bass kits.
+    private var bassKitNames: [String] {
+        let sampled = kits.bassKits.map(\.name)
+        return BassKit.allCases.map(\.name) + (0..<DrumEngine.maxBassKits).map { i in
+            i < sampled.count ? sampled[i] : "Bass Kit \(i + 1)"
         }
     }
 
@@ -217,14 +346,13 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("followTransport", "Start/Stop with Host", .followTransport, 0, 1, .boolean),
             p("fillOrder", "Fill Order", .fillOrder, 0, 1, .indexed, strings: ["In Order", "Random"]),
             p("midiClockOut", "MIDI Clock Out", .midiClockOut, 0, 1, .boolean),
+            p("midiClockIdle", "MIDI Clock While Stopped", .midiClockIdle, 0, 1, .boolean),
             p("bassOn", "Bass", .bassOn, 0, 1, .boolean),
             p("bassVolume", "Bass Volume", .bassVolume, 0, 1.5, .linearGain),
             p("bassMute", "Mute Bass", .bassMute, 0, 1, .boolean),
             p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
-            p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count - 1), .indexed,
-              strings: BassKit.allCases.map(\.name)),
-            p("chordTimbre", "Follow Source", .chordTimbre, 0, Float(ChordTimbre.count - 1), .indexed,
-              strings: ChordTimbre.allCases.map(\.name)),
+            p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count + DrumEngine.maxBassKits - 1), .indexed,
+              strings: bassKitNames),
             p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
@@ -270,10 +398,19 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         let engine = self.engine
         let library = self.library
         let kits = self.kits
-        tree.implementorValueObserver = { param, value in
+        tree.implementorValueObserver = { [weak self] param, value in
             guard let a = ParamAddress(rawValue: param.address) else { return }
             engine.setParameter(a, value)
-            if a == .kit { kits.select(index: Int(engine.parameter(.kit))) }
+            if a == .kit {
+                // A synthesized kit (off for now) asked for, e.g. by an old project: the sampled drum kit instead.
+                let i = Int(engine.parameter(.kit)), use = kits.playable(i)
+                if use != i { engine.setParameter(.kit, Float(use)) }
+                kits.select(index: use)
+            }
+            if a == .bassKit { kits.selectBass(index: Int(engine.parameter(.bassKit))) }
+            if a == .midiClockOut, value >= 0.5 {
+                DispatchQueue.main.async { self?.makeClockPort() }
+            }
             if a == .percKit {
                 let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
                 kits.selectPercLayer(choice)
@@ -300,8 +437,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             case .volume, .bassVolume, .percVolume: return String(format: "%.2f", v)
             case .fillOrder: return v >= 0.5 ? "Random" : "In Order"
             case .bassOn, .percOn, .percShaker, .percTambourine, .percClap, .percMaracas, .percAuto: return v >= 0.5 ? "On" : "Off"
-            case .bassKit: return BassKit(rawValue: Int(v.rounded()))?.name ?? "Bass"
-            case .chordTimbre: return ChordTimbre(rawValue: Int(v.rounded()))?.name ?? "Mixed"
+            case .bassKit:
+                let i = Int(v.rounded())
+                return BassKit(rawValue: i)?.name ?? kits.bassKits.dropFirst(max(i - BassKit.count, 0)).first?.name ?? "Bass"
             case .chordCommitGrid: return ChordCommitGrid(rawValue: Int(v.rounded()))?.name ?? "Strong Beats"
             case .percKit: return PercLayerKit(rawValue: Int(v.rounded()))?.name ?? "Drum Kit"
             case .shakerFeel: return ShakerFeel(rawValue: Int(v.rounded()))?.name ?? "Grid"
@@ -319,6 +457,23 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     }
 
     public func parameter(_ a: ParamAddress) -> AUParameter? { _parameterTree.parameter(withAddress: a.rawValue) }
+
+    // MARK: View configurations
+
+    /// The smallest plugin window that still works: the Mini view (display, pedal, previous / next song).
+    static let minViewSize = CGSize(width: 400, height: 180)
+
+    /// Window sizes a host offers (GarageBand's compact and expanded view, …): any size from
+    /// `minViewSize` up, and "any size" (0 × 0). The UI adapts to the size (Mini, Live, Setup; see MainView).
+    public override func supportedViewConfigurations(_ available: [AUAudioUnitViewConfiguration]) -> IndexSet {
+        var supported = IndexSet()
+        for (i, c) in available.enumerated()
+        where (c.width == 0 && c.height == 0)
+            || (c.width >= Self.minViewSize.width && c.height >= Self.minViewSize.height) {
+            supported.insert(i)
+        }
+        return supported
+    }
 
     // MARK: Busses / capabilities
 
@@ -351,6 +506,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         renderFrames = Int(maximumFramesToRender)
         let rate = outputBuses.first?.format.sampleRate ?? mainInputBus.format.sampleRate
         engine.prepare(sampleRate: rate, maxFrames: renderFrames)
+        renderSampleRate = rate
         freeGuitarBuffers()
         guitarL = .allocate(capacity: renderFrames)
         guitarR = .allocate(capacity: renderFrames)
@@ -399,6 +555,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private func captureInputs(frames: Int, timestamp: UnsafePointer<AudioTimeStamp>,
                                pullInput: AURenderPullInputBlock?) {
         trackPulledThisCycle = false
+        lastRenderTicks.value = Int(truncatingIfNeeded: mach_absolute_time())
         guard let gL = guitarL, let gR = guitarR, let tL = trackL, let tR = trackR else { return }
         guard let pull = pullInput else {
             inSideChainResult.value = Self.noPullBlock
@@ -506,15 +663,56 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private let importsKey = "pedalbeat.imports"
     private let kitKey = "pedalbeat.kitID"
     private let percKitKey = "pedalbeat.percKitID"
+    /// The sampled bass kit by id (its index changes as kits come and go).
+    private let bassKitKey = "pedalbeat.bassKitID"
     private let followKeyKey = "pedalbeat.followKey"
     private let bassLineKey = "pedalbeat.bassLine"
-    /// Written since Basic Pitch is the default chord model: a project without it saved Mixed only
-    /// because that was the default then, and gets Basic Pitch.
-    private let followModelKey = "pedalbeat.followModel"
+    private let liveViewKey = "pedalbeat.liveView"
+    /// The active setlist's id ("" = none).
+    private let setlistKey = "pedalbeat.setlistID"
+    /// Parameter values by identifier. AUAudioUnit's own copy ("data") is a blob tied to the exact
+    /// parameter tree: restoring it after a parameter was added or removed throws an Objective-C
+    /// exception in `setFullState` and the plugin crashes. So the project keeps them by name instead.
+    private let paramsKey = "pedalbeat.params"
+    private let auParamsBlobKey = "data"
+    private let setupTabKey = "pedalbeat.setupTab"
+
+    /// The plugin window shows the Live view (stage) instead of Setup. Kept with the project.
+    public var liveView = false {
+        didSet { if liveView != oldValue { onViewStateChange?() } }
+    }
+    /// The standalone PedalBeat app hosts this instance: it has an audio mixer of its own, which the UI's Audio
+    /// Mixer button opens (`openHostMixer`). Set by the app over `PedalBeatHostChannel`.
+    public var hostHasMixer = false {
+        didSet { if hostHasMixer != oldValue { onViewStateChange?() } }
+    }
+
+    /// The channel the standalone app talks over (`AUMessageChannel`, also out of process).
+    public static let hostChannelName = "com.pedalbeat.host"
+    private lazy var hostChannel = PedalBeatHostChannel(au: self)
+
+    public override func messageChannel(for channelName: String) -> AUMessageChannel {
+        channelName == Self.hostChannelName ? hostChannel : super.messageChannel(for: channelName)
+    }
+
+    /// Asks the standalone app to show its audio mixer.
+    public func openHostMixer() {
+        _ = hostChannel.callHostBlock?(["openAudioMixer": true])
+    }
+
+    /// Setup's open tab (the UI's `SetupTab` raw value). Kept with the project.
+    public var setupTab = 0 {
+        didSet { if setupTab != oldValue { onViewStateChange?() } }
+    }
+    /// Called (on any thread) when `liveView` or `setupTab` changes, e.g. from a restored project.
+    public var onViewStateChange: (() -> Void)?
 
     public override var fullState: [String: Any]? {
         get {
             var state = super.fullState ?? [:]
+            state.removeValue(forKey: auParamsBlobKey)
+            state[paramsKey] = Dictionary(_parameterTree.allParameters.map { ($0.identifier, $0.value) },
+                                          uniquingKeysWith: { a, _ in a })
             if let s = library.song(at: engine.songParam.value) {
                 state[songKey] = s.key
                 // The user library lives on disk; the project only carries the song it uses
@@ -524,26 +722,48 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 }
             }
             if let k = kits.installed(at: Int(engine.parameter(.kit))) { state[kitKey] = k.id }
+            let bassIndex = Int(engine.parameter(.bassKit)) - BassKit.count
+            if kits.bassKits.indices.contains(bassIndex) { state[bassKitKey] = kits.bassKits[bassIndex].id }
             if let choice = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) {
                 state[percKitKey] = choice.sampleKitID ?? "drum"
             }
             state[followKeyKey] = Int(engine.parameter(.followKey))
             state[bassLineKey] = Int(engine.parameter(.bassLine))
-            state[followModelKey] = Int(engine.parameter(.chordTimbre).rounded())
+            state[liveViewKey] = liveView
+            state[setlistKey] = activeSetlistID?.uuidString ?? ""
+            state[setupTabKey] = setupTab
             return state
         }
         set {
-            super.fullState = newValue
+            // Never hand AUAudioUnit the blob (see `paramsKey`); a project without our values (an early
+            // test build) opens with the default parameters rather than crashing.
+            var base = newValue
+            base?.removeValue(forKey: auParamsBlobKey)
+            super.fullState = base
             guard let s = newValue else { return }
+            if let values = s[paramsKey] as? [String: Any] {
+                for p in _parameterTree.allParameters {
+                    if let v = (values[p.identifier] as? NSNumber)?.floatValue {
+                        p.value = min(max(v, p.minValue), p.maxValue)
+                    }
+                }
+            }
             if let imports = s[importsKey] as? [[String: Any]] { library.restoreImports(imports) }
             if let key = s[songKey] as? String, let idx = library.index(forKey: key) {
                 parameter(.song)?.value = Float(idx)
             }
             // Sample kits are referenced by id: indices change as kits are added or removed.
             if let id = s[kitKey] as? String {
-                parameter(.kit)?.value = Float(kits.index(forID: id) ?? 0)
+                parameter(.kit)?.value = Float(kits.index(forID: id) ?? kits.playable(0))
             } else if Int(engine.parameter(.kit)) >= Kits.all.count {
-                parameter(.kit)?.value = 0
+                parameter(.kit)?.value = Float(kits.playable(0))
+            } else if kits.playable(Int(engine.parameter(.kit))) != Int(engine.parameter(.kit)) {
+                parameter(.kit)?.value = Float(kits.playable(Int(engine.parameter(.kit))))
+            }
+            if let id = s[bassKitKey] as? String {
+                parameter(.bassKit)?.value = Float(kits.bassKitIndex(forID: id) ?? kits.defaultBassKitIndex ?? BassKit.electricJazz.rawValue)
+            } else if Int(engine.parameter(.bassKit)) >= BassKit.count {
+                parameter(.bassKit)?.value = Float(kits.defaultBassKitIndex ?? BassKit.electricJazz.rawValue)
             }
             if let id = s[percKitKey] as? String {
                 let choice: PercLayerKit = id == "drum"
@@ -552,14 +772,16 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 parameter(.percKit)?.value = Float(choice.rawValue)
             }
             loadShakerLanes()
+            liveView = s[liveViewKey] as? Bool ?? false
+            setupTab = s[setupTabKey] as? Int ?? 0
             // After the song: selecting it set the root back to Auto.
             if let k = s[followKeyKey] as? Int { parameter(.followKey)?.value = Float(k) }
             if let b = s[bassLineKey] as? Int { parameter(.bassLine)?.value = Float(b) }
-            if let m = s[followModelKey] as? Int {
-                parameter(.chordTimbre)?.value = Float(m)
-            } else if Int(engine.parameter(.chordTimbre).rounded()) == ChordTimbre.mixed.rawValue {
-                parameter(.chordTimbre)?.value = Float(ChordTimbre.basicPitch.rawValue)
+            if let id = s[setlistKey] as? String {
+                let uuid = UUID(uuidString: id)
+                activeSetlistID = setlists.setlist(id: uuid) == nil ? nil : uuid
             }
+            applySetlist()   // the restored imports may hold setlist songs
         }
     }
 
@@ -657,6 +879,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 for i in 0..<frames { hostL[i] = 0.5 * (engine.scratchL[i] + engine.scratchR[i]) }
             }
 
+            // The clock to every app too (virtual source "PedalBeat Clock"), with the buffer's host time.
+            if fresh, let port = au.clockPort {
+                let ts = timestamp.pointee
+                let hostTime = ts.mFlags.contains(.hostTimeValid) ? ts.mHostTime : mach_absolute_time()
+                port.send(hostTime: hostTime, sampleRate: au.renderSampleRate) { emit in engine.forEachClockEvent(emit) }
+            }
             if fresh, let out = au.midiOutputEventBlock {
                 let lastFrame = frames - 1
                 func send(_ offset: Int, _ b0: UInt8, _ b1: UInt8, _ b2: UInt8, length: Int = 3) {
@@ -693,5 +921,21 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             return noErr
         }
+    }
+}
+
+/// The standalone app's line to PedalBeat: the app says it has a mixer ("standaloneMixer"), PedalBeat asks it to open
+/// it ("openAudioMixer", through `callHostBlock`).
+final class PedalBeatHostChannel: NSObject, AUMessageChannel {
+    weak var au: PedalBeatAudioUnit?
+    var callHostBlock: CallHostBlock?
+
+    init(au: PedalBeatAudioUnit) { self.au = au }
+
+    func callAudioUnit(_ message: [AnyHashable: Any]) -> [AnyHashable: Any] {
+        if message["standaloneMixer"] as? Bool == true {
+            DispatchQueue.main.async { [weak au] in au?.hostHasMixer = true }
+        }
+        return ["ok": true]
     }
 }

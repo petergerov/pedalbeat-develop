@@ -28,21 +28,23 @@ The live-input idea is parked in [standalone-idea.md](standalone-idea.md).
    - Done in the code: 25 outputs on macOS, three on iOS (AU version 1.0.5). The test in each host is still open.
 2. **Side Chain routing per host.**
    - Check once in each host how the guitar reaches Bass Follow, and write it down.
-   - Logic is in [logic.md](logic.md) and Loopy Pro partly in [loopy-pro.md](loopy-pro.md). AUM and MainStage
-     are still missing.
+   - Loopy Pro is partly in [loopy-pro.md](loopy-pro.md); [logic.md](logic.md) has no guitar routing yet.
+   - In the plugin: the "Bass Follow input" check (Bass tab) shows whether audio arrives and why not, and How to
+     Connect has steps for Logic / MainStage, AUM, Loopy Pro and MIDI ([ui-ux.md](ui-ux.md), item 5). The
+     steps lead with PedalBeat Drums FX on the guitar track; still to check in AUM and Loopy Pro.
 3. **Live reliability.**
    - A project restores its song and kit.
    - Song changes are fast.
    - No dropouts at small buffer sizes.
    - Low CPU.
 4. **Pedal and MIDI control.**
-   - These mappings matter most on stage. MIDI Settings with Learn is already there.
+   - These mappings matter most on stage. Settings (gear at the top) with Learn is already there.
    - Extend it with what is actually needed live.
 5. **MIDI out.**
    - PedalBeat already sends drum notes (channel 10) and MIDI Clock.
    - Check bass notes (channel 2, see [bass-guitar-plan.md](bass-guitar-plan.md)) in each host, so drums and
      bass can drive other instruments, e.g. the player's own bass synth.
-   - Done in the code: MIDI Settings › MIDI Out sets the drum and bass channels (or Off), Mute Drum Sound and
+   - Done in the code: Settings › MIDI Out sets the drum and bass channels (or Off), Mute Drum Sound and
      MIDI Clock Out. These are host parameters and are kept with the project. On a channel change, All Notes Off
      goes out on the old channel. The MIDI port is named "PedalBeat". The test in each host is still open.
    - Idea, not built: a **Percussion** channel under MIDI Out, default "Same as Drums" so nothing changes.
@@ -52,11 +54,16 @@ The live-input idea is parked in [standalone-idea.md](standalone-idea.md).
        external drum plugin doesn't double the shaker.
      - Against: most drum instruments (GM kits, Superior Drummer, EZdrummer) expect everything on one channel,
        and it is one more setting.
-     - Which notes: the same split as the audio outputs (`MixBus.forDrum`: shaker, tambourine, maracas,
-       cowbell). The clap stays with the drums. The Shaker Stack's lanes are sound layers, so one hit is still
+     - Which notes: the same split as the audio outputs (`MixBus.forDrum`: tambourine, clap, shaker, maracas;
+       since 01.12.2026 the clap is with the percussion and the cowbell with the drums). The Shaker Stack's lanes are sound layers, so one hit is still
        one note.
      - When: only after the multi-outs and MIDI out are tested in the hosts, and only if the split is missing
        there.
+
+## UI / UX
+
+What can be clearer and friendlier (live view, pedal hints, host window sizes, Bass Follow check …) is in
+[ui-ux.md](ui-ux.md).
 
 ## Open
 

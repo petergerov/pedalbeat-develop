@@ -112,12 +112,16 @@ public enum Drum: Int, CaseIterable, Sendable {
 public let PPQN = 480
 
 /// PedalBeat's outputs (all stereo): Main (the drums, and every channel not on its own output),
-/// Percussion (shaker, tambourine, maracas, cowbell) and Bass. Percussion and Bass on
+/// Percussion (tambourine, clap, shaker, maracas: the percussion layers' instruments) and Bass; then one output per
+/// instrument that can be split off its group (Kick, Snare from the drums; Shaker, Tambourine, Clap, Maracas from
+/// the percussion). An instrument on its own output plays only there; else in its group (`route`). Percussion and Bass on
 /// their own output (`DrumEngine.ownOutputs`) play only there and leave Main; otherwise only in Main,
 /// and their output stays silent. Hosts put plugins on these outputs (nesting AUs inside the AUv3 is
 /// not supported).
 public enum MixBus: Int, CaseIterable, Sendable {
     case main = 0, percussion, bass
+    /// Appended (the first three keep their numbers): single instruments split off their group.
+    case kick, snare, shaker, tambourine, clap, maracas
 
     public static let count = MixBus.allCases.count
 
@@ -126,12 +130,40 @@ public enum MixBus: Int, CaseIterable, Sendable {
         case .main: "Main"
         case .percussion: "Percussion"
         case .bass: "Bass"
+        case .kick: "Kick"
+        case .snare: "Snare"
+        case .shaker: "Shaker"
+        case .tambourine: "Tambourine"
+        case .clap: "Clap"
+        case .maracas: "Maracas"
         }
+    }
+
+    /// The single instrument's output a drum can be split onto (nil: it stays with its group).
+    public static func instrument(_ drum: Drum) -> MixBus? {
+        switch drum {
+        case .kick: .kick
+        case .snare, .rim: .snare
+        case .shaker: .shaker
+        case .tambourine: .tambourine
+        case .clap: .clap
+        case .maracas: .maracas
+        default: nil
+        }
+    }
+
+    /// The output a voice of drum `index` plays on (`ownMask`: bit n = `MixBus` n on its own output): its own
+    /// instrument's output if that is on, else its group's (Percussion) if that is on, else Main (0).
+    public static func route(_ index: Int, ownMask: Int, busCount: Int) -> Int {
+        let drum = Drum(rawValue: index) ?? .kick
+        if let b = instrument(drum)?.rawValue, b < busCount, (ownMask >> b) & 1 == 1 { return b }
+        let g = forDrum(drum).rawValue
+        return g > 0 && g < busCount && (ownMask >> g) & 1 == 1 ? g : 0
     }
 
     public static func forDrum(_ drum: Drum) -> MixBus {
         switch drum {
-        case .shaker, .tambourine, .maracas, .cowbell: .percussion
+        case .shaker, .tambourine, .maracas, .clap: .percussion
         default: .main
         }
     }

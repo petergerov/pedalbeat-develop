@@ -338,10 +338,13 @@ private struct PartCard: View {
                 Spacer()
                 Button { editor.movePart(index, by: -1) } label: { Image(systemName: "arrow.up") }
                     .disabled(index == 0).help("Move up")
+                    .accessibilityLabel("Move part \(index + 1) up")
                 Button { editor.movePart(index, by: 1) } label: { Image(systemName: "arrow.down") }
                     .disabled(index == editor.layout.parts.count - 1).help("Move down")
+                    .accessibilityLabel("Move part \(index + 1) down")
                 Button(role: .destructive) { editor.removePart(index) } label: { Image(systemName: "trash") }
                     .help("Remove part")
+                    .accessibilityLabel("Remove part \(index + 1)")
             }
             .buttonStyle(.borderless)
 

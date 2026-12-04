@@ -28,13 +28,22 @@ struct PedalBeatApp: App {
 
 struct ContentView: View {
     @ObservedObject var host: HostModel
-    @State private var showPlugins = false
     @State private var showAudio = false
 
     var body: some View {
         VStack(spacing: 0) {
             if let vc = host.viewController {
-                AUViewRepresentable(viewController: vc)
+                // The audio mixer takes PedalBeat's place in the window (Back returns); PedalBeat's view stays loaded.
+                ZStack {
+                    AUViewRepresentable(viewController: vc)
+                        .opacity(host.showMixer ? 0 : 1)
+                        .allowsHitTesting(!host.showMixer)
+                    if host.showMixer {
+                        MixerView(host: host) { host.showMixer = false }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: host.showMixer)
             } else {
                 VStack(spacing: 12) {
                     ProgressView()
@@ -57,13 +66,12 @@ struct ContentView: View {
                 .buttonStyle(.borderless)
                 .help("Audio interface and the Side Chain input for Bass Follow")
                 Button {
-                    host.refreshEffectList()
-                    showPlugins = true
+                    host.openMixer()
                 } label: {
-                    Label("Plugins…", systemImage: "cable.connector")
+                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
                 }
                 .buttonStyle(.borderless)
-                Text("In a DAW: PedalBeat's outputs for plugins per channel")
+                .help("Drums, Percussion, Bass and your audio inputs, with plugins, Reverb and Delay")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -71,8 +79,21 @@ struct ContentView: View {
         }
         .background(Color(red: 0.07, green: 0.075, blue: 0.085))
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showPlugins) {
-            PluginInsertsView(host: host)
+        .task {
+            // PEDALBEAT_OPEN_MIXER=1 (environment) opens the mixer after launch, to look at it in tests.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_MIXER"] != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            host.openMixer()
+            host.sendPedal(note: 0)   // and play, so the meters move
+            // PEDALBEAT_TEST_SPLIT=1 splits the kick and the snare off the drums.
+            if ProcessInfo.processInfo.environment["PEDALBEAT_TEST_SPLIT"] != nil {
+                host.setSplit(.kick, true)
+                host.setSplit(.snare, true)
+            }
+            // PEDALBEAT_TEST_INPUT=1 also adds an input strip on In 1 (the microphone in the simulator).
+            if ProcessInfo.processInfo.environment["PEDALBEAT_TEST_INPUT"] != nil, host.mixer.audioInputs.isEmpty {
+                host.addInput(name: "Guitar", channels: InputChannels(first: 0, stereo: false))
+            }
         }
         .sheet(isPresented: $showAudio) {
             AudioSettingsView(host: host)
@@ -96,73 +117,12 @@ struct ContentView: View {
     }
 }
 
-struct PluginInsertsView: View {
-    @ObservedObject var host: HostModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var pickingSlot: Int?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Plugins").font(.title2.bold())
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            Text("AU / AUv3 effects on PedalBeat's channels, in this app. Drums, Percussion and Bass are PedalBeat's three outputs (Percussion and Bass on Own in the Mix Song mixer); Master gets everything after the channels. Edit opens the plugin; the plugins and their settings are kept. In a DAW, use PedalBeat's outputs (Main, Percussion, Bass) and put plugins on their channels there.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(HostChannel.allCases) { channel in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(channel.name).font(.headline)
-                                Text(channel.detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                            ForEach(host.inserts.filter { $0.channel == channel }) { slot in
-                                InsertSlotRow(slot: slot) {
-                                    pickingSlot = slot.id
-                                } onEdit: {
-                                    host.openEditor(slot: slot.id)
-                                } onBypass: {
-                                    host.setBypassed(slot: slot.id, !slot.bypassed)
-                                } onClear: {
-                                    host.clearInsert(slot: slot.id)
-                                }
-                            }
-                        }
-                        .padding(10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-            }
-        }
-        .padding(20)
-        #if os(macOS)
-        .frame(width: 600, height: 640)
-        #endif
-        .sheet(item: Binding(get: { host.editor }, set: { if $0 == nil { host.closeEditor() } })) { editor in
-            PluginEditorView(editor: editor) { host.closeEditor() }
-        }
-        .sheet(item: Binding(
-            get: { pickingSlot.map { SlotPick($0) } },
-            set: { pickingSlot = $0?.id }
-        )) { pick in
-            EffectPickerView(effects: host.availableEffects) { comp in
-                host.setInsert(slot: pick.id, component: comp)
-                pickingSlot = nil
-            } onCancel: {
-                pickingSlot = nil
-            }
-        }
-    }
-}
-
-/// The standalone app's audio: interfaces (macOS), the Side Chain input for Bass Follow, monitoring.
+/// The standalone app's audio: interfaces (macOS) and the Side Chain input for Bass Follow. Inputs to hear are
+/// strips in the mixer.
 struct AudioSettingsView: View {
     @ObservedObject var host: HostModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showSideChainHelp = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -183,16 +143,7 @@ struct AudioSettingsView: View {
                 }
                 #endif
                 Section {
-                    #if os(macOS)
-                    Picker("Interface", selection: binding(\.inputDevice)) {
-                        Text("System Default").tag(String?.none)
-                        ForEach(host.audioDevices.filter { $0.inputs > 0 }) { d in
-                            Text("\(d.name) (\(d.inputs) in)").tag(String?.some(d.uid))
-                        }
-                    }
-                    #else
-                    LabeledContent("Interface", value: host.inputName)
-                    #endif
+                    InputInterfacePicker(host: host)
                     Picker("Channel", selection: binding(\.inputChannels)) {
                         Text("Off").tag(InputChannels?.none)
                         ForEach(InputChannels.choices(count: host.inputChannelCount), id: \.self) { c in
@@ -200,17 +151,21 @@ struct AudioSettingsView: View {
                         }
                     }
                     .disabled(!host.sideChainAvailable)
-                    Toggle("Monitor: hear the input through PedalBeat", isOn: binding(\.monitor))
-                        .disabled(host.audio.inputChannels == nil)
                     LabeledContent("Level") {
                         InputLevelBar(level: host.inputLevel)
                             .frame(width: 160, height: 8)
                     }
                     .opacity(host.audio.inputChannels == nil ? 0.4 : 1)
                 } header: {
-                    Text("Side Chain (Bass Follow)")
-                } footer: {
-                    Text("Plug your guitar or bass into the interface and choose its channel: Bass Follow hears it like a DAW's Side Chain (GTR · SC on PedalBeat's display). Turn Monitor on only if the interface doesn't monitor the input itself; monitoring through the computer adds latency.")
+                    HStack {
+                        Text("Side Chain (Bass Follow)")
+                        Spacer()
+                        HelpButton(isPresented: $showSideChainHelp) {
+                            Text("Plug your guitar or bass into the interface and choose its channel: Bass Follow hears it like a DAW's Side Chain (GTR · SC on PedalBeat's display).\n\nTo hear it (or vocals, another instrument) through PedalBeat, add an input strip in the Audio Mixer; leave that out if the interface monitors the input itself, since monitoring through the computer adds latency.\n\nThe interface is the same for the Side Chain and all input strips.")
+                                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .textCase(nil)
+                    }
                 }
                 if !host.sideChainAvailable {
                     Text("The Side Chain input couldn't be set up in this app, so PedalBeat runs without it.")
@@ -256,45 +211,8 @@ private struct InputLevelBar: View {
     }
 }
 
-private struct InsertSlotRow: View {
-    let slot: InsertSlot
-    var onChoose: () -> Void
-    var onEdit: () -> Void
-    var onBypass: () -> Void
-    var onClear: () -> Void
-
-    var body: some View {
-        HStack {
-            Text("Insert \(slot.position + 1)")
-                .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.name)
-                if !slot.manufacturer.isEmpty {
-                    Text(slot.manufacturer).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .opacity(slot.bypassed ? 0.5 : 1)
-            Spacer()
-            if slot.component != nil {
-                Button(action: onBypass) {
-                    Image(systemName: "power")
-                        .foregroundStyle(slot.bypassed ? Color.secondary : Color.green)
-                }
-                .buttonStyle(.borderless)
-                .help(slot.bypassed ? "Bypassed: click to switch the plugin on" : "On: click to bypass the plugin")
-                Button("Edit", action: onEdit)
-                    .disabled(!slot.loaded)
-            }
-            Button("Choose…", action: onChoose)
-            Button("Clear", role: .destructive, action: onClear)
-                .disabled(slot.component == nil)
-        }
-    }
-}
-
 /// A plugin's editor: its own view in a sheet.
-private struct PluginEditorView: View {
+struct PluginEditorView: View {
     let editor: PluginEditor
     var onDone: () -> Void
 
@@ -319,11 +237,6 @@ private struct PluginEditorView: View {
         let s = editor.viewController.preferredContentSize
         return CGSize(width: s.width > 50 ? s.width : 560, height: s.height > 50 ? s.height : 380)
     }
-}
-
-private struct SlotPick: Identifiable {
-    let id: Int
-    init(_ id: Int) { self.id = id }
 }
 
 struct EffectPickerView: View {
@@ -381,3 +294,21 @@ struct AUViewRepresentable: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: HostViewController, context: Context) {}
 }
 #endif
+
+/// The interface the audio input comes from: one for the Side Chain and every input strip (AVAudioEngine has one
+/// input). On a Mac the interfaces with inputs; on iOS the inputs iOS offers (built-in, USB interface, headset …).
+struct InputInterfacePicker: View {
+    @ObservedObject var host: HostModel
+
+    var body: some View {
+        let choices = host.inputInterfaces
+        if choices.isEmpty {
+            LabeledContent("Interface", value: host.inputName)
+        } else {
+            Picker("Interface", selection: Binding(get: { host.audio.inputDevice }, set: { host.setInputInterface($0) })) {
+                Text("System Default").tag(String?.none)
+                ForEach(choices) { Text($0.name).tag(String?.some($0.id)) }
+            }
+        }
+    }
+}
