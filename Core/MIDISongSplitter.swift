@@ -84,6 +84,8 @@ public enum MIDISongSplitter {
         var meters: [(tick: Int, num: Int, den: Int)] = []
         var programs: [Int: Int] = [:]          // channel → first program
         var trackNames: [Int: String] = [:]
+        /// Sung words (lyric events; text events after the start that are not karaoke headers).
+        var lyrics: [(tick: Int, text: String)] = []
         var endTick = 0
     }
 
@@ -157,6 +159,10 @@ public enum MIDISongSplitter {
                         midi.meters.append((t, max(Int(d[0]), 1), 1 << min(Int(d[1]), 6)))
                     case 0x03:
                         if midi.trackNames[track] == nil { midi.trackNames[track] = String(decoding: d, as: UTF8.self) }
+                    case 0x05:
+                        midi.lyrics.append((t, String(decoding: d, as: UTF8.self)))
+                    case 0x01 where t > 0 && d.first != UInt8(ascii: "@"):   // karaoke text, not its "@" headers
+                        midi.lyrics.append((t, String(decoding: d, as: UTF8.self)))
                     default: break
                     }
                 case 0xF0, 0xF7:
@@ -901,6 +907,161 @@ extension MIDISongSplitter {
             return chords.contains { $0 >= 0 } ? chords : nil
         }()
 
+        /// The words sung in each bar (lowercase, letters only), from the lyric events. Nil with fewer than 50 events.
+        lazy var barWords: [[String]]? = {
+            guard midi.lyrics.count >= 50 else { return nil }
+            var text = [String](repeating: "", count: bars.count)
+            for l in midi.lyrics {
+                let bar = (l.tick - originTick) / barTicks
+                guard text.indices.contains(bar) else { continue }
+                // Karaoke: "/" and "\\" start a line; syllables of a word come without a space between them.
+                text[bar] += l.text.replacingOccurrences(of: "/", with: " ").replacingOccurrences(of: "\\", with: " ")
+            }
+            return text.map { t -> [String] in
+                var clean = ""
+                for u in t.lowercased().unicodeScalars {
+                    clean.unicodeScalars.append(CharacterSet.letters.contains(u) ? u : " ")
+                }
+                return clean.split(separator: " ").map(String.init)
+            }
+        }()
+
+        /// The sung melody's notes: the channel whose notes start where the lyric syllables do (karaoke files), else the
+        /// tracks named for the voice or the melody (Vocal, Voice, Melody, Lead …). Nil without either.
+        lazy var melodyNotes: [Note]? = {
+            if midi.lyrics.count >= 20 {
+                var onsets: [Int: Set<Int>] = [:]
+                for n in pitched { onsets[n.channel, default: []].insert(n.tick / 30) }
+                let hit = onsets.mapValues { on in
+                    midi.lyrics.filter { on.contains($0.tick / 30) || on.contains($0.tick / 30 - 1) || on.contains($0.tick / 30 + 1) }.count
+                }
+                if let best = hit.sorted(by: { ($0.value, -$0.key) > ($1.value, -$1.key) }).first,
+                   best.value * 2 >= midi.lyrics.count {
+                    return pitched.filter { $0.channel == best.key }
+                }
+            }
+            let pattern = try! NSRegularExpression(pattern: "voc|voice|melod|lead|sing|vox|lyric", options: .caseInsensitive)
+            let tracks = Set(midi.trackNames.filter { name in
+                pattern.firstMatch(in: name.value, range: NSRange(name.value.startIndex..., in: name.value)) != nil
+            }.map(\.key))
+            let notes = pitched.filter { tracks.contains($0.track) }
+            return notes.count >= 32 ? notes : nil
+        }()
+
+        /// Section-kind model inputs, per kind of phrase (see `SectionKindModel`): where and how often the kind comes,
+        /// how loud and full the band plays it against the whole song, how high and dense the melody, how much of its
+        /// words come back, its chords. `pieces`: the song's phrases from its first chord (kind nil = none).
+        func kindFeatures(_ pieces: [(start: Int, end: Int, kind: Int?)], formStart: Int, h: [Int],
+                          beatsPerBar: Int, runs: [Run]) -> [Int: [Double]] {
+            guard let first = pieces.first, let last = pieces.last, last.end > first.start else { return [:] }
+            let songBars = Double(last.end - first.start)
+            // Per bar: drum hits and their loudness, other notes and theirs, melody pitch and notes, words.
+            let n = bars.count
+            var drumHits = [Double](repeating: 0, count: n), drumVel = [Double](repeating: 0, count: n)
+            var notes = [Double](repeating: 0, count: n), noteVel = [Double](repeating: 0, count: n)
+            var melPitch = [Double](repeating: 0, count: n), melNotes = [Double](repeating: 0, count: n)
+            func bar(_ tick: Int) -> Int? { let b = (tick - originTick) / barTicks; return b >= 0 && b < n ? b : nil }
+            for d in drums { if let b = bar(d.tick) { drumHits[b] += 1; drumVel[b] += Double(d.velocity) } }
+            for p in pitched { if let b = bar(p.tick) { notes[b] += 1; noteVel[b] += Double(p.velocity) } }
+            let melody = melodyNotes
+            for m in melody ?? [] { if let b = bar(m.tick) { melNotes[b] += 1; melPitch[b] += Double(m.pitch) } }
+            let words = barWords
+            let key = keyOf()
+            func mean(_ v: [Double], _ r: Range<Int>) -> Double {
+                let r = max(0, r.lowerBound)..<min(n, r.upperBound)
+                return r.isEmpty ? 0 : r.reduce(0) { $0 + v[$1] } / Double(r.count)
+            }
+            let all = first.start..<last.end
+            let songDrums = max(mean(drumHits, all), 0.01), songNotes = max(mean(notes, all), 0.01)
+            let songDrumVel = max(drumHits[all.clamped(to: 0..<n)].reduce(0, +), 1)
+            let songNoteVel = max(notes[all.clamped(to: 0..<n)].reduce(0, +), 1)
+            let dv = drumVel[all.clamped(to: 0..<n)].reduce(0, +) / songDrumVel
+            let nv = noteVel[all.clamped(to: 0..<n)].reduce(0, +) / songNoteVel
+            let melAll = melNotes[all.clamped(to: 0..<n)].reduce(0, +)
+            let melMean = melAll > 0 ? melPitch[all.clamped(to: 0..<n)].reduce(0, +) / melAll : 0
+            let songMel = max(mean(melNotes, all), 0.01)
+            func text(_ p: (start: Int, end: Int, kind: Int?)) -> Set<String> {
+                guard let words else { return [] }
+                return Set((p.start..<p.end).flatMap { words.indices.contains($0) ? words[$0] : [] })
+            }
+            let texts = pieces.map(text)
+            var repeats = [Double](repeating: 0, count: pieces.count)
+            for i in pieces.indices where texts[i].count >= 4 {
+                for j in pieces.indices where j != i && texts[j].count >= 4 {
+                    let inter = Double(texts[i].intersection(texts[j]).count), uni = Double(texts[i].union(texts[j]).count)
+                    repeats[i] = max(repeats[i], inter / uni)
+                }
+            }
+            let wordCount = (0..<n).map { b -> Double in
+                guard let words, words.indices.contains(b) else { return 0 }
+                return Double(words[b].count)
+            }
+            let songWords = max(mean(wordCount, all), 0.01)
+            let mainFamily = runs.reduce(into: [Int: Int]()) { $0[$1.family, default: 0] += $1.end - $1.start }
+                .max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key ?? 0
+            // Kinds in the order they first come; repeated ones counted apart.
+            var order: [Int] = [], repeatedOrder: [Int: Int] = [:]
+            var count: [Int: Int] = [:]
+            for p in pieces { if let k = p.kind { count[k, default: 0] += 1 } }
+            for p in pieces { if let k = p.kind, !order.contains(k) { order.append(k); if count[k]! > 1 { repeatedOrder[k] = repeatedOrder.count } } }
+            var out: [Int: [Double]] = [:]
+            for k in order {
+                let mine = pieces.indices.filter { pieces[$0].kind == k }
+                let ps = mine.map { pieces[$0] }
+                let barsK = ps.reduce(0) { $0 + $1.end - $1.start }
+                func avg(_ f: ((start: Int, end: Int, kind: Int?)) -> Double) -> Double { ps.reduce(0) { $0 + f($1) } / Double(ps.count) }
+                let pos = ps.map { Double($0.start - first.start) / songBars }
+                var runLen = 0.0, run = 0, runs2 = 0
+                for p in pieces { if p.kind == k { run += 1 } else if run > 0 { runLen += Double(run); runs2 += 1; run = 0 } }
+                if run > 0 { runLen += Double(run); runs2 += 1 }
+                let kDrumHits = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? drumHits[$1] : 0) } }
+                let kDrumVel = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? drumVel[$1] : 0) } }
+                let kNotes = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? notes[$1] : 0) } }
+                let kNoteVel = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? noteVel[$1] : 0) } }
+                let kMel = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? melNotes[$1] : 0) } }
+                let kMelPitch = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? melPitch[$1] : 0) } }
+                let kWords = ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? wordCount[$1] : 0) } }
+                // Chords: how many different ones, and whether the phrase starts on the key's tonic.
+                let codes = (ps[0].start..<ps[0].end).flatMap { b in (0..<beatsPerBar).compactMap { i -> Int? in
+                    let x = b * beatsPerBar + i; return h.indices.contains(x) && h[x] >= 0 ? h[x] : nil } }
+                let tonicStart = avg { p in
+                    let x = p.start * beatsPerBar
+                    return key.map { k in h.indices.contains(x) && h[x] >= 0 && h[x] % 12 == k.root ? 1 : 0 } ?? 0
+                }
+                let sungPieces = mine.filter { texts[$0].count >= 4 }
+                let familyOff = avg { p in
+                    var other = 0
+                    for b in p.start..<p.end { if let r = runs.last(where: { $0.start <= b }), r.family != mainFamily { other += 1 } }
+                    return Double(other) / Double(max(p.end - p.start, 1))
+                }
+                out[k] = [
+                    Double(ps.count),                                        // 0 pieces
+                    Double(barsK) / songBars,                                // 1 share of the song
+                    Double(barsK) / Double(ps.count),                        // 2 bars a piece
+                    pos.first ?? 0,                                          // 3 first comes (0…1)
+                    pos.reduce(0, +) / Double(pos.count),                    // 4 mean position
+                    pos.last ?? 0,                                           // 5 last comes
+                    Double(repeatedOrder[k] ?? -1),                          // 6 order among the repeated kinds
+                    runs2 > 0 ? runLen / Double(runs2) : 1,                  // 7 pieces in a row
+                    kDrumHits / Double(barsK) / songDrums,                   // 8 drum hits vs the song
+                    kDrumHits > 0 ? kDrumVel / kDrumHits / max(dv, 1) : 0,   // 9 drum loudness vs the song
+                    kNotes / Double(barsK) / songNotes,                      // 10 other notes vs the song
+                    kNotes > 0 ? kNoteVel / kNotes / max(nv, 1) : 0,         // 11 their loudness vs the song
+                    melody == nil ? 0 : 1,                                   // 12 has a melody
+                    kMel > 0 ? kMelPitch / kMel - melMean : 0,               // 13 melody height vs the song (semitones)
+                    kMel / Double(barsK) / songMel,                          // 14 melody notes vs the song
+                    words == nil ? 0 : 1,                                    // 15 has words
+                    sungPieces.isEmpty ? 0 : sungPieces.reduce(0) { $0 + repeats[$1] } / Double(sungPieces.count), // 16 words come back
+                    kWords / Double(barsK) / songWords,                      // 17 words vs the song
+                    Double(Set(codes).count),                                // 18 chords in the phrase
+                    tonicStart,                                              // 19 starts on the tonic
+                    avg { $0.start >= formStart ? 1 : 0 },                   // 20 in the form (with the groove)
+                    familyOff,                                               // 21 off the song's main groove
+                ]
+            }
+            return out
+        }
+
         static func chordName(_ code: Int) -> String {
             LiveChord(root: code % 12, minor: code >= 12).name
         }
@@ -994,6 +1155,9 @@ extension MIDISongSplitter {
                 var quality = 0.0, whole = 0
                 func alike(_ a: [[Int]], _ b: [[Int]]) -> Bool {
                     if grid { return samePhrase(a, b) }
+                    return alikeChords(a, b)
+                }
+                func alikeChords(_ a: [[Int]], _ b: [[Int]]) -> Bool {
                     let n = min(a.count, b.count)
                     guard n > 0, Double(n) >= match * Double(max(a.count, b.count)) else { return false }
                     return Double((0..<n).filter { a[$0] == b[$0] }.count) >= match * Double(n)
@@ -1093,18 +1257,50 @@ extension MIDISongSplitter {
                 if drumsFit { best = (drumsCover.cover, drums.quality, drums.pieces, drums.kinds, length, false); break }
             }
 
-            /// Sections from the song's start: label, bars, drum part, and whether it is in the form.
-            var labeled: [(label: String, start: Int, end: Int, part: Int, inForm: Bool)]
+            /// Sections from the song's start: label, bars, drum part, whether it is in the form, and the phrase it
+            /// belongs to (a phrase cut where the drums change part is one section, in two pieces with one name).
+            var labeled: [(label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int)]
             let usedPhrases: Bool
             if let best {
                 usedPhrases = true
                 let pieces = best.pieces
+                // With lyrics in the MIDI, the words say which kind is the chorus: its words come back, a verse's do
+                // not (the chords alone cannot tell: the first repeated kind is taken for the verse).
+                var chorusByWords: Int?
+                if let words = barWords {
+                    func text(_ p: Piece) -> Set<String> {
+                        Set((p.start..<p.end).flatMap { words.indices.contains($0) ? words[$0] : [] })
+                    }
+                    func jaccard(_ a: Set<String>, _ b: Set<String>) -> Double {
+                        a.isEmpty || b.isEmpty ? 0 : Double(a.intersection(b).count) / Double(a.union(b).count)
+                    }
+                    let texts = pieces.map(text)
+                    let sung = pieces.indices.filter { texts[$0].count >= 4 }
+                    // How much of each piece's words another piece sings too.
+                    var repeats = [Double](repeating: 0, count: pieces.count)
+                    for i in sung { for j in sung where j != i { repeats[i] = max(repeats[i], jaccard(texts[i], texts[j])) } }
+                    // The chorus: the kind whose words come back most (at least half of them).
+                    var score: [Int: (sum: Double, n: Int)] = [:]
+                    for i in sung { if let k = pieces[i].kind { score[k, default: (0, 0)].sum += repeats[i]; score[k, default: (0, 0)].n += 1 } }
+                    // (In kind order, the first on a tie: the same reading every run.)
+                    let means = score.keys.sorted().filter { score[$0]!.n >= 2 }.map { ($0, score[$0]!.sum / Double(score[$0]!.n)) }
+                    if let top = means.reduce(nil, { (best: (Int, Double)?, m) in best.map { m.1 > $0.1 ? m : $0 } ?? m }),
+                       top.1 >= 0.5 {
+                        chorusByWords = top.0
+                    }
+                }
                 var count: [Int: Int] = [:]
                 for p in pieces { if let k = p.kind { count[k, default: 0] += 1 } }
                 // Kinds named in the order they first come: the first repeated one Verse, the next Chorus; a kind
                 // only before the form is the Intro; one played once in the form a Bridge, the next Instrumental.
                 var names: [Int: String] = [:]
                 var repeatedSeen = 0, bridgeUsed = false
+                if let c = chorusByWords, count[c, default: 0] > 1 {
+                    names[c] = "chorus"
+                    // The first other repeated kind is the verse.
+                    if let v = pieces.first(where: { $0.kind != nil && $0.kind != c && count[$0.kind!]! > 1 })?.kind { names[v] = "verse" }
+                    repeatedSeen = 2
+                }
                 for p in pieces {
                     guard let k = p.kind, names[k] == nil else { continue }
                     if count[k]! > 1 {
@@ -1117,10 +1313,56 @@ extension MIDISongSplitter {
                         bridgeUsed = true
                     }
                 }
-                labeled = pieces.map { p in
+                // The section-kind model (Core ML) names each kind when it is there: by how the band plays it, where
+                // it comes, how the melody and the words go — better than the order of the kinds (`SectionKindModel`).
+                let features = kindFeatures(pieces.map { (start: $0.start, end: $0.end, kind: $0.kind) },
+                                            formStart: formStart, h: h, beatsPerBar: beatsPerBar, runs: runs)
+                if ProcessInfo.processInfo.environment["FORM_RULES"] == nil, let model = SectionKindModel.kinds(features) {
+                    var bridgeUsed = false
+                    for p in pieces {
+                        guard let k = p.kind, names[k] != "intro", let kind = model[k] else { continue }
+                        switch kind {
+                        case "V": names[k] = "verse"
+                        case "C": names[k] = "chorus"
+                        default:
+                            if names[k] == "verse" || names[k] == "chorus" || names[k] == "part" {
+                                names[k] = count[k, default: 0] > 1 || bridgeUsed ? "instrumental" : "bridge"
+                                if names[k] == "bridge" { bridgeUsed = true }
+                            }
+                        }
+                    }
+                }
+                if ProcessInfo.processInfo.environment["FORM_FEATURES"] != nil {
+                    let feats = features
+                    let barChords = (0..<((h.count + beatsPerBar - 1) / beatsPerBar)).map { b -> Int in
+                        var c: [Int: Int] = [:]
+                        for i in 0..<beatsPerBar where h.indices.contains(b * beatsPerBar + i) && h[b * beatsPerBar + i] >= 0 {
+                            c[h[b * beatsPerBar + i], default: 0] += 1
+                        }
+                        return c.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key ?? -1
+                    }
+                    // Melody notes per bar (nil: no melody found): sung or not, for the labels' alignment.
+                    var sung: [Int]? = nil
+                    if let mel = melodyNotes {
+                        var c = [Int](repeating: 0, count: barChords.count)
+                        for m in mel { let b = (m.tick - originTick) / barTicks; if c.indices.contains(b) { c[b] += 1 } }
+                        sung = c
+                    }
+                    let dump: [String: Any] = [
+                        "title": title, "formStart": formStart, "sung": sung as Any,
+                        "pieces": pieces.map { [$0.start, $0.end, $0.kind ?? -1] },
+                        "names": Dictionary(uniqueKeysWithValues: names.map { (String($0.key), $0.value) }),
+                        "features": Dictionary(uniqueKeysWithValues: feats.map { (String($0.key), $0.value) }),
+                        "bars": barChords,
+                    ]
+                    if let d = try? JSONSerialization.data(withJSONObject: dump), let line = String(data: d, encoding: .utf8) {
+                        print("FEATURES\t" + line)
+                    }
+                }
+                labeled = pieces.enumerated().map { i, p in
                     let leading = best.grid && p.start == formStart && p.end - p.start < best.length
                     let label = leading ? "intro" : p.kind.flatMap { names[$0] } ?? (p.start < formStart ? "intro" : "part")
-                    return (label, p.start, p.end, partOf(p.start, p.end), p.start >= formStart)
+                    return (label, p.start, p.end, partOf(p.start, p.end), p.start >= formStart, i)
                 }
                 // The song ending on one kind played more often in a row than anywhere before: the rounds beyond
                 // that are the Solo (Hotel California: two verses, then the verse's chords five times).
@@ -1149,14 +1391,25 @@ extension MIDISongSplitter {
                 usedPhrases = false
                 // Phrases do not explain the song: keep groove runs as Part A/B….
                 labeled = runs.enumerated().map { k, r in
-                    ("part", r.start, k + 1 < runs.count ? runs[k + 1].start : r.end, r.family, true)
+                    ("part", r.start, k + 1 < runs.count ? runs[k + 1].start : r.end, r.family, true, k)
+                }
+            }
+
+            // Grid phrases cut where the drums change part: each piece then has the drums' part, so the pedal (a part
+            // started) points at the right place; the pieces keep the phrase's name.
+            if best?.grid == true {
+                let changes = Set(zip(runs, runs.dropFirst()).filter { $0.0.family != $0.1.family }.map { $0.1.start })
+                labeled = labeled.flatMap { c -> [(label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int)] in
+                    guard c.inForm else { return [c] }
+                    let cuts = [c.start] + changes.filter { $0 > c.start && $0 < c.end }.sorted() + [c.end]
+                    return zip(cuts, cuts.dropFirst()).map { (c.label, $0.0, $0.1, partOf($0.0, $0.1), true, c.group) }
                 }
             }
 
             // Short phrases (4 bars) that follow each other make one section; 8 bars and more are a section each
             // (Verse 1, Verse 2 played one after the other), but the Solo and Instrumental stay one.
             let short = !(best?.grid ?? false) || (best?.length ?? 8) < 8
-            var merged: [(label: String, start: Int, end: Int, part: Int, inForm: Bool)] = []
+            var merged: [(label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int)] = []
             for c in labeled {
                 if let last = merged.last, last.label == c.label, last.part == c.part, last.end == c.start,
                    last.inForm == c.inForm, short || ["solo", "instrumental", "intro"].contains(c.label) || !usedPhrases {
@@ -1170,12 +1423,18 @@ extension MIDISongSplitter {
                 "intro": "Intro", "verse": "Verse", "chorus": "Chorus", "bridge": "Bridge",
                 "outro": "Outro", "instrumental": "Instrumental", "part": "Part", "solo": "Solo"
             ]
+            // One number per phrase (its pieces share it); a Solo or Instrumental in a row is one.
+            func samePhrase(_ a: (label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int),
+                            _ b: (label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int)) -> Bool {
+                a.label == b.label && a.end == b.start
+                    && (a.group == b.group || (usedPhrases && ["solo", "instrumental", "intro"].contains(a.label)))
+            }
             var totals: [String: Int] = [:]
-            for m in merged { totals[m.label, default: 0] += 1 }
+            for (i, m) in merged.enumerated() where i == 0 || !samePhrase(merged[i - 1], m) { totals[m.label, default: 0] += 1 }
             var seen: [String: Int] = [:]
             var form: [MIDISongImporter.SongLayout.FormSection] = []
-            for m in merged {
-                seen[m.label, default: 0] += 1
+            for (i, m) in merged.enumerated() {
+                if i == 0 || !samePhrase(merged[i - 1], m) { seen[m.label, default: 0] += 1 }
                 guard m.inForm else { continue }
                 var name = display[m.label] ?? "Part"
                 // Fallback without phrase kinds: Part A / Part B from the drum family.

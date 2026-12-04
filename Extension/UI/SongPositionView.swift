@@ -16,7 +16,7 @@ struct SongPositionView: View {
     var body: some View {
         let engine = model.engine
         let song = shownSong(engine, selected: model.selectedSong)
-        let form = engine.songForm(song)
+        let form = displayForm(engine.songForm(song))
         let running = status.state != .stopped
         let pos = engine.followChartPosition
         let bpb = max(1, pos.beatsPerBar > 0 ? pos.beatsPerBar : status.beatsPerBar)
@@ -59,6 +59,16 @@ struct SongPositionView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// The form as the player reads it: a phrase cut where the drums change part comes in pieces of one name
+    /// ("Chorus 1", "Chorus 1"): shown as one section.
+    private func displayForm(_ form: [SongSection]) -> [SongSection] {
+        var out: [SongSection] = []
+        for s in form {
+            if let last = out.last, last.name == s.name { out[out.count - 1].chords += s.chords } else { out.append(s) }
+        }
+        return out
     }
 
     /// "VERSE 2 · bar 3/8" on the left; Bass Follow's state and the next change on the right.

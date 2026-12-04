@@ -44,6 +44,8 @@ tool() {   # <main.swift> <output>
     "$ROOT"/Core/*.swift "$ROOT"/Core/*/*.swift "$1" "$ROOT/build/songpack-tool/SolititoORT.o" \
     -L "$ROOT/ThirdParty/onnxruntime/lib" -lonnxruntime -lc++ -Xlinker -rpath -Xlinker "$ROOT/ThirdParty/onnxruntime/lib" -o "$2"
 }
+# The section-kind model, compiled for the tools (the app's build compiles its own copy).
+xcrun coremlcompiler compile "$ROOT/Core/Resources/SectionKind.mlmodel" "$ROOT/build/" >/dev/null
 tool "$ROOT/Tools/SongPack/main.swift" "$ROOT/build/songpack-tool/songpack"
 tool "$ROOT/Tools/SongPackSplit/main.swift" "$ROOT/build/songpack-tool/songpacksplit"
 tool "$ROOT/Tools/BBSongs/main.swift" "$ROOT/build/bbsongs-tool/bbsongs"

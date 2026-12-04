@@ -2,12 +2,14 @@
 """Checks PedalBeat's song forms (Verse / Chorus … from the MIDI's chords) against Ultimate Guitar's chord sheets.
 
 Developer check only: Ultimate Guitar's sheets are their users' work. Nothing of them goes into the app or the repo;
-the section lists are cached in build/ug-cache (ignored by git).
+the section lists are kept in ../pedalbeat-data/ultimate-guitar (one JSON per song, fetched once; UG_CACHE overrides).
 
   python3 Tools/ug-forms/ugforms.py fetch  forms.tsv          # look up each song's most voted chord sheet (cached)
   python3 Tools/ug-forms/ugforms.py compare forms.tsv [b.tsv]  # agreement of the section kinds (and of a second run)
   python3 Tools/ug-forms/ugforms.py label forms.tsv [b.tsv]    # bars named right: each section labelled by the
                                                                # sheet's section whose chords it plays
+  python3 Tools/ug-forms/ugforms.py align forms.tsv [b.tsv]    # bars named right: the sheet's chords aligned to
+                                                               # the song's bars in order (any key), bar by bar
 
 forms.tsv: "<midi file>\\t<Section(bars) Section(bars) …>" per line, as Tools/ug-forms/FormDump/main.swift prints it (build: see README in ugforms.py).
 Song names come from ../pedalbeat-data/midi-songs/midi_map.json.
@@ -15,7 +17,8 @@ Song names come from ../pedalbeat-data/midi-songs/midi_map.json.
 import html, json, os, re, sys, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CACHE = os.path.join(ROOT, "build", "ug-cache")
+# The sheets' section lists, kept with the other song data (outside this repo, fetched once).
+CACHE = os.environ.get("UG_CACHE") or os.path.join(ROOT, "..", "pedalbeat-data", "ultimate-guitar")
 MAP = os.path.join(ROOT, "..", "pedalbeat-data", "midi-songs", "midi_map.json")
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 
@@ -42,7 +45,11 @@ def sections(content):
 
 
 def song_names():
+    """MIDI file name → (artist, title): midi-songs (midi_map.json) and the Lakh training songs (lakh_train/map.json)."""
     songs = json.load(open(MAP))["songs"]
+    lakh = os.path.join(os.path.dirname(MAP), "lakh_train", "map.json")
+    if os.path.exists(lakh):
+        songs = songs + json.load(open(lakh))["songs"]
     return {os.path.basename(s["midi_file"]): (s["artist"], s["title"]) for s in songs if s.get("midi_file")}
 
 
@@ -200,7 +207,11 @@ def similarity(a, b):
     a, b = cycle(a), cycle(b)
     if not a or not b:
         return 0
-    return max(lcs(a, b[r:] + b[:r]) for r in range(len(b))) / max(len(a), len(b))
+    whole = max(lcs(a, b[r:] + b[:r]) for r in range(len(b))) / max(len(a), len(b))
+    # The shorter round played inside the longer (a chorus the sheet writes out with its variations).
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    inside = max(lcs(short, long_[r:r + len(short)]) for r in range(len(long_) - len(short) + 1)) / len(short)
+    return max(whole, 0.9 * inside if len(short) >= 2 else 0)
 
 
 def read_sections(path):
@@ -263,9 +274,141 @@ def label(paths):
         print(f"== {p}: bars named as the sheet {r / max(l, 1):.3f} of {l} labelled ({l / max(b, 1):.0%} of {b})")
 
 
+def sheet_tokens(ug):
+    """The sheet as one chord sequence: [(chord, kind)], repeats of a chord in a row once; intro/outro as 'I'."""
+    out = []
+    for n, ch in ug:
+        k = kind(n) or "I"
+        for c in ch:
+            code = chord_code(c)
+            if code and (not out or out[-1][0] != code):
+                out.append((code, k))
+    return out
+
+
+def song_tokens(sections):
+    """Our song as [(chord, first bar, bars)], a chord held over bars once."""
+    out, bar = [], 0
+    for _, codes in sections:
+        for c in codes:
+            if c is not None and out and out[-1][0] == c and out[-1][1] + out[-1][2] == bar:
+                out[-1] = (c, out[-1][1], out[-1][2] + 1)
+            elif c is not None:
+                out.append((c, bar, 1))
+            bar += 1
+    return out, bar
+
+
+def align_labels(sections, ug, sung=None):
+    """Each bar's kind by the sheet: our sections aligned in order to the sheet's sections by their chord rounds (in
+    the key that fits best). Several of ours may fall on one of the sheet's (it writes repeats once: "Verse" for two
+    verses), the sheet's start and end are free (the MIDI's form may begin after the intro). Returns the kind per
+    bar (None where a section matched nothing) and how well the sheet fits (mean similarity of matched sections).
+    sung: per section True / False whether the MIDI's melody sings in it (None: unknown) — a sung section is not the
+    sheet's intro / instrumental, an unsung one not its verse / chorus (a riff shared by intro and verse)."""
+    sheet = [(kind(n) or "I", cycle(collapse([chord_code(c) for c in ch]))) for n, ch in ug]
+    sheet = [(k, p) for k, p in sheet if len(p) >= 1]
+    ours = [cycle(collapse(codes)) for _, codes in sections]
+    if len(sheet) < 2 or not ours:
+        return None, 0
+    best = None
+    for t in range(12):
+        mine = [[((c[0] + t) % 12, c[1]) for c in p] for p in ours]
+        n, m = len(mine), len(sheet)
+        sim = [[similarity(mine[i], sheet[j][1]) if mine[i] else 0 for j in range(m)] for i in range(n)]
+        def gain(i, j):
+            g = 2 * sim[i][j] - 1             # > 0 from half alike
+            if sung is not None and sung[i] is not None:
+                vocal = sheet[j][0] in ("V", "C")
+                if vocal and not sung[i]:
+                    g -= 0.8
+                elif not vocal and sung[i]:
+                    g -= 0.5
+            return g
+        NEG = -1e9
+        # S[i][j]: best with our first i sections placed and our i-th on sheet section j-1 (j=0: none yet).
+        S = [[NEG] * (m + 1) for _ in range(n + 1)]
+        B = [[None] * (m + 1) for _ in range(n + 1)]
+        S[0][0] = 0
+        for i in range(1, n + 1):
+            # Our section unmatched (stays on the same sheet section or before any).
+            for j in range(m + 1):
+                if S[i - 1][j] - 0.5 > S[i][j]:
+                    S[i][j], B[i][j] = S[i - 1][j] - 0.5, (i - 1, j, False)
+            for j in range(1, m + 1):
+                # From an earlier sheet section: the sheet's start is free, a section skipped later costs a little
+                # (several readings fit as well where a riff comes in intro, verse and outro: follow the sheet).
+                prev_best, prev_arg = S[i - 1][0], 0
+                for q in range(1, j):
+                    c = S[i - 1][q] - 0.3 * (j - 1 - q)
+                    if c > prev_best:
+                        prev_best, prev_arg = c, q
+                g = gain(i - 1, j - 1)
+                # On to a later sheet section, or the same one again (repeats written once).
+                for cand, arg in ((prev_best, prev_arg), (S[i - 1][j], j)):
+                    if arg is not None and cand > NEG and cand + g > S[i][j]:
+                        S[i][j], B[i][j] = cand + g, (i - 1, arg, True)
+        j = max(range(m + 1), key=lambda j: S[n][j])
+        if best is None or S[n][j] > best[0]:
+            best = (S[n][j], B, j, sim)
+    score, B, j, sim = best
+    labels, matched = [None] * len(ours), []
+    i = len(ours)
+    while i > 0 and B[i][j] is not None:
+        pi, pj, took = B[i][j]
+        if took:
+            labels[i - 1] = sheet[j - 1][0]
+            matched.append(sim[i - 1][j - 1])
+        i, j = pi, pj
+    bars = []
+    for lab, (_, codes) in zip(labels, sections):
+        bars += [lab] * len(codes)
+    return bars, (sum(matched) / len(matched) if matched else 0)
+
+
+def align(paths):
+    names = song_names()
+    runs = [read_sections(p) for p in paths]
+    sums = [[0, 0, 0] for _ in runs]
+    shown = 0
+    for f in runs[0]:
+        if f not in names or not os.path.exists(cache_path(*names[f])):
+            continue
+        ug = json.load(open(cache_path(*names[f]))).get("sections") or []
+        if len({kind(n) for n, _ in ug} - {None}) < 2:
+            continue
+        line = []
+        for i, forms in enumerate(runs):
+            ours = forms.get(f)
+            if not ours:
+                break
+            bars, quality = align_labels(ours, ug)
+            if bars is None or quality < 0.6:   # the sheet does not fit this MIDI
+                break
+            right = labelled = b = 0
+            for n, codes in ours:
+                mine = kind(n) or "I"
+                for _ in codes:
+                    lab = bars[b] if b < len(bars) else None
+                    b += 1
+                    if lab and lab != "I" and mine != "I":
+                        labelled += 1
+                        right += lab == mine
+            sums[i][0] += right; sums[i][1] += labelled; sums[i][2] += b
+            line.append(f"{right / max(labelled, 1):4.2f}")
+        else:
+            shown += 1
+            print(f"{f[:44]:44} " + "  ".join(line))
+    for i, p in enumerate(paths):
+        r, l, b = sums[i]
+        print(f"== {p}: {shown} songs, bars named as the sheet {r / max(l, 1):.3f} of {l} labelled ({l / max(b, 1):.0%} of {b})")
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "fetch":
         fetch(sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "align":
+        align(sys.argv[2:])
     elif len(sys.argv) >= 3 and sys.argv[1] == "label":
         label(sys.argv[2:])
     elif len(sys.argv) >= 3 and sys.argv[1] == "compare":

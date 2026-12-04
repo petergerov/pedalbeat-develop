@@ -65,6 +65,16 @@ What made it work:
 | Trailing rounds of one kind beyond the usual run → **Solo** (grid only) | Hotel California ends with the verse chords 5× |
 | 8-bar phrases stay separate sections on the grid | Verse 3 and Verse 4 as on the sheet |
 | Short leading piece → Intro (not "Verse 1" of 1 bar); Intro not numbered | cosmetics |
+| Grid phrases **cut again where the drums change part**, both pieces keep the phrase's name (the display shows them as one) | without it the pedal pointed at the wrong section: Talking in Your Sleep fell 87 → 72 % with pedal + gaps (silence 99 → 62 %) because a 16-bar phrase had the drums' part change 2 bars in |
+
+### 3a. Lyrics name the chorus ✅
+
+12 % of the MIDIs (131 of 1092) carry lyric events. A chorus's words come back, a verse's do not: the kind whose
+pieces share the most words with other pieces (Jaccard ≥ 0.5 on average) is the Chorus, the first other repeated
+kind the Verse. The phrases themselves (where sections start and end) stay as the chords say.
+
+Measured on the 93 lyric MIDIs with a sheet: bars named as the sheet **36.7 → 42.3 %**, songs with ≥ 0.8 kind
+agreement 16 → 19 (order agreement unchanged at 0.62). The largest gain of all the experiments.
 
 ### 3b. What did not work, and why ❌
 
@@ -75,6 +85,10 @@ What made it work:
 | Chorus = the kind that ends the song | 0.386 → 0.352 | many songs end on a verse/outro in the MIDI |
 | Chorus = the kind with more bars / more sections / shorter sections | 0.300 / 0.368 / 0.384 | none beats "first repeated kind = Verse" |
 | Same chords over another drum groove = another kind | 0.59 → 0.58 | see 3c: groove changes are not where verse/chorus change in these MIDIs |
+| **Main chord per bar** (triads, passing chords gone) before reading phrases — everywhere / only on the grid | order 0.58 / 0.60, ≥ 0.8: 11 / 12 (was 14), labels 0.418 / 0.389 (was 0.402); Hotel California wrong again | noise both ways. The busy MIDI harmony is not what separates verse from chorus; same-chord verse/chorus stay the same after simplifying, and coarser bars let the drums' cuts "explain" songs they cut wrong |
+| **Melody** (track named Vocal / Voice / Melody / Lead, 37 % of the MIDIs): same chords but other notes sung = another kind. Per beat | order 0.59 → 0.56 | a verse sung with other words has another rhythm: verses split into many kinds |
+| Melody as the notes sung per phrase (pitch-class profile, cosine 0.6–0.9) | best at 0.7: order 0.59 (same), ≥ 0.8: 14 → 18, but 5 songs better and 4 worse of 10 changed | too few songs change to tell; not taken |
+| Lyrics also **splitting** a kind (the pieces whose words come back become the chorus) | ≥ 0.8: 16 → 18, labels 0.367 → 0.384, but 26 better / 26 worse | where the chords already had verse and chorus, the split made a third kind and the old chorus became "Part" |
 
 ### 3c. What the Ultimate Guitar check showed
 
@@ -94,18 +108,90 @@ Why the numbers cannot go much higher with chords alone:
 
 So: the *position* (which bar of which phrase) is what Bass Follow needs and is good; the *names* are a best effort.
 
+### 3c2. An existing AI model: All-In-One (allin1) ❌ for names
+
+[mir-aidj/all-in-one](https://github.com/mir-aidj/all-in-one) (MIT, trained on the Harmonix Set, MIT) labels audio
+as intro / verse / chorus / bridge / inst / solo / outro. Run offline on our MIDIs rendered to audio (FluidSynth
+with the macOS GM sounds, `all-in-one-mps` in a Python 3.12 venv under `build/allin1`, ~15 s a song):
+
+| Song | allin1 | Truth |
+|---|---|---|
+| Hotel California | intro ×5, inst, solo, inst … outro — no verse, no chorus | Intro, Verse ×2, Chorus, Verse ×2, Chorus, Verse ×2, Solo |
+| Rolling in the Deep | intro, chorus, inst, solo ×3, break, solo ×3 — no verse | Verse, Pre-Chorus, Chorus ×3 … |
+| Rolling in the Deep, melody played by GM "Voice Oohs" (melody found by the lyric syllables) | the same | |
+
+**Why:** the model tells verse from chorus mostly by the *singing* in a record. A MIDI rendering has no voice —
+the melody is an instrument, so the model hears an instrumental: inst / solo. Its section *boundaries* are good
+(Hotel California: every 8 bars), but those we already have from the chords.
+
+So no existing model names sections of MIDI songs; the symbolic research models only find boundaries
+([arXiv 2509.16566](https://arxiv.org/abs/2509.16566), F1 0.77, no names).
+
+### 3c3. Our own section-kind model (Core ML) ✅
+
+The rules cut the song into phrases and group equal ones (kinds); a model then says for **each kind on its own**
+whether it is Verse, Chorus or something else. The same Swift code computes the inputs in training and in the app
+(`Analysis.kindFeatures`, 22 values: where and how often a kind comes, drums and band density and loudness against
+the whole song, melody height and density, words coming back, chords, groove). The model is a small gradient-boosted
+tree ensemble (146 KB) in Core ML: `Core/Resources/SectionKind.mlmodel`, loaded by `SectionKindModel`; Xcode
+compiles it into the app and the plug-in, the tools use `build/SectionKind.mlmodelc` (`build-songpack.sh` compiles
+it). It names sections at import and when the song pack is built; without it the rules name them
+(`PEDALBEAT_NO_KIND_MODEL=1` or `FORM_RULES=1` to compare).
+
+**Labels.** Each song's phrases aligned to its most voted Ultimate Guitar sheet, section by section in order, in the
+best key (`ugforms.align_labels`). What made the labels usable:
+
+| Change | Why |
+|---|---|
+| Section to section, a sheet section may take several of ours | sheets write repeats once ("Verse" for two verses, a solo once for five rounds) |
+| A sung phrase (melody notes in half its bars) is not the sheet's intro/instrumental, an unsung one not its verse/chorus | intro, verse and instrumental often share a riff (Summer of 69: D A everywhere) |
+| Skipping a sheet section costs a little | among equally good readings, follow the sheet in order |
+| A round may match inside a longer one | the sheet writes a chorus out with its variations |
+| The melody found by the lyric syllables (karaoke files), else a track named Vocal/Melody/Lead | type-0 MIDIs have no track names |
+
+**Results** (5-fold by song — the songs tested were not trained on; 456 songs, 40 454 bars named as the sheet):
+
+| Naming | Bars as the sheet |
+|---|---:|
+| Rules (first repeated kind = Verse, next = Chorus, lyrics pick the chorus, the rest Part/Bridge/Instrumental) | 38.0 % |
+| Everything "Verse" | 47.1 % |
+| **Model, each kind on its own** | **54.3 %** |
+| Best possible with these phrases (each kind its own majority) | 89.9 % |
+
+**What failed first:** letting the model pick *one* verse and *one* chorus per song (like the rules): 43 %. The
+rules lose mostly there — songs have ~6 kinds, a 16-bar verse is often two 4-bar kinds, and the rules call the
+third and later kinds Part / Bridge / Instrumental. Random forest, deeper boosting, the rule's name as an extra
+input: all within ±1 point.
+
+Most important inputs: where the kind first comes, melody density, how loud and full the band plays, share of the
+song, melody height, words coming back.
+
+**Training data.** 1092 MIDIs of midi-songs plus 2997 of the Lakh MIDI Dataset (`Tools/ug-forms/lakhpick.py`: the
+best-matching MIDI of the best-known artists' tracks, to `../pedalbeat-data/midi-songs/lakh_train/`). Sheets are
+fetched once into `../pedalbeat-data/ultimate-guitar/` (about 1.5 s between requests). Retrain when more sheets are
+in: `kindmodel.py data` → `train` → `export`.
+
+### 3d. Measuring: what to trust
+
+- `SongFollowEval` depends on the machine's load (Basic Pitch's cadence): runs side by side with a build or another
+  run scattered Hello Mary Lou between 76 and 94 %. Run measurements one after the other on an idle machine.
+- Even then, Hello Mary Lou plays 93.5 % in a run of 3 or 4 of the six songs and 76.4 % in the run of all six
+  (deterministic, the same numbers every time), although the other songs come after it. Not found yet; compare
+  per song, not only the six-song total.
+- The splitter's naming once depended on dictionary order (Swift's hashing changes every run); ties now go by
+  kind order, so a song reads the same every time.
+
 ### Not done, on purpose
 
 - Using Ultimate Guitar sheets in the app or the song pack: they are their users' work (rights, terms of use).
-  The check tool is a developer tool only; its cache is in `build/ug-cache` (not in git).
+  The check tool is a developer tool only; its cache is in `../pedalbeat-data/ultimate-guitar` (not in git).
 
 ## 4. Next ideas
 
 | Idea | Why it might help |
 |---|---|
-| Simplify the MIDI harmony per bar (main chord of the bar, triads only) before reading phrases | closer to what players play and to the sheets (point 2) |
 | Let the player name / correct sections (tap "this is the chorus") and keep it per song | solves point 1 for the songs that matter to the player |
-| Read the vocal track (melody/lyrics events, if the MIDI has them) | lyrics repeat in the chorus, not in the verse — the one signal that separates same-chord verse/chorus |
+| Lyrics also for where a section starts (a line of new words) | only for the 12 % with lyrics; naming already uses them (3a) |
 | Learn the song while playing (Phase D in `bass-ahead.md`) | real playing instead of the MIDI's arrangement |
 
 ## 5. Tools
@@ -123,6 +209,16 @@ swiftc -O -import-objc-header Core/PedalBeat-Bridging-Header.h -I Core -I ThirdP
 python3 Tools/ug-forms/ugforms.py fetch build/forms.tsv      # slow: 1.5 s between requests, cached
 python3 Tools/ug-forms/ugforms.py compare build/forms.tsv [build/other.tsv]
 python3 Tools/ug-forms/ugforms.py label build/forms.tsv [build/other.tsv]
+
+# The section-kind model: features → labels from the sheets → train (5-fold) → Core ML
+python3 Tools/ug-forms/lakhpick.py 3000                       # Lakh training songs (once)
+python3 Tools/ug-forms/ugforms.py fetch build/lakh-names.tsv  # their sheets (once, slow)
+FORM_FEATURES=1 ./build/formsplit ../pedalbeat-data/midi-songs/midis/*.mid \
+  ../pedalbeat-data/midi-songs/lakh_train/*.mid | grep ^FEATURES > build/kind-features.tsv
+build/ml-venv/bin/python Tools/ug-forms/kindmodel.py data build/kind-features.tsv
+build/ml-venv/bin/python Tools/ug-forms/kindmodel.py train
+build/ml-venv/bin/python Tools/ug-forms/kindmodel.py export    # → Core/Resources/SectionKind.mlmodel
+# (build/ml-venv: python3.12 -m venv; pip install "scikit-learn==1.5.1" "numpy<2" coremltools)
 
 # Why a song is read as it is
 MIDISPLIT_DEBUG=1 ./build/formsplit path/to/song.mid
