@@ -24,8 +24,8 @@ enum SetupTab: Int, CaseIterable, Identifiable {
 }
 
 /// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: all at once as sections
-/// when they fit (one under the other, or side by side in a wide, low window), else one tab at a time. A narrow
-/// window (the song list is a tab there) always uses tabs.
+/// when they fit (one under the other, or side by side in a wide, low window), else with tabs: the chosen tab's
+/// section first and the other two below it. A narrow window (the song list is a tab there) always uses tabs.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
@@ -130,15 +130,37 @@ private struct SetupTabContent: View {
     var onImport: () -> Void
 
     var body: some View {
-        switch tab {
-        case .songs:
+        if tab == .songs {
             SongBrowser(model: model, onImport: onImport)
+        } else {
+            // The chosen section first, the other two below it (in their usual order), all to scroll through.
+            let order = [tab] + [SetupTab.drums, .bass, .percussion].filter { $0 != tab }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(order.enumerated()), id: \.element) { i, section in
+                        if i > 0 { Divider() }
+                        sectionView(section)
+                    }
+                }
+            }
+            // Another tab starts at its section, at the top.
+            .id(tab)
+        }
+    }
+
+    @ViewBuilder private func sectionView(_ section: SetupTab) -> some View {
+        switch section {
         case .drums:
-            DrumsTab(model: model, compact: compact)
+            VStack(alignment: .leading, spacing: 8) {
+                DrumsHeader()
+                DrumsTab(model: model, compact: compact)
+            }
         case .bass:
-            ScrollView { BassSection(bass: model.bass, model: model) }
+            BassSection(bass: model.bass, model: model)
         case .percussion:
-            ScrollView { PercussionSection(model: model) }
+            PercussionSection(model: model)
+        case .songs:
+            EmptyView()
         }
     }
 }
