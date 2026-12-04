@@ -43,6 +43,15 @@ final class BassFollow: @unchecked Sendable {
     /// `chartPartPub`'s progression) and its beats per bar, for the UI's overview.
     private let chartBeatPub = AtomicInt(-1), chartSongPub = AtomicInt(0), chartPartPub = AtomicInt(0), chartBarPub = AtomicInt(4)
     private let predictOn = AtomicInt(1)
+    // Chord Check (optional, `checksChords`): listens for the chord the chart has now and the next one (`ChordVerifier`).
+    let verifier = ChordVerifier()
+    private let chordCheckOn = AtomicInt(0)
+    /// The next chord the chart expects within two beats (player's key, as `expectedNowCode`), -1 none.
+    private var expectedNextCode = -1
+    /// Chord Check: the chart's current chord sounds (a different heard chord is then a slip), and in how many
+    /// checks in a row the next chord has sounded.
+    private var nowHeld = false
+    private var nextHeard = 0
     private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
 
     // MARK: Settings (any thread)
@@ -71,6 +80,16 @@ final class BassFollow: @unchecked Sendable {
     func setSampleRate(_ rate: Double) {
         learnSampleRate = rate
         detector.setSampleRate(rate)
+        verifier.sampleRate = rate
+    }
+
+    /// Chord Check on: besides the detector, listen for the chart's expected chords (see `ChordVerifier`).
+    var checksChords: Bool {
+        get { chordCheckOn.value != 0 }
+        set {
+            if newValue != checksChords { verifier.reset(); nowHeld = false; nextHeard = 0 }
+            chordCheckOn.value = newValue ? 1 : 0
+        }
     }
 
     // MARK: Player's root
@@ -127,7 +146,13 @@ final class BassFollow: @unchecked Sendable {
                 learnFrames = 0
             }
         }
+        if isOn, checksChords { checkExpectedChords(left: left, right: right, frames: frames) }
         guard isOn, let chord else { return }
+        // Chord Check: the chart's current chord still sounds, so another heard chord is a slip of the detector.
+        if checksChords, nowHeld, expectedNowCode >= 0,
+           chord.root != expectedNowCode % 12 || (expectedNowCode / 12 != 2 && (expectedNowCode / 12 == 1) != chord.minor) {
+            return
+        }
         // Solitito reports ~once per 0.1 s; chroma path ~once per 23 ms hop. With the song's chord
         // profile, a chord the song plays a lot needs one confirmation less (and may change on any
         // beat under Strong Beats), one the song never plays one more.
@@ -147,6 +172,25 @@ final class BassFollow: @unchecked Sendable {
         }
         follower.slowConfirmCount = max(1, confirm)
         follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25 && !offChart)
+    }
+
+    /// Chord Check (audio thread): every ≈ 43 ms, whether the chart's current chord and its next one sound. The
+    /// next one heard twice in a row (and more clearly than the current one) becomes the pending chord at once,
+    /// so the bass changes on the next beat it may.
+    private func checkExpectedChords(left: UnsafePointer<Float>, right: UnsafePointer<Float>?, frames: Int) {
+        guard verifier.push(left: left, right: right, frames: frames) else { return }
+        guard expectedNowCode >= 0 || expectedNextCode >= 0 else { nowHeld = false; nextHeard = 0; return }
+        verifier.analyse()
+        let now = verifier.check(expectedNowCode)
+        let next = expectedNextCode >= 0 && expectedNextCode != expectedNowCode ? verifier.check(expectedNextCode) : (present: false, strength: Float(0))
+        let nextWins = next.present && !(now.present && now.strength >= next.strength)
+        nowHeld = now.present && !nextWins
+        nextHeard = nextWins ? nextHeard + 1 : 0
+        if nextHeard >= 2 {
+            let code = expectedNextCode
+            follower.slowConfirmCount = 1
+            follower.setLiveChord(LiveChord(root: code % 12, minor: code / 12 == 1, confidence: 0.9), inSong: true)
+        }
     }
 
     /// A MIDI note message (status without channel, note, velocity). Returns true when it was
@@ -214,7 +258,7 @@ final class BassFollow: @unchecked Sendable {
             }
         }
         guard predictor.length > 0 else {
-            expectedNowCode = -1; predictionSure = false
+            expectedNowCode = -1; expectedNextCode = -1; predictionSure = false
             detector.setExpectation(now: -1, next: -1, trust: 0)
             nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1; chartBeatPub.value = -1
             return
@@ -240,6 +284,8 @@ final class BassFollow: @unchecked Sendable {
         let upcoming = predictor.code(at: beat + ahead)
         nextPub.value = upcoming == now ? -1 : Int(played(upcoming))
         nextInPub.value = ahead
+        // Chord Check listens for the next chord from two beats before it (a player may come in a little early).
+        expectedNextCode = upcoming != now && ahead <= 2 ? Int(played(upcoming)) : -1
         trustPub.value = Int(predictor.trust * 100)
         chartBeatPub.value = predictor.trust > 0 ? predictor.chartBeat(at: beat) : -1
         if let s = predictor.section(at: beat), predictor.trust > 0 {

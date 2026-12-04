@@ -95,7 +95,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          drumsMute,
          /// MIDI Clock Out also while stopped or paused (clock ticks at the song tempo, no Start): a host or app
          /// following the clock (Loopy Pro) takes a song's tempo as soon as it is loaded. Default on.
-         midiClockIdle
+         midiClockIdle,
+         /// Bass Follow's Chord Check (`ChordVerifier`): also listen for the chords the song's chart expects. Off
+         /// by default: a second way to compare with the detector alone.
+         followChordCheck
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -207,6 +210,7 @@ public final class DrumEngine: @unchecked Sendable {
     /// Bass Follow player's root (`ParamAddress.followKey`), and the value the detector has.
     public let followKey = AtomicInt(0)
     public let followPredict = AtomicInt(1)
+    public let followChordCheck = AtomicInt(0)
     /// The bass line choice (`BassLineChoice`), kept per song like the root.
     public let bassLine = AtomicInt(0)
     /// `ParamAddress.ownOutputs`: bit n = `MixBus` n plays only on its own output.
@@ -563,6 +567,7 @@ public final class DrumEngine: @unchecked Sendable {
             case .pan: shakerLanePan[lane].value = min(max(value, -1), 1)
             }
         case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
+        case .followChordCheck: followChordCheck.value = value >= 0.5 ? 1 : 0
         case .bassLine:
             bassLine.value = min(max(Int(value.rounded()), 0), BassLineChoice.allCases.count - 1)
             let s = songParam.value
@@ -620,6 +625,7 @@ public final class DrumEngine: @unchecked Sendable {
             } ?? 0
         case .followKey: Float(followKey.value)
         case .followPredict: Float(followPredict.value)
+        case .followChordCheck: Float(followChordCheck.value)
         case .bassLine: Float(bassLine.value)
         case .ownOutputs: Float(ownOutputs.value)
         case .midiDrumChannel: Float(midiDrumChannel.value)
@@ -863,6 +869,7 @@ public final class DrumEngine: @unchecked Sendable {
         }
         synth.sampler.shakerWidth = shakerWidth.value
         bassFollow.predicts = followPredict.value != 0
+        bassFollow.checksChords = followChordCheck.value != 0
         // Bass Follow player's root: the one kept for a newly selected song (selection, pedal, Program
         // Change), a root just played, or the one set (applied again after a song load).
         if songParam.value != rootSong {

@@ -3174,6 +3174,39 @@ do {
     } else { print("Kit editor: no Studio Acoustic / Jazz Kit here, skipped") }
 }
 
+// MARK: Chord Check (ChordVerifier): an expected chord sounds, or not
+do {
+    let sr = 48000.0
+    // A strummed open C (C3 E3 G3 C4 E4), each string with decaying harmonics.
+    let notes = [48, 52, 55, 60, 64]
+    var audio = [Float](repeating: 0, count: 16384)
+    for (k, m) in notes.enumerated() {
+        let f = 440 * pow(2, Double(m - 69) / 12)
+        for i in audio.indices {
+            let t = Double(i) / sr
+            var v = 0.0
+            for h in 1...6 { v += sin(2 * .pi * f * Double(h) * t) / Double(h * h) }
+            audio[i] += Float(0.08 * v * exp(-t * 1.5) * (1 + 0.1 * Double(k)))
+        }
+    }
+    let ver = ChordVerifier()
+    ver.sampleRate = sr
+    var due = false
+    audio.withUnsafeBufferPointer { b in
+        var i = 0
+        while i + 512 <= b.count { if ver.push(left: b.baseAddress! + i, right: nil, frames: 512) { due = true }; i += 512 }
+    }
+    ver.analyse()
+    let c = ver.check(0), am = ver.check(9 + 12), g = ver.check(7), cm = ver.check(0 + 12)
+    check(due && c.present && c.strength > 0, "Chord Check: an open C is heard as C (strength \(c.strength))")
+    check(!am.present && !g.present && !cm.present, "Chord Check: not as Am, G or Cm (\(am.present) \(g.present) \(cm.present))")
+    ver.reset()
+    let silence = [Float](repeating: 0, count: 8192)
+    silence.withUnsafeBufferPointer { _ = ver.push(left: $0.baseAddress!, right: nil, frames: 8192) }
+    ver.analyse()
+    check(!ver.check(0).present, "Chord Check: silence is no chord")
+}
+
 // MARK: Setlists across devices (SetlistStore.merge, SetlistCloud)
 do {
     let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pb-setlists-\(getpid())")
