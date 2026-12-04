@@ -337,6 +337,9 @@ private struct SongChordsView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         let next = status.state != .stopped ? engine.followPrediction : nil
+                        if status.state != .stopped && status.bassFollow {
+                            FollowLockBadge(locked: status.followLocked)
+                        }
                         ForEach(info.chords, id: \.self) { name in
                             ChordChip(name: name, lit: status.bassFollow && status.followChord == name,
                                       next: next.map { name == $0.next || name + "5" == $0.next } ?? false)
@@ -348,8 +351,13 @@ private struct SongChordsView: View {
                     }
                 }
             } else {
-                Text("None for this song: Bass Follow listens for any chord")
-                    .font(.caption2).foregroundStyle(Theme.dim)
+                HStack(spacing: 6) {
+                    if status.state != .stopped && status.bassFollow {
+                        FollowLockBadge(locked: status.followLocked)
+                    }
+                    Text("None for this song: Bass Follow listens for any chord")
+                        .font(.caption2).foregroundStyle(Theme.dim)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -508,7 +516,7 @@ private struct SongMapView: View {
     }
 }
 
-/// The kinds of sections of the song, each once: Intro · Verse · Chorus · Bridge · Outro.
+/// The kinds of sections of the song, each once: Intro · Verse · Chorus · Bridge · Instrumental · Outro.
 private struct SectionKindStrip: View {
     let kinds: [(name: String, part: Int, count: Int)]
     let current: String?
@@ -605,7 +613,7 @@ private struct ChordChip: View {
     }
 }
 
-/// The chart's next chord and how far the prediction is trusted: "→ F in 2 · sure".
+/// The chart's next chord and how far the prediction is trusted: "→ F in 2 · locked".
 private struct PredictionBadge: View {
     let next: String
     let inBeats: Int
@@ -614,13 +622,29 @@ private struct PredictionBadge: View {
         HStack(spacing: 3) {
             Image(systemName: "arrow.right")
             Text("\(next) in \(inBeats)")
-            Text(trust >= 100 ? "· sure" : trust >= 50 ? "· likely" : "· listening")
+            Text(trust >= 100 ? "· locked" : trust >= 50 ? "· likely" : "· listening")
                 .foregroundStyle(trust >= 100 ? Theme.accent : Theme.dim)
         }
         .font(.caption2.monospacedDigit())
         .foregroundStyle(Theme.lcdText.opacity(0.85))
         .padding(.leading, 6)
-        .help("The next chord in the song's chart and in how many beats it comes. Sure: the bass changes on that beat by itself (Predict on); likely / listening: it only helps the chord detection until its predictions come true.")
+        .help("The next chord in the song's chart and in how many beats it comes. Locked: the bass changes on that beat by itself and may walk into it (Bass Ahead); likely / listening: it only helps the chord detection until its predictions come true.")
+    }
+}
+
+/// Bass Ahead lock state when there is no next-chord badge yet (or beside the song chords).
+private struct FollowLockBadge: View {
+    let locked: Bool
+    var body: some View {
+        Text(locked ? "Locked" : "Listening")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(locked ? Theme.lcd : Theme.dim)
+            .background(locked ? Theme.accent.opacity(0.85) : Theme.lcdText.opacity(0.12), in: Capsule())
+            .help(locked
+                  ? "Bass Ahead: the chart is locked — the bass changes on predicted beats and approaches the next chord."
+                  : "Bass Ahead: still listening — the bass follows what it hears until the chart predictions come true.")
+            .accessibilityLabel(locked ? "Bass Follow locked" : "Bass Follow listening")
     }
 }
 

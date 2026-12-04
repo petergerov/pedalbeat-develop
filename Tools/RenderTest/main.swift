@@ -1790,6 +1790,10 @@ do {
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     check(lineA.map { f.followed($0, chord: overA) } == [42, 45, 49],
           "a line played over A, F#m live: F# A C# \(lineA.map { f.followed($0, chord: overA) })")
+    // Bass Ahead approach: root notes walk chromatically into the next chord; non-roots stay.
+    check(BassFollow.approach(45, from: 9, toward: 2) == 49, "A root → approach C# under D (from below)")
+    check(BassFollow.approach(49, from: 9, toward: 2) == 49, "non-root C# over A: no approach")
+    check(BassFollow.approach(45, from: 9, toward: 9) == 45, "same chord: no approach")
     f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     f.commitGrid = .bar

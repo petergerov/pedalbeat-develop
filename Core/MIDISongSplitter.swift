@@ -809,16 +809,9 @@ extension MIDISongSplitter {
                 // beats; the intro is before it): each section runs up to the next one, so its fills, a
                 // transition or a break belong to it, and bars without chords keep their length ("N"). A gap would
                 // let the prediction run ahead of the song by its length at every fill.
-                var form: [MIDISongImporter.SongLayout.FormSection] = []
-                for (k, r) in runs.enumerated() {
-                    let end = k + 1 < runs.count ? runs[k + 1].start : r.end
-                    form.append(.init(name: "Groove \(letters[r.family])", part: r.family,
-                                      chords: chordText(h, from: r.start * beatsPerBar, beats: (end - r.start) * beatsPerBar, keepEmpty: true)))
-                }
-                if let (b, c) = ending {
-                    form.append(.init(name: "Ending", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
-                }
-                layout.form = form
+                // Bass Ahead: name sections Intro / Verse / Chorus / Bridge / Instrumental / Outro (not "Groove A"),
+                // by chord-phrase kinds — same idea as Tools/laneextract songbass.song_form.
+                layout.form = namedSongForm(h, runs: runs, intro: intro, ending: ending, beatsPerBar: beatsPerBar)
             }
 
             let summary = Summary(title: title, tempo: tempo, signature: signature, bars: n, parts: layoutParts.count,
@@ -923,6 +916,163 @@ extension MIDISongSplitter {
             }
             if !keepEmpty && out.allSatisfy({ $0.0 == "N" }) { return "" }
             return out.map { "\($0.0):\($0.1)" }.joined(separator: " ")
+        }
+
+        /// Bass Ahead song form: clear section kinds (Intro, Verse, Chorus, Bridge, Instrumental, Outro)
+        /// from chord-phrase repetition. Falls back to Part A/B… when phrases do not explain the song.
+        /// The chart for Bass Follow still starts at the first groove bar (intro chords are only named
+        /// when the intro sits after that start — rare); the drum intro file stays separate.
+        func namedSongForm(_ h: [Int], runs: [Run], intro: (Int, Int)?, ending: (Int, Int)?,
+                           beatsPerBar: Int) -> [MIDISongImporter.SongLayout.FormSection] {
+            let phraseLengths = [8, 16, 12, 4]
+            let match: Double = 0.75
+            let coverNeed: Double = 0.6
+
+            /// One bar as a tuple of beat chord codes (-1 = none).
+            func barCodes(_ bar: Int) -> [Int] {
+                let from = bar * beatsPerBar
+                return (0..<beatsPerBar).map { b in
+                    let i = from + b
+                    return h.indices.contains(i) ? h[i] : -1
+                }
+            }
+            func samePhrase(_ a: [[Int]], _ b: [[Int]]) -> Bool {
+                let n = min(a.count, b.count)
+                guard n > 0, Double(n) >= match * Double(max(a.count, b.count)) else { return false }
+                var eq = 0
+                for i in 0..<n where a[i] == b[i] { eq += 1 }
+                return Double(eq) >= match * Double(n)
+            }
+
+            // Contiguous groove runs, each stretch up to the next run (fills belong to the section).
+            var raw: [(label: String, start: Int, end: Int, part: Int, kind: Int?)] = []
+            for (k, r) in runs.enumerated() {
+                let end = k + 1 < runs.count ? runs[k + 1].start : r.end
+                raw.append(("part", r.start, end, r.family, nil))
+            }
+
+            // Cut the middle into chord phrases; assign kinds by chord identity.
+            var best: (cover: Double, chunks: [(label: String, start: Int, end: Int, part: Int, kind: Int?)], nKinds: Int)?
+            for length in phraseLengths {
+                var chunks: [(label: String, start: Int, end: Int, part: Int, kind: Int?)] = []
+                var kinds: [[[Int]]] = []
+                for sec in raw {
+                    var bar = sec.start
+                    var pieces: [(Int, Int)] = []
+                    while bar < sec.end {
+                        let e = min(bar + length, sec.end)
+                        pieces.append((bar, e))
+                        bar = e
+                    }
+                    if pieces.count > 1, pieces[pieces.count - 1].1 - pieces[pieces.count - 1].0 < length / 2 {
+                        let tail = pieces.removeLast()
+                        pieces[pieces.count - 1].1 = tail.1
+                    }
+                    for p in pieces {
+                        let chords = (p.0..<p.1).map(barCodes)
+                        let k: Int
+                        if let i = kinds.firstIndex(where: { samePhrase(chords, $0) }) {
+                            k = i
+                        } else {
+                            kinds.append(chords)
+                            k = kinds.count - 1
+                        }
+                        chunks.append((sec.label, p.0, p.1, sec.part, k))
+                    }
+                }
+                // Merge a kind that is always followed by the same other kind (two halves of a verse).
+                var changed = true
+                while changed {
+                    changed = false
+                    for a in 0..<kinds.count {
+                        let idx = chunks.indices.filter { chunks[$0].kind == a }
+                        guard idx.count >= 2, idx.allSatisfy({ $0 + 1 < chunks.count }) else { continue }
+                        guard let b = chunks[idx[0] + 1].kind, b != a else { continue }
+                        guard idx.allSatisfy({
+                            chunks[$0 + 1].kind == b && chunks[$0 + 1].start == chunks[$0].end
+                        }) else { continue }
+                        guard chunks.filter({ $0.kind == b }).count == idx.count else { continue }
+                        for i in idx.reversed() {
+                            chunks[i].end = chunks[i + 1].end
+                            chunks.remove(at: i + 1)
+                        }
+                        changed = true
+                        break
+                    }
+                }
+                var count: [Int: Int] = [:]
+                for c in chunks { if let k = c.kind { count[k, default: 0] += 1 } }
+                let repeated = count.keys.filter { count[$0]! > 1 }.sorted()
+                let middle = chunks.reduce(0) { $0 + ($1.kind != nil ? $1.end - $1.start : 0) }
+                let covered = chunks.reduce(0) { $0 + (($1.kind.map { count[$0]! > 1 } ?? false) ? $1.end - $1.start : 0) }
+                let cover = middle > 0 ? Double(covered) / Double(middle) : 0
+                if repeated.count >= 2, cover >= coverNeed {
+                    best = (cover, chunks, kinds.count)
+                    break
+                }
+            }
+
+            var labeled: [(label: String, start: Int, end: Int, part: Int)]
+            let usedPhrases: Bool
+            if let best {
+                usedPhrases = true
+                var names: [Int: String] = [:]
+                let repeated = (0..<best.nKinds).filter { k in best.chunks.filter { $0.kind == k }.count > 1 }
+                for (i, k) in repeated.enumerated() {
+                    names[k] = i == 0 ? "verse" : i == 1 ? "chorus" : "part"
+                }
+                var bridgeUsed = false
+                for k in 0..<best.nKinds where names[k] == nil {
+                    names[k] = bridgeUsed ? "instrumental" : "bridge"
+                    bridgeUsed = true
+                }
+                labeled = best.chunks.map { c in
+                    (names[c.kind!] ?? "part", c.start, c.end, c.part)
+                }
+            } else {
+                usedPhrases = false
+                // Phrases do not explain the song: keep groove runs as Part A/B….
+                labeled = raw.map { ("part", $0.start, $0.end, $0.part) }
+            }
+
+            // Merge consecutive runs of the same kind and part.
+            var merged: [(label: String, start: Int, end: Int, part: Int)] = []
+            for c in labeled {
+                if let last = merged.last, last.label == c.label, last.part == c.part, last.end == c.start {
+                    merged[merged.count - 1].end = c.end
+                } else {
+                    merged.append(c)
+                }
+            }
+
+            let display: [String: String] = [
+                "intro": "Intro", "verse": "Verse", "chorus": "Chorus", "bridge": "Bridge",
+                "outro": "Outro", "instrumental": "Instrumental", "part": "Part", "solo": "Instrumental"
+            ]
+            var totals: [String: Int] = [:]
+            for m in merged { totals[m.label, default: 0] += 1 }
+            var seen: [String: Int] = [:]
+            var form: [MIDISongImporter.SongLayout.FormSection] = []
+            for m in merged {
+                seen[m.label, default: 0] += 1
+                var name = display[m.label] ?? "Part"
+                // Fallback without phrase kinds: Part A / Part B from the drum family.
+                if m.label == "part", !usedPhrases {
+                    name = "Part \(Character(UnicodeScalar(65 + min(max(m.part, 0), 25))!))"
+                } else if totals[m.label, default: 0] > 1 {
+                    name += " \(seen[m.label]!)"
+                }
+                form.append(.init(name: name, part: m.part,
+                                  chords: chordText(h, from: m.start * beatsPerBar,
+                                                    beats: (m.end - m.start) * beatsPerBar, keepEmpty: true)))
+            }
+            if let (b, c) = ending {
+                form.append(.init(name: "Outro",
+                                  chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
+            }
+            // Intro is before the first groove (formStart); drum intro stays a separate file.
+            _ = intro
+            return form
         }
 
         /// The key (Krumhansl–Schmuckler over all pitched notes, weighted by length).

@@ -111,7 +111,19 @@ final class ChordPredictor {
     }
 
     private func finishLoad() {
-        if !(0..<length).contains(where: { chart[$0] >= 0 }) { length = 0; songMode = false; sectionCount = 0 }
+        if !(0..<length).contains(where: { chart[$0] >= 0 }) { length = 0; songMode = false; sectionCount = 0; return }
+        // Bass Ahead (chart lock): fill "N" gaps by carrying the previous chord forward (and leading
+        // gaps from the first known chord). Empty bars in the form used to leave the predictor with
+        // nothing to lock onto through fills/breaks; carry-forward keeps sure-time up without inventing
+        // a new harmony analysis.
+        var last: Int16 = -1
+        for i in 0..<length {
+            if chart[i] >= 0 { last = chart[i] } else if last >= 0 { chart[i] = last }
+        }
+        if let first = (0..<length).first(where: { chart[$0] >= 0 }) {
+            let c = chart[first]
+            for i in 0..<first where chart[i] < 0 { chart[i] = c }
+        }
         if length % barBeats != 0 { barBeats = 1 }
         reset()
     }

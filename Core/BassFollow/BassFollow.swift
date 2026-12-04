@@ -53,6 +53,8 @@ final class BassFollow: @unchecked Sendable {
     private var nowHeld = false
     private var nextHeard = 0
     private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
+    /// 1 when the prediction is sure (`isPredictionSure`); UI / tools read this off the audio thread.
+    private let lockPub = AtomicInt(0)
 
     // MARK: Settings (any thread)
 
@@ -260,7 +262,8 @@ final class BassFollow: @unchecked Sendable {
         guard predictor.length > 0 else {
             expectedNowCode = -1; expectedNextCode = -1; predictionSure = false
             detector.setExpectation(now: -1, next: -1, trust: 0)
-            nextPub.value = -1; trustPub.value = 0; sectionPub.value = -1; chartBeatPub.value = -1
+            nextPub.value = -1; trustPub.value = 0; lockPub.value = 0
+            sectionPub.value = -1; chartBeatPub.value = -1
             return
         }
         chartSongPub.value = predictor.songMode ? 1 : 0
@@ -277,6 +280,7 @@ final class BassFollow: @unchecked Sendable {
         let now = predictor.code(at: beat), next = predictor.code(at: beat + 1)
         expectedNowCode = Int(played(now))
         predictionSure = predictor.confident && predictOn.value != 0
+        lockPub.value = predictionSure ? 1 : 0
         detector.setExpectation(now: played(now), next: next != now ? played(next) : -1, trust: predictor.trust)
         // The next change for the UI.
         var ahead = 1
@@ -341,5 +345,34 @@ final class BassFollow: @unchecked Sendable {
     }
 
     /// A bass note moved from the chord it was played over (`BassChord`) to the current chord.
-    func transposed(_ note: UInt8, chord: BassChord? = nil) -> UInt8 { follower.followed(note, chord: chord) }
+    /// Bass Ahead: when the prediction is sure and this is the last beat before the chart's next
+    /// chord, root notes walk chromatically into that chord (approach / walk-in).
+    func transposed(_ note: UInt8, chord: BassChord? = nil) -> UInt8 {
+        let n = follower.followed(note, chord: chord)
+        guard predictionSure, nextInPub.value == 1, nextPub.value >= 0,
+              let applied = follower.appliedChord else { return n }
+        return Self.approach(n, from: applied.root, toward: nextPub.value % 12)
+    }
+
+    /// Chromatic approach from below toward `toward`, only when `note` is the current root — keeps
+    /// walking / melodic bass lines intact on non-root degrees.
+    static func approach(_ note: UInt8, from currentRoot: Int, toward nextRoot: Int) -> UInt8 {
+        let pc = Int(note) % 12
+        let cur = ((currentRoot % 12) + 12) % 12
+        let next = ((nextRoot % 12) + 12) % 12
+        guard pc == cur, next != cur else { return note }
+        let approachPc = (next + 11) % 12
+        let octave = Int(note) - pc
+        var out = octave + approachPc
+        if out > Int(note) + 6 { out -= 12 }
+        if out < Int(note) - 6 { out += 12 }
+        return UInt8(min(127, max(0, out)))
+    }
+
+    /// UI / tools: prediction is sure of the chart (bass changes on predicted beats; "Locked").
+    var isPredictionSure: Bool { lockPub.value != 0 }
+
+    /// UI / tools: the chart chord expected now in the player's key (root + 12 × quality), -1 none.
+    /// Audio thread / offline tools only (not atomic).
+    var expectedChordNow: Int { expectedNowCode }
 }

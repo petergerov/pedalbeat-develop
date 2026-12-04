@@ -75,19 +75,19 @@ Per song in `song.json` and in the pack (format 3–6):
 | part `chords` | the part's chord progression in order (`"Bm:4 F#:4 …"`) | from 5 | 1490 / 1649 parts |
 | `form` | the whole song: sections (Intro, Verse 1, Chorus 1, Bridge …) with chords + lengths in beats + part | from 6 | 869 / 933 songs, avg. 12 sections, 104 bars |
 
-How the sections are named (`songbass.song_form`): the structure analysis gives where sections start
-and the intro and outro, but it goes by the arrangement and often lumps a verse and its chorus into one
-section, or calls verses choruses (Hotel California). So the sections between intro and outro are cut
-into chord phrases: 8 bars, else 16, 12 or 4 (the first length where at least two kinds of phrase repeat
-and repeated phrases cover ≥ 60 % of the middle); a short tail joins the phrase before it; phrases with
-≥ 75 % equal bars are the same kind; a kind always followed by the same other kind joins it (the two
-halves of a 16-bar verse). The first repeated kind is the **Verse**, the second the **Chorus**, further
-repeated ones **Part**, the first one-off **Bridge**, later one-offs Part; runs of one kind are one
-section. Where the phrases do not explain the song, the analysis' sections stay. Examples: Hotel
-California → Intro, Verse (16), Chorus (8), Verse, Chorus, Bridge, Verse (solo); All My Loving → Intro,
-Verse (32), Chorus, Bridge, Verse, Chorus, Outro. Songs with irregular phrases (Can't Buy Me Love) still
-come out fragmented. A solo over verse chords is a Verse. For the prediction only chords and lengths
-matter. The chord analysis of the MIDI arrangement is not perfect (Hotel California: a few chords off).
+How the sections are named (Bass Ahead, 04.12.2026): both `MIDISongSplitter.namedSongForm` (pack /
+import re-parse) and `songbass.song_form` (laneextract) cut the middle into chord phrases — 8 bars,
+else 16, 12 or 4 (the first length where at least two kinds of phrase repeat and repeated phrases cover
+≥ 60 % of the middle); a short tail joins the phrase before it; phrases with ≥ 75 % equal bars are the
+same kind; a kind always followed by the same other kind joins it (the two halves of a 16-bar verse).
+The first repeated kind is the **Verse**, the second the **Chorus**, further repeated ones **Part**,
+the first one-off **Bridge**, later one-offs **Instrumental**; the ending is **Outro**. Runs of one
+kind are one section. Where the phrases do not explain the song, groove runs stay as Part A/B…. The
+drum intro file stays before `formStart`; the chart PedalBeat counts still begins at the first groove
+bar. For the prediction only chords and lengths matter; clear names drive the song map UI
+(Intro · Verse · Chorus · Bridge · Instrumental · Outro). Rebuild the pack with
+`./Tools/build-songpack.sh` so shipped songs pick up the new names. The chord analysis of the MIDI
+arrangement is not perfect (Hotel California: a few chords off).
 
 ## 4. Using the song knowledge
 
@@ -314,12 +314,40 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 
 ## 10. Open / next steps
 
-1. Measure how much of each song the prediction is sure, and find where (and why) the chart does not fit
-   (7.3).
-2. **Real guitar recordings** of pack songs (own recordings) as test material: the most important
-   missing piece.
+See also the product plan [`bass-ahead.md`](bass-ahead.md).
+
+1. ~~Measure sure-time / chart mismatch~~ — `Tools/SongFollowEval` prints `sure %`, `chart≠ %`, and a
+   worst-first report (`--report`). Rebuild pack after form renames, then re-run the §7.5 six-song set.
+2. **Real guitar recordings** of pack songs — corpus layout and Chord Check decision in
+   [`bass-ahead-real-guitar.md`](bass-ahead-real-guitar.md). Still the most important missing piece.
 3. Rendered guitars (clean / distorted / acoustic, Karplus-Strong + amp) as training data, models per
    sound selectable (planned, not built yet); distortion is untested with Basic Pitch.
 4. Chord types beyond major/minor (7, sus, dim) for more precise scale degrees.
-5. Song form: detect solos, better section names; time signature and tempo changes in the form.
+5. ~~Clearer section names (Intro / Verse / Chorus / Bridge / Instrumental / Outro)~~ in
+   `MIDISongSplitter` + laneextract; time signature and tempo changes in the form still open.
 6. Measure CPU on iOS devices with Basic Pitch.
+7. Bass Ahead approach (chromatic walk-in on the last beat while locked) is in
+   `BassFollow.transposed`; keep Wrong-jumps flat on SongFollowEval after pack rebuild.
+
+## 11. Bass Ahead (04.12.2026)
+
+- **Lock UX:** status `followLocked`; Bass section shows **Locked** / **Listening**; prediction badge
+  says `· locked` at trust 100.
+- **Chart gaps:** `ChordPredictor` fills `"N"` by carrying the previous chord forward (sure-time through
+  fills/breaks).
+- **Approach:** when locked and the next chart chord is one beat away, root notes approach from below.
+- **Pack rebuild** (04.12.2026 afternoon): form names Verse/Chorus/Bridge/Instrumental/Outro in
+  `SongPack.pbcp`. Re-eval of the §7.5 set (5 of 6; Teddy Bear no longer fits the 4/4+form filter):
+
+| Song | Bass right | Latency | Wrong/min | Sure % | Chart≠ % | Section kind |
+|---|---:|---:|---:|---:|---:|---:|
+| Cover Of The Rolling Stone | 92.6 % | 0.16 s | 0.8 | 77.4 | 0.6 | 99.9 % |
+| Hello Mary Lou | 91.9 % | 0.12 s | 0.4 | 78.6 | 14.1 | 99.8 % |
+| Let It Grow | 34.5 % | 0.84 s | 7.6 | 50.0 | **71.8** | 89.4 % |
+| Powderfinger | 93.6 % | 0.13 s | 1.0 | 50.0 | 0.4 | 99.9 % |
+| Talking in Your Sleep | 73.4 % | 0.26 s | 1.0 | 63.9 | 1.5 | 99.9 % |
+| **All (18.5 min)** | **74.5 %** | **0.33 s** | **3.0** | **61.3** | **19.9** | **97.4 %** |
+
+Compare §7.5 (before rename, 6 songs): 75.6 % / 0.33 s / 2.5 wrong/min. Overall flat; **Let It Grow**
+remains the chart-queue #1 (chart≠ 72 %). Section-kind display is now meaningful (Verse/Chorus…,
+not Groove A). Wrong jumps from prediction: 1.1/min (were ~0) — watch after further chart fixes.

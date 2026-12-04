@@ -13,12 +13,14 @@ import AudioToolbox
 //     -L ThirdParty/onnxruntime/lib -lonnxruntime -lc++ -Xlinker -rpath -Xlinker $PWD/ThirdParty/onnxruntime/lib \
 //     -o build/songfolloweval
 //   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"] [--check=comb]
+//   ./build/songfolloweval --config=full --songs=6 --report   # sure-% + chart-mismatch ranking (Bass Ahead)
+//   ./build/songfolloweval --config=full --wav=path.wav --names="Song" --label-form   # real-guitar WAV
 //
 // --config: old (chroma guitar model, no song knowledge), bp (Basic Pitch, none), prior (Basic Pitch + the
 // song's chords), full (Basic Pitch + chords + prediction along the song's form).
 // Needs Extension/Resources/Content/SongPack.pbcp and ../pedalbeat-data/midi-songs (midi_map.json, midis/).
 // The labels come from the same MIDIs as the audio: this checks recognition and following through real
-// song forms, not real guitar playing.
+// song forms, not real guitar playing. Real guitar: see docs/bass-ahead-real-guitar.md.
 
 func option(_ name: String) -> String? {
     CommandLine.arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
@@ -103,6 +105,53 @@ func bassChannels(_ s: MIDISong) -> Set<Int> {
         if let low = sum.min(by: { Double($0.value.0) / Double($0.value.1) < Double($1.value.0) / Double($1.value.1) }),
            Double(low.value.0) / Double(low.value.1) < 48 { out.insert(low.key) }
     }
+    return out
+}
+
+// MARK: - Real guitar WAV (Bass Ahead corpus)
+
+func loadWav(_ url: URL) throws -> [Float] {
+    let file = try AVAudioFile(forReading: url)
+    let fmt = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1)!
+    let frames = AVAudioFrameCount(Double(file.length) * sr / file.fileFormat.sampleRate)
+    let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: max(frames, 1))!
+    if abs(file.fileFormat.sampleRate - sr) < 1 {
+        try file.read(into: buf)
+    } else {
+        // Offline resample via engine converter path: read native, mix to mono float at file rate, then linear.
+        let native = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                      frameCapacity: AVAudioFrameCount(file.length))!
+        try file.read(into: native)
+        let ch = Int(file.processingFormat.channelCount)
+        let n = Int(native.frameLength)
+        var mono = [Float](repeating: 0, count: n)
+        if let ptrs = native.floatChannelData {
+            for i in 0..<n {
+                var s: Float = 0
+                for c in 0..<ch { s += ptrs[c][i] }
+                mono[i] = s / Float(max(ch, 1))
+            }
+        }
+        let outN = Int(Double(n) * sr / file.fileFormat.sampleRate)
+        var out = [Float](repeating: 0, count: outN)
+        for i in 0..<outN {
+            let x = Double(i) * file.fileFormat.sampleRate / sr
+            let j = Int(x)
+            let f = Float(x - Double(j))
+            let a = j < n ? mono[j] : 0
+            let b = j + 1 < n ? mono[j + 1] : a
+            out[i] = a + (b - a) * f
+        }
+        let peak = out.reduce(0) { max($0, abs($1)) }
+        if peak > 0 { for k in out.indices { out[k] *= 0.5 / peak } }
+        return out
+    }
+    let n = Int(buf.frameLength)
+    guard let p = buf.floatChannelData?[0] else { return [] }
+    var out = [Float](repeating: 0, count: n)
+    for i in 0..<n { out[i] = p[i] }
+    let peak = out.reduce(0) { max($0, abs($1)) }
+    if peak > 0 { for k in out.indices { out[k] *= 0.5 / peak } }
     return out
 }
 
@@ -200,14 +249,26 @@ struct FollowResult {
     /// Song map: seconds the section kind shown (Verse, Chorus …) was the one played, seconds measured,
     /// changes of the kind shown and of the kind played.
     var kindRight = 0.0, kindTotal = 0.0, kindChanges = 0, trueKindChanges = 0
+    /// Bass Ahead: seconds the prediction was sure, and seconds the chart's expected root ≠ label (mismatch).
+    var sure = 0.0, chartMismatch = 0.0, scored = 0.0
+    var name = ""
 }
+let wantReport = CommandLine.arguments.contains("--report") || config == "full"
 var sum = FollowResult()
+var perSong: [FollowResult] = []
+let wavPath = option("wav")
 for (info, midi, formStart) in picked {
-    var audio = try render(midi)
-    guard !audio.isEmpty else { continue }
-    // The guitar comes in with the first groove bar (where the form starts and the drums leave the intro).
+    // Labels and rendered audio are relative to the first groove bar (form start).
     let startSeconds = seconds(formStart, midi)
-    audio = Array(audio[min(Int(max(startSeconds, 0) * sr), audio.count)...])
+    var audio: [Float]
+    if let wavPath {
+        // Real guitar: the take should already start at the first groove (see docs/bass-ahead-real-guitar.md).
+        audio = try loadWav(URL(fileURLWithPath: wavPath))
+    } else {
+        audio = try render(midi)
+        audio = Array(audio[min(Int(max(startSeconds, 0) * sr), audio.count)...])
+    }
+    guard !audio.isEmpty else { continue }
     // Labels: the form's chords on the song's beats from there (written key; the audio is in it too).
     var labels: [(start: Double, end: Double, root: Int, quality: ChordStep.Quality)] = []
     let form = engine.store.form(song: info.id)
@@ -270,6 +331,8 @@ for (info, midi, formStart) in picked {
     var timeline: [(t: Double, root: Int, minor: Bool)?] = []
     var source: [Int] = []          // 0 heard (prediction unsure), 1 heard (prediction sure), 2 predicted
     var shownKind: [String] = []
+    var sureFlags: [Bool] = []
+    var expectedRoots: [Int] = []   // chart expected root (−1 none) at each block
     var i = 0
     let startedAt = Date()
     while i + n <= audio.count {
@@ -288,7 +351,11 @@ for (info, midi, formStart) in picked {
         }
         let a = engine.bassFollow.follower.appliedChord
         timeline.append(a.map { (Double(i + n) / sr, $0.root, $0.minor) })
-        source.append(engine.bassFollow.follower.appliedByPrediction ? 2 : engine.bassFollow.predictor.confident ? 1 : 0)
+        let sure = engine.bassFollow.isPredictionSure
+        source.append(engine.bassFollow.follower.appliedByPrediction ? 2 : sure ? 1 : 0)
+        sureFlags.append(sure)
+        let exp = engine.bassFollow.expectedChordNow
+        expectedRoots.append(exp >= 0 ? exp % 12 : -1)
         shownKind.append(engine.bassFollow.currentSection.map { form.indices.contains($0.index) ? kindOf(form[$0.index].name) : "" } ?? "")
         i += n
     }
@@ -296,6 +363,7 @@ for (info, midi, formStart) in picked {
     L.deallocate(); R.deallocate()
     // Score against the labels.
     var r = FollowResult()
+    r.name = info.name
     let dt = Double(n) / sr
     for lab in labels {
         var first: Double?
@@ -305,7 +373,13 @@ for (info, midi, formStart) in picked {
             let c = timeline[k]
             let right = c.map { $0.root == lab.root && (lab.quality == .power || $0.minor == (lab.quality == .minor)) } ?? false
             r.total += dt
+            r.scored += dt
             if right { r.right += dt; if first == nil { first = Double(k) * dt - lab.start } }
+            if sureFlags.indices.contains(k), sureFlags[k] { r.sure += dt }
+            // Chart mismatch: the form's expected root here is not the label (Bass Ahead chart queue).
+            if expectedRoots.indices.contains(k), expectedRoots[k] >= 0, expectedRoots[k] != lab.root {
+                r.chartMismatch += dt
+            }
             // A change away from the right chord is wrong, unless it is the next chord's change within
             // 150 ms of the label's end (on the change, as heard).
             if let p = prev, let c, (p.root != c.root || p.minor != c.minor), first != nil, !right,
@@ -327,18 +401,40 @@ for (info, midi, formStart) in picked {
         if !lastTrue.isEmpty && truth != lastTrue { r.trueKindChanges += 1 }
         lastShown = shownKind[k]; lastTrue = truth
     }
-    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  wrong %4.1f/min  section %5.1f%% right, %d changes (%d played)  (%.0f s)", String(info.name.prefix(34)),
+    let surePct = 100 * r.sure / max(r.scored, 1e-9)
+    let mismatchPct = 100 * r.chartMismatch / max(r.scored, 1e-9)
+    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  wrong %4.1f/min  sure %5.1f%%  chart≠ %5.1f%%  section %5.1f%% right, %d changes (%d played)  (%.0f s)", String(info.name.prefix(34)),
                  100 * r.right / max(r.total, 1e-9), r.latencies.reduce(0, +) / Double(max(r.latencies.count, 1)),
-                 Double(r.wrong) / (r.seconds / 60), 100 * r.kindRight / max(r.kindTotal, 1e-9), r.kindChanges, r.trueKindChanges, r.seconds))
+                 Double(r.wrong) / (r.seconds / 60), surePct, mismatchPct,
+                 100 * r.kindRight / max(r.kindTotal, 1e-9), r.kindChanges, r.trueKindChanges, r.seconds))
+    perSong.append(r)
     sum.kindRight += r.kindRight; sum.kindTotal += r.kindTotal; sum.kindChanges += r.kindChanges; sum.trueKindChanges += r.trueKindChanges
     sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.wrong += r.wrong; sum.seconds += r.seconds
+    sum.sure += r.sure; sum.chartMismatch += r.chartMismatch; sum.scored += r.scored
     for j in 0..<3 { sum.wrongBy[j] += r.wrongBy[j] }
 }
-print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%, latency %.2f s, wrong changes %.1f/min",
+print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%, latency %.2f s, wrong changes %.1f/min, sure %.1f%%, chart≠ %.1f%%",
              config, picked.count, sum.seconds / 60, 100 * sum.right / max(sum.total, 1e-9),
-             sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60)))
+             sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60),
+             100 * sum.sure / max(sum.scored, 1e-9), 100 * sum.chartMismatch / max(sum.scored, 1e-9)))
 let perMin = { (x: Int) in Double(x) / (sum.seconds / 60) }
 print(String(format: "   song map: section kind right %.1f%% of the time, %.1f changes/min shown (%.1f played)",
              100 * sum.kindRight / max(sum.kindTotal, 1e-9), perMin(sum.kindChanges), perMin(sum.trueKindChanges)))
 print(String(format: "   wrong changes by source: heard while the prediction was unsure %.1f/min, heard while it was sure %.1f/min, predicted %.1f/min",
              perMin(sum.wrongBy[0]), perMin(sum.wrongBy[1]), perMin(sum.wrongBy[2])))
+if wantReport {
+    print("== Bass Ahead chart queue (worst first: low sure-%, high chart≠)")
+    let ranked = perSong.sorted {
+        let a = $0.sure / max($0.scored, 1e-9) - $0.chartMismatch / max($0.scored, 1e-9)
+        let b = $1.sure / max($1.scored, 1e-9) - $1.chartMismatch / max($1.scored, 1e-9)
+        return a < b
+    }
+    for r in ranked {
+        print(String(format: "  %-34@ sure %5.1f%%  chart≠ %5.1f%%  bass %5.1f%%  wrong %4.1f/min",
+                     String(r.name.prefix(34)),
+                     100 * r.sure / max(r.scored, 1e-9),
+                     100 * r.chartMismatch / max(r.scored, 1e-9),
+                     100 * r.right / max(r.total, 1e-9),
+                     Double(r.wrong) / (r.seconds / 60)))
+    }
+}
