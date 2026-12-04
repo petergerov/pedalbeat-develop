@@ -294,6 +294,6 @@ final class BassFollow: @unchecked Sendable {
         follower.applyQuantized(beatInBar: beatInBar, beatsPerBar: beatsPerBar, force: force)
     }
 
-    /// A written bass note moved to the current chord, in its scale (`BassScale`).
-    func transposed(_ note: UInt8, scale: BassScale = .unknown) -> UInt8 { follower.followed(note, scale: scale) }
+    /// A bass note moved from the chord it was played over (`BassChord`) to the current chord.
+    func transposed(_ note: UInt8, chord: BassChord? = nil) -> UInt8 { follower.followed(note, chord: chord) }
 }

@@ -59,10 +59,18 @@ final class PedalViewModel: ObservableObject {
     @Published var importMessage: String?
     @Published var kitNames: [String] = Kits.names
     @Published var sampleKits: [KitManager.Installed] = []
+    /// Kits that can be downloaded (`KitCatalog`), and the ones downloading now (id → 0…1).
+    @Published private(set) var kitCatalog: [KitCatalog.Item] = []
+    @Published private(set) var kitDownloads: [String: Double] = [:]
+    private var catalogAsked: Date?
     @Published var kitLoading = false
     @Published var showImporter = false
     @Published var showKitManager = false
     @Published var showMIDISettings = false
+    /// The standalone app hosts PedalBeat: its audio mixer can be opened from here (`openAudioMixer`).
+    @Published var hostHasMixer = false
+
+    func openAudioMixer() { au.openHostMixer() }
     /// Live view (stage) or Setup; kept with the project (`PedalBeatAudioUnit.liveView`).
     @Published var liveView = false {
         didSet { if au.liveView != liveView { au.liveView = liveView } }
@@ -80,6 +88,8 @@ final class PedalViewModel: ObservableObject {
     @Published var songEditor: SongEditor?
     /// Open Mix Song sheet (same pattern as Edit Song).
     @Published var songMixer: SongMixer?
+    /// The Kit Editor, shown in place of PedalBeat's view (like Mix Song).
+    @Published var kitEditor: KitEditor?
     /// The song-index row last loaded (cleared when another song is picked).
     @Published var loadedRow: SongRow?
     var loadedEntry: SongIndex.Entry? { loadedRow?.entry }
@@ -174,6 +184,7 @@ final class PedalViewModel: ObservableObject {
     /// Live / Setup and Setup's tab from the audio unit (a restored project).
     private func pullViewState() {
         if liveView != au.liveView { liveView = au.liveView }
+        if hostHasMixer != au.hostHasMixer { hostHasMixer = au.hostHasMixer }
         pullSetlists()
         let tab = SetupTab(rawValue: au.setupTab) ?? .drums
         if setupTab != tab { setupTab = tab }
@@ -705,6 +716,54 @@ final class PedalViewModel: ObservableObject {
     var kitName: String { kitNames.indices.contains(kit) ? kitNames[kit] : "Kit" }
     var currentKit: KitManager.Installed? { au.kits.installed(at: kit) }
 
+    // MARK: Kit downloads (KitDownloads.swift)
+
+    /// Fetches the download catalog once (again after a minute when that failed, e.g. offline).
+    func loadKitCatalog() async {
+        guard kitCatalog.isEmpty else { return }
+        if let t = catalogAsked, Date().timeIntervalSince(t) < 60 { return }
+        catalogAsked = Date()
+        do {
+            let (data, response) = try await URLSession.shared.data(from: KitCatalog.catalogURL)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            kitCatalog = try JSONDecoder().decode(KitCatalog.self, from: data).kits
+        } catch {
+            // No connection: the menus just show no Get More section.
+        }
+    }
+
+    /// The catalog's drum (or bass) kits that aren't installed.
+    func downloadableKits(bass: Bool) -> [KitCatalog.Item] {
+        let have = Set(sampleKits.map(\.id))
+        return kitCatalog.filter { $0.isBass == bass && !have.contains($0.id) }
+    }
+
+    /// The progress of a drum (or bass) kit downloading now.
+    func downloadProgress(bass: Bool) -> Double? {
+        kitCatalog.first { $0.isBass == bass && kitDownloads[$0.id] != nil }.flatMap { kitDownloads[$0.id] }
+    }
+
+    /// Downloads `item`, installs it like an imported kit and switches to it.
+    func downloadKit(_ item: KitCatalog.Item) {
+        guard kitDownloads[item.id] == nil else { return }
+        kitDownloads[item.id] = 0
+        Task {
+            defer { kitDownloads[item.id] = nil }
+            do {
+                let file = try await KitDownload { p in
+                    Task { @MainActor in
+                        if self.kitDownloads[item.id] != nil { self.kitDownloads[item.id] = p }
+                    }
+                }.run(item)
+                defer { try? FileManager.default.removeItem(at: file) }
+                importKits([file], selectLast: !item.isBass)
+                if item.isBass, let index = au.kits.bassKitIndex(forID: item.id) { bass.selectKit(index) }
+            } catch {
+                importMessage = "\(item.name) couldn't be downloaded. \(error.localizedDescription)"
+            }
+        }
+    }
+
     func reloadKits() {
         sampleKits = au.kits.kits
         kitNames = au.kits.allKitNames
@@ -724,6 +783,35 @@ final class PedalViewModel: ObservableObject {
         kit = index
         set(.kit, Double(index))
         kitLoading = au.kits.isLoading
+    }
+
+    // MARK: Kit Editor
+
+    /// Whether the kit playing can be edited (a sampled drum kit).
+    var canEditKit: Bool { currentKit?.manifest.isDrumKit == true }
+
+    func editKit() {
+        guard let k = currentKit, k.manifest.isDrumKit else {
+            importMessage = "Pick a sampled drum kit first: the editor starts from it."
+            return
+        }
+        kitEditor = KitEditor(base: k, returnIndex: kit, au: au, kits: sampleKits)
+    }
+
+    /// Back without saving: the kit from before plays again.
+    func closeKitEditor() {
+        guard let e = kitEditor else { return }
+        kitEditor = nil
+        au.kits.select(index: e.returnIndex)
+        selectKit(e.returnIndex)
+    }
+
+    /// Saved: the new kit plays.
+    func finishKitEditor(selecting index: Int) {
+        kitEditor = nil
+        reloadKits()
+        au.kits.select(index: index)
+        selectKit(index)
     }
 
     // MARK: Mix Song (per-song levels, same entry pattern as Edit Song)

@@ -37,6 +37,9 @@ public enum MIDISongSplitter {
         public var percussion: [PercussionInstrument]
         public var key: String?
         public var chords: Int
+        /// Where the form starts (the first groove bar, where PedalBeat counts the song's beats): a tick of the
+        /// file at `MIDISongSplitter.ppq` per quarter (tools line the original up with the song by it).
+        public var formStartTick = 0
 
         /// One line for the import message, e.g. "3 parts, 7 fills, intro, ending, bass, shaker; 104 BPM, Am".
         public var text: String {
@@ -711,7 +714,15 @@ extension MIDISongSplitter {
 
             // 8. Files: drums and bass of each section; the layers' notes in files of the same names.
             var files: [SongLibrary.ImportedFile] = [], percFiles: [SongLibrary.ImportedFile] = []
-            var scales: [String: String] = [:]
+            var bassChords: [String: String] = [:]
+            /// The chord a bass note at `tick` was played over (`BassChord`): the song's chord on its beat, else the
+            /// one before it (a beat without harmony), else the next.
+            func chord(at tick: Int) -> BassChord? {
+                guard let h = harmony, !h.isEmpty else { return nil }
+                let b = min(max((tick - originTick) / MIDISongSplitter.ppq, 0), h.count - 1)
+                let code = h[b] >= 0 ? h[b] : (h[..<b].last { $0 >= 0 } ?? h[b...].first { $0 >= 0 } ?? -1)
+                return code >= 0 ? BassChord(root: code % 12, quality: code >= 12 ? .minor : .major) : nil
+            }
             let signature = self.signature()
             func add(_ name: String, bar: Int, bars count: Int, dropCrash: Bool = false) -> Bool {
                 let from = barStart(bar), to = barStart(bar + count)
@@ -727,21 +738,14 @@ extension MIDISongSplitter {
                 let length = to - from
                 let bassEvents = bass.filter { $0.tick + 20 >= from && $0.tick + 20 < to }.map { b -> BassEvent in
                     let on = max(0, b.tick - from)
+                    // As the song plays it, with the chord it was played over (Bass Follow moves it from there).
                     return BassEvent(tick: Int32(on), note: UInt8(b.pitch), velocity: UInt8(min(max(b.velocity, 1), 127)),
-                                     durationTicks: Int32(max(1, min(b.end - from, length) - on)))
+                                     durationTicks: Int32(max(1, min(b.end - from, length) - on)), chord: chord(at: b.tick))
                 }
                 let bassPattern = bassEvents.isEmpty ? nil : BassPattern(events: bassEvents, length: length)
-                if let bp = bassPattern, let h = harmony {
-                    // Bass Follow keeps each note's degree in the live chord's scale: the scale of the chord it was
-                    // played over (M major, m minor, - outside it, ? no chord), in time / pitch order.
-                    let major: Set<Int> = [0, 2, 4, 5, 7, 9, 10, 11], minor: Set<Int> = [0, 2, 3, 5, 7, 8, 9, 10]
-                    let beat = MIDISongSplitter.ppq
-                    scales[name] = String(bp.events.sorted { ($0.tick, $0.note) < ($1.tick, $1.note) }.map { e -> Character in
-                        let b = (from + Int(e.tick) - originTick) / beat
-                        guard h.indices.contains(b), h[b] >= 0 else { return "?" }
-                        let isMinor = h[b] >= 12, rel = ((Int(e.note) - h[b] % 12) % 12 + 12) % 12
-                        return (isMinor ? minor : major).contains(rel) ? (isMinor ? "m" : "M") : "-"
-                    })
+                if let bp = bassPattern {
+                    let names = BassChord.names(of: bp)
+                    if !names.isEmpty { bassChords[name] = names }
                 }
                 files.append(.init(name: name, data: MIDIWriter.drumFile(PatternData(events: drumEvents, length: length),
                     tempo: tempo, signature: signature, barTicks: barTicks, beatTicks: MIDISongSplitter.ppq, bass: bassPattern)))
@@ -768,7 +772,7 @@ extension MIDISongSplitter {
                     let name = "Groove \(letters[f]) Fill \(k + 1).mid"
                     if add(name, bar: b, bars: 1) { fills.append(name); fillBass.append(hasBass(b, 1) ? name : ""); fillCount += 1 }
                 }
-                // Each section's bass named by its file (the file's own bass), so its scales apply (`bassScales`).
+                // Each section's bass named by its file (the file's own bass), so its chords apply (`bassChords`).
                 var part = MIDISongImporter.SongLayout.Part(main: main, fills: fills, bass: hasBass(w.start, w.length) ? main : nil,
                                                             fillBass: fillBass.contains { !$0.isEmpty } ? fillBass : nil)
                 part.chords = harmony.map { chordText($0, from: w.start * beatsPerBar, beats: w.length * beatsPerBar) }
@@ -788,7 +792,7 @@ extension MIDISongSplitter {
                 layout.outro = "Ending.mid"
                 if hasBass(b, c) { layout.outroBass = "Ending.mid" }
             }
-            if !scales.isEmpty { layout.bassScales = scales }
+            if !bassChords.isEmpty { layout.bassChords = bassChords }
             // The section start crash left the loops: play it after fills (and after the intro, automatic).
             layout.fillCrash = true
 
@@ -801,14 +805,20 @@ extension MIDISongSplitter {
                 for c in named { shares[Analysis.chordName(c), default: 0] += 1 }
                 let total = Float(max(named.count, 1))
                 layout.chords = shares.filter { $0.value / total >= 0.02 }.mapValues { (($0 / total) * 1000).rounded() / 1000 }
+                // The form is the song bar by bar from its first groove bar (where PedalBeat counts the song's
+                // beats; the intro is before it): each section runs up to the next one, so its fills, a
+                // transition or a break belong to it, and bars without chords keep their length ("N"). A gap would
+                // let the prediction run ahead of the song by its length at every fill.
                 var form: [MIDISongImporter.SongLayout.FormSection] = []
-                if let (b, c) = intro { form.append(.init(name: "Intro", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar))) }
-                for r in runs {
+                for (k, r) in runs.enumerated() {
+                    let end = k + 1 < runs.count ? runs[k + 1].start : r.end
                     form.append(.init(name: "Groove \(letters[r.family])", part: r.family,
-                                      chords: chordText(h, from: r.start * beatsPerBar, beats: (r.end - r.start) * beatsPerBar)))
+                                      chords: chordText(h, from: r.start * beatsPerBar, beats: (end - r.start) * beatsPerBar, keepEmpty: true)))
                 }
-                if let (b, c) = ending { form.append(.init(name: "Ending", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar))) }
-                layout.form = form.filter { !$0.chords.isEmpty }
+                if let (b, c) = ending {
+                    form.append(.init(name: "Ending", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
+                }
+                layout.form = form
             }
 
             let summary = Summary(title: title, tempo: tempo, signature: signature, bars: n, parts: layoutParts.count,
@@ -816,7 +826,8 @@ extension MIDISongSplitter {
                                       runs.filter { $0.family == p }.reduce(0) { $0 + $1.end - $1.start } },
                                   fills: fillCount, intro: layout.intro != nil,
                                   transition: layout.transition != nil, ending: layout.outro != nil, bass: !bass.isEmpty,
-                                  percussion: layers, key: key, chords: layout.chords?.count ?? 0)
+                                  percussion: layers, key: key, chords: layout.chords?.count ?? 0,
+                                  formStartTick: barStart(runs.first?.start ?? 0))
             return Result(title: title, artist: artist, files: files, layout: layout, percussionFiles: percFiles,
                           percussion: layers, summary: summary)
         }
@@ -902,13 +913,15 @@ extension MIDISongSplitter {
         }
 
         /// "Am:4 G:4 …" for beats from..<from+beats ("N" = no chord).
-        func chordText(_ h: [Int], from: Int, beats: Int) -> String {
+        /// "Bm:4 F#:2 N:2" for `beats` beats from `from`; "" when there are no chords, unless `keepEmpty` (the form:
+        /// every beat counts).
+        func chordText(_ h: [Int], from: Int, beats: Int, keepEmpty: Bool = false) -> String {
             var out: [(String, Int)] = []
-            for b in from..<min(from + beats, h.count) {
-                let name = h[b] >= 0 ? Analysis.chordName(h[b]) : "N"
+            for b in from..<(from + beats) {
+                let name = h.indices.contains(b) && h[b] >= 0 ? Analysis.chordName(h[b]) : "N"
                 if let last = out.last, last.0 == name { out[out.count - 1].1 += 1 } else { out.append((name, 1)) }
             }
-            if out.allSatisfy({ $0.0 == "N" }) { return "" }
+            if !keepEmpty && out.allSatisfy({ $0.0 == "N" }) { return "" }
             return out.map { "\($0.0):\($0.1)" }.joined(separator: " ")
         }
 

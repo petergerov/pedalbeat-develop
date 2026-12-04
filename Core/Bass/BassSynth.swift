@@ -2,6 +2,10 @@ import Foundation
 
 /// Built-in bass tones (synth kits). Same note stream; pick the character that fits the song.
 public enum BassKit: Int, CaseIterable, Sendable {
+    /// The synthesized basses are off for now (03.12.2026, like the synth drum kits): not in the Bass Kit menu while a
+    /// sampled bass is there (Electric Bass is built in). They still play for a project that has one selected.
+    public static let offered = false
+
     case upright = 0
     case electricBallad
     case acoustic

@@ -20,3 +20,5 @@ __pycache__/
 Extension/Resources/Content/*.pbcp
 # Sampled bass kits — rebuild with build/kitbuilder (see project.yml, Embed Bass Kits)
 Extension/Resources/BassKits/
+# The built-in drum kit (Studio Acoustic, from pedalbeat-data/kits; project.yml "Embed Studio Acoustic Kit").
+Extension/Resources/Kits/

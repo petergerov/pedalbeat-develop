@@ -120,10 +120,11 @@ private struct LiveTopBar: View {
 
     private func leftButtons(text: Bool) -> some View {
         HStack(spacing: 10) {
-            Button { model.liveView = false } label: { TopLabel("Setup", "slider.horizontal.3", text: text) }
-                .buttonStyle(PanelButtonStyle(large: true))
-                .help("Back to Setup: bass, percussion, mix and settings")
-                .accessibilityLabel("Setup")
+            // Lit like Live in Setup: the same switch, this side leaves the stage view.
+            Button { model.liveView = false } label: { TopLabel("Exit Live", "music.mic", text: text) }
+                .buttonStyle(PanelButtonStyle(highlight: true, large: true))
+                .help("Leave the stage view, back to Setup: bass, percussion, mix and settings")
+                .accessibilityLabel("Exit Live")
                 .fixedSize()
             SettingsButtons(model: model, showHelp: $showHelp)
         }

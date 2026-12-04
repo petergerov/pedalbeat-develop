@@ -126,7 +126,7 @@ struct BassSection: View {
                             active: bass.isOn && model.currentSong?.hasBass != false)
             }
             if bass.isOn && expanded {
-                BassLevelRow(bass: bass, engine: model.engine)
+                BassLevelRow(bass: bass, model: model)
                 BassFollowRow(bass: bass)
                 if bass.follow {
                     FollowCheckView(model: model)
@@ -190,7 +190,8 @@ private struct BassHeader: View {
 
 private struct BassLevelRow: View {
     let bass: BassControls
-    let engine: DrumEngine
+    @ObservedObject var model: PedalViewModel
+    private var engine: DrumEngine { model.engine }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -208,7 +209,7 @@ private struct BassLevelRow: View {
             }
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")
-            BassKitMenu(bass: bass)
+            BassKitMenu(bass: bass, model: model)
             BassLineMenu(bass: bass, engine: engine)
             Spacer(minLength: 0)
         }
@@ -613,29 +614,38 @@ private struct PredictionBadge: View {
 
 struct BassKitMenu: View {
     let bass: BassControls
+    @ObservedObject var model: PedalViewModel
 
     var body: some View {
         Menu {
             // Sampled basses (real instruments, with their noises and slides) first; the synth ones after.
             if !bass.sampledKits.isEmpty {
-                Section("Sampled") {
+                Section("Installed") {
                     ForEach(bass.sampledKits, id: \.index) { k in item(k.index, k.name) }
                 }
             }
-            Section("Synthesized") {
-                ForEach(BassKit.allCases, id: \.rawValue) { k in item(k.rawValue, k.name) }
+            KitDownloadSection(model: model, bass: true)
+            // Synthesized basses are off for now (`BassKit.offered`): only while no sampled one is there.
+            if BassKit.offered || bass.sampledKits.isEmpty {
+                Section("Synthesized") {
+                    ForEach(BassKit.allCases, id: \.rawValue) { k in item(k.rawValue, k.name) }
+                }
             }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "music.note")
                 Text(bass.kitName).lineLimit(1)
+                if let p = model.downloadProgress(bass: true) {
+                    Text("\(Int(p * 100)) %").font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
             }
             .menuAccessibility("Bass sound", value: bass.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
         .frame(maxWidth: 220)
-        .help("Bass tone for songs with a bass line. Sampled: real basses with their string noises, staccato and slides.")
+        .help("Bass tone for songs with a bass line: real basses with their string noises, staccato and slides (Get More Basses downloads the others).")
+        .task { await model.loadKitCatalog() }
     }
 
     private func item(_ index: Int, _ name: String) -> some View {

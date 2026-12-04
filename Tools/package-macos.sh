@@ -15,7 +15,8 @@
 #   PedalBeat-bb-Kits-<v>.pkg          (license) the kits decoded from bb drumsets
 #   PedalBeat-Complete-<v>.pkg         all of the above in one installer (each part can be deselected)
 #   PedalBeat-Uninstall-<v>.pkg        removes the app and the installed content (the user's own data optional)
-#   Content/Songs/*.pbcp, Content/Kits/*.pbkit, Content/BassKits/*.pbkit (built into the app as well)
+#   Content/Songs/*.pbcp, Content/Kits/*.pbkit, Content/BassKits/*.pbkit (the app downloads the free kits on
+#                                      demand from the GitHub release, Tools/publish-kits.sh)
 #                                      the same content as plain files (no installer), e.g. to import
 #                                      by hand, copy to an iPad or to another Mac; the same split per edition
 #
@@ -28,6 +29,11 @@
 #   NOTARIZE=1          notarize and staple every installer (needs `xcrun notarytool store-credentials`)
 #   REBUILD_SONGPACK=1  rebuild both song packs first (Tools/build-songpack.sh)
 #   PEDALBEAT_DATA=<path> if pedalbeat-data is not next to this repo
+#   ICLOUD=1 PEDALBEAT_PROFILE_APP=<name> PEDALBEAT_PROFILE_AU=<name>
+#                       the setlists in iCloud on the Mac too (SetlistCloud): adds the iCloud key-value entitlement
+#                       and signs with these Developer ID provisioning profiles (com.pedalbeat.app and
+#                       com.pedalbeat.app.au, iCloud enabled). Without a profile macOS would stop an app that has
+#                       the entitlement, so it is left out by default.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -84,6 +90,16 @@ echo
 echo "==> Edition: ${EDITION}"
 echo "==> Archiving ${SCHEME} (Developer ID)"
 mkdir -p "${BUILD_DIR}" "${COMPONENTS}"
+if [[ "${ICLOUD:-0}" == "1" ]]; then
+  : "${PEDALBEAT_PROFILE_APP:?ICLOUD=1 needs PEDALBEAT_PROFILE_APP (Developer ID profile of com.pedalbeat.app with iCloud)}"
+  : "${PEDALBEAT_PROFILE_AU:?ICLOUD=1 needs PEDALBEAT_PROFILE_AU (Developer ID profile of com.pedalbeat.app.au with iCloud)}"
+  echo "==> iCloud setlists: key-value entitlement, profiles ${PEDALBEAT_PROFILE_APP} / ${PEDALBEAT_PROFILE_AU}"
+  for ent in App/PedalBeat-macOS.entitlements Extension/PedalBeatAU-macOS.entitlements; do
+    /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.ubiquity-kvstore-identifier" "${ent}" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :com.apple.developer.ubiquity-kvstore-identifier string ${TEAM}.com.pedalbeat.app" "${ent}"
+  done
+  trap 'git -C "${ROOT}" checkout -- App/PedalBeat-macOS.entitlements Extension/PedalBeatAU-macOS.entitlements' EXIT
+fi
 
 xcodebuild archive \
   -project PedalBeat.xcodeproj \
@@ -96,6 +112,8 @@ xcodebuild archive \
   CODE_SIGN_IDENTITY="${SIGN_ID}" \
   OTHER_CODE_SIGN_FLAGS="--timestamp" \
   ENABLE_HARDENED_RUNTIME=YES \
+  PEDALBEAT_PROFILE_APP="${PEDALBEAT_PROFILE_APP:-}" \
+  PEDALBEAT_PROFILE_AU="${PEDALBEAT_PROFILE_AU:-}" \
   PEDALBEAT_FREE="${FREE}"
 
 APP="${ARCHIVE}/Products/Applications/${APP_NAME}.app"
@@ -190,8 +208,8 @@ kits_pkg() {   # <id> <source folder> <credits file name>
   fi
   content_pkg "${id}" "${stage}"
 }
-# The sampled bass kits are built into the plug-in (both editions, all CC0); as plain files too, e.g. for an
-# iPad or another Mac (import them like a drum kit).
+# The sampled bass kits (all CC0) are not in the app: it downloads them on demand (Tools/publish-kits.sh). As plain
+# files here too, e.g. for an iPad or a Mac without internet (import them like a drum kit).
 if compgen -G "${ROOT}/Extension/Resources/BassKits/*.pbkit" >/dev/null; then
   mkdir -p "${BUILD_DIR}/Content/BassKits"
   cp "${ROOT}/Extension/Resources/BassKits/"*.pbkit "${BUILD_DIR}/Content/BassKits/"

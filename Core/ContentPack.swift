@@ -84,9 +84,9 @@ public enum ContentPack {
 
     static let magic: [UInt8] = Array("PBCP".utf8)
     /// 2: one bass line per fill. 3: each song's chord profile (`SongData.chordProfile`).
-    /// 4: each bass note's scale (`BassScale`). 5: each part's chord progression (`PartData.chords`).
-    /// 6: each song's form (`SongData.form`).
-    static let version: UInt32 = 6
+    /// 4: each bass note's scale (dropped in 7). 5: each part's chord progression (`PartData.chords`).
+    /// 6: each song's form (`SongData.form`). 7: each bass note's chord (`BassChord`) instead of its scale.
+    static let version: UInt32 = 7
 
     // MARK: Encoding
 
@@ -267,7 +267,7 @@ public enum ContentPack {
             guard let b else { i32(0); return }
             i32(Int32(max(b.length, 1)))
             u32(UInt32(b.events.count))
-            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks); u8(e.scale.rawValue) }
+            for e in b.events { i32(e.tick); u8(e.note); u8(e.velocity); i32(e.durationTicks); u8(BassChord.code(e.chord)) }
         }
     }
 
@@ -322,7 +322,7 @@ public enum ContentPack {
             events.reserveCapacity(n)
             for _ in 0..<n {
                 var e = BassEvent(tick: try i32(), note: try u8(), velocity: try u8(), durationTicks: try i32())
-                if version >= 4 { e.scale = BassScale(rawValue: try u8()) ?? .unknown }
+                if version >= 7 { e.chord = BassChord(code: try u8()) } else if version >= 4 { _ = try u8() }  // 4…6: a scale
                 events.append(e)
             }
             return BassPattern(events: events, length: length)

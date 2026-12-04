@@ -93,7 +93,6 @@ struct MIDISettingsView: View {
     @StateObject private var midi: MIDISettingsModel
     @ObservedObject private var devices = MIDIDevices.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var showingProgramChangeInfo = false
     @State private var showingBluetooth = false
     @ObservedObject private var model: PedalViewModel
 
@@ -115,21 +114,9 @@ struct MIDISettingsView: View {
 
                 Section {
                     ForEach(MIDIAction.allCases) { actionRow($0) }
-                    Toggle(isOn: $midi.mappings.programChangeSelectsSong) {
-                        HStack(spacing: 6) {
-                            Text("Program Change Selects Song")
-                            Button { showingProgramChangeInfo = true } label: { Image(systemName: "info.circle") }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("About Program Change Selects Song")
-                                .popover(isPresented: $showingProgramChangeInfo) {
-                                    ProgramChangeInfo().presentationCompactAdaptation(.popover)
-                                }
-                        }
-                    }
+                    Toggle("Program Change Selects Song", isOn: $midi.mappings.programChangeSelectsSong)
                 } header: {
-                    Text("Pedal & MIDI Control")
-                } footer: {
-                    Text("Tap Learn, then press the pedal, key or button you want to use: a Note, Control Change or Program Change on any channel. That press only makes the assignment; it doesn't trigger anything. A note you assign no longer plays its drum. Swipe a row to clear it (right-click on a Mac).")
+                    SettingsHeader("Pedal & MIDI Control", help: .settingsControl)
                 }
 
                 Section {
@@ -138,11 +125,7 @@ struct MIDISettingsView: View {
                         ForEach(MIDIMappings.chordChannels, id: \.self) { Text("Channel \(Int($0) + 1)").tag(UInt8?.some($0)) }
                     }
                 } header: {
-                    Text("Keyboard Chords (Bass Follow)")
-                } footer: {
-                    Text(midi.mappings.chordChannel == nil
-                         ? "Chords played on a keyboard (or MIDI guitar) move the bass with Bass Follow. Set your keyboard's channel so only it counts."
-                         : "Only this channel gives Bass Follow its chords. Everything on it is the keyboard's: its notes don't play drums or press actions, its Program Changes (sound changes) don't select songs.")
+                    SettingsHeader("Keyboard Chords (Bass Follow)", help: .settingsChords)
                 }
 
                 Section {
@@ -158,9 +141,7 @@ struct MIDISettingsView: View {
                     #endif
                     LabeledContent("Last Received", value: midi.lastMessage ?? "Nothing yet")
                 } header: {
-                    Text("Devices")
-                } footer: {
-                    Text("PedalBeat responds to the MIDI that reaches the plugin. In Loopy Pro, AUM or a DAW, route your controller to PedalBeat; the PedalBeat app listens to every device.")
+                    SettingsHeader("Devices", help: .settingsDevices)
                 }
 
                 MIDIOutSection(model: model)
@@ -168,8 +149,6 @@ struct MIDISettingsView: View {
                 Section {
                     Button("Reset to Defaults") { midi.resetToDefaults() }
                         .disabled(midi.mappings == .default)
-                } footer: {
-                    Text("Notes 0–9, as listed in Help.")
                 }
             }
             .formStyle(.grouped)
@@ -212,24 +191,6 @@ struct MIDISettingsView: View {
     }
 }
 
-/// What Program Change Selects Song is for, behind the ⓘ next to the switch.
-private struct ProgramChangeInfo: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Program Change Selects Song").font(.headline)
-                Text("Jump straight to a song: Program Change 0 selects the first song in PedalBeat's list, 1 the second, and so on. With a setlist on (Setlist in the song list), they select the setlist's songs, each at its tempo. While a song plays, the new one takes over at the next bar.")
-                Text("Turn it off if your controller or Loopy Pro sends Program Changes for something else, such as plugin presets — otherwise songs change unexpectedly. A Program Change you assign to an action with Learn always does that action.")
-                Text("Many devices count from 1: their \"Program 1\" arrives as Program Change 0. Last Received shows what really arrives.")
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .padding()
-        }
-        .frame(idealWidth: 340, idealHeight: 380)
-    }
-}
-
 #if os(iOS)
 /// The system screen for pairing Bluetooth LE MIDI devices.
 private struct BluetoothMIDISheet: View {
@@ -269,9 +230,7 @@ private struct HostSection: View {
                 model.set(.followTransport, $0 ? 1 : 0)
             }))
         } header: {
-            Text("Host")
-        } footer: {
-            Text("Sync Tempo to Host: PedalBeat plays at the project tempo of Loopy Pro, AUM or the DAW; off, it plays each song's own tempo (and can send MIDI Clock Out, below). Start / Stop with Host: the host's transport starts and stops PedalBeat. Kept with the project.")
+            SettingsHeader("Host", help: .settingsHost)
         }
     }
 }
@@ -309,9 +268,7 @@ private struct MIDIOutSection: View {
                 }
             }
         } header: {
-            Text("MIDI Out")
-        } footer: {
-            Text("PedalBeat's MIDI out sends every drum hit (GM notes) and the bass line, to play another drum plugin or your own bass synth. In the host, route PedalBeat's MIDI out to that instrument. Mute Drum Sound silences PedalBeat's drums and percussion but keeps their notes; the bass has its own Mute. MIDI Clock Out drives an app that follows it (Loopy Pro: PedalBeat as its clock source); with Clock Also While Stopped it gets a song's tempo as soon as you load the song, and Start / Stop only with the pedal. These settings are kept with the project.")
+            SettingsHeader("MIDI Out", help: .settingsMIDIOut)
         }
     }
 
@@ -321,4 +278,60 @@ private struct MIDIOutSection: View {
             ForEach(1...DrumEngine.midiChannelMax, id: \.self) { Text("Channel \($0)").tag($0) }
         }
     }
+}
+
+/// A Settings section's title with its "?" at the right end: the long explanations live there.
+private struct SettingsHeader: View {
+    let title: String
+    let help: CardHelp
+
+    init(_ title: String, help: CardHelp) {
+        self.title = title
+        self.help = help
+    }
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            CardHelpButton(topic: title) { CardHelpText(help: help) }
+                .textCase(nil)
+        }
+    }
+}
+
+extension CardHelp {
+    static let settingsHost = CardHelp(title: "Host", items: [
+        ("Sync Tempo to Host", "PedalBeat plays at the project tempo of Loopy Pro, AUM or the DAW. Off, it plays each song's own tempo (and can send MIDI Clock Out)."),
+        ("Start / Stop with Host", "The host's transport starts and stops PedalBeat."),
+        ("Kept", "Both are kept with the project."),
+    ])
+
+    static let settingsControl = CardHelp(title: "Pedal & MIDI Control", items: [
+        ("Learn", "Tap **Learn**, then press the pedal, key or button you want to use: a Note, Control Change or Program Change on any channel. That press only makes the assignment; it doesn't trigger anything."),
+        ("Notes", "A note you assign no longer plays its drum."),
+        ("Clear", "Swipe a row to clear it (right-click on a Mac). **Reset to Defaults** brings back notes 0–9, as listed in Help."),
+        ("Program Change Selects Song", "Program Change 0 selects the first song in PedalBeat's list, 1 the second, and so on. With a setlist on, they select the setlist's songs, each at its tempo. While a song plays, the new one takes over at the next bar."),
+        ("When to turn it off", "If your controller or Loopy Pro sends Program Changes for something else, such as plugin presets: otherwise songs change unexpectedly. A Program Change you assign with Learn always does its action."),
+        ("Counting from 1", "Many devices count from 1: their \"Program 1\" arrives as Program Change 0. **Last Received** (Devices) shows what really arrives."),
+    ])
+
+    static let settingsChords = CardHelp(title: "Keyboard Chords", items: [
+        ("Chords", "Chords played on a keyboard (or MIDI guitar) move the bass with Bass Follow."),
+        ("All but 10", "Every channel except the drums' channel 10 counts."),
+        ("One channel", "Set your keyboard's channel so only it counts. Everything on that channel is the keyboard's: its notes don't play drums or press actions, its Program Changes (sound changes) don't select songs."),
+    ])
+
+    static let settingsDevices = CardHelp(title: "Devices", items: [
+        ("Which MIDI", "PedalBeat responds to the MIDI that reaches the plugin. In Loopy Pro, AUM or a DAW, route your controller to PedalBeat; the PedalBeat app listens to every device."),
+        ("Last Received", "The last message that arrived: shows what a pedal or key really sends."),
+    ])
+
+    static let settingsMIDIOut = CardHelp(title: "MIDI Out", items: [
+        ("Drums and Bass", "Every drum hit (General MIDI notes) and the bass line go out on these channels, to play another drum plugin or your own bass synth. In the host, route PedalBeat's MIDI out to that instrument."),
+        ("Mute Drum Sound", "Silences PedalBeat's drums and percussion but keeps their notes; the bass has its own Mute."),
+        ("MIDI Clock Out", "Drives an app that follows it (Loopy Pro: PedalBeat as its clock source)."),
+        ("Clock Also While Stopped", "The app gets a song's tempo as soon as you load the song; Start / Stop only with the pedal."),
+        ("Kept", "These settings are kept with the project."),
+    ])
 }

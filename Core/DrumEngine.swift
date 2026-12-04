@@ -413,6 +413,13 @@ public final class DrumEngine: @unchecked Sendable {
     /// Which MIDI messages press which pedal actions (MIDI Settings). Any thread; applies to the next message.
     public func setMIDIMappings(_ mappings: MIDIMappings) { midiControl.update(mappings) }
 
+    /// Plays one drum now, like a MIDI note (the Kit Editor's audition). Any thread.
+    public func audition(_ drum: Drum, velocity: Float = 0.8) {
+        sequencerLock.lock()
+        sequencer.playDrum(drum.rawValue, velocity: velocity, offset: 0)
+        sequencerLock.unlock()
+    }
+
     /// Auditions a stored pattern with the current kit and tempo (stops pedal playback),
     /// with a stored bass line along when `bass` >= 0 and the bass is on.
     public func preview(pattern: Int32, loop: Bool, bass: Int32 = -1) {

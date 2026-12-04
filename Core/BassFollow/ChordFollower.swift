@@ -286,22 +286,25 @@ final class ChordFollower: @unchecked Sendable {
         intervals.reduce(0) { $0 + (pc[(root + $1) % 12] > 0 ? 1 : 0) }
     }
 
-    /// A written bass note moved to the applied chord, keeping its scale degree (`BassScale`). Bass lines
-    /// are written chord-relative on the song root (laneextract), so the interval to `songRoot` is the
-    /// note's interval in its own chord.
-    func followed(_ note: UInt8, scale: BassScale = .unknown) -> UInt8 {
-        let n = Int(Self.transpose(note, by: transpose))
-        guard enabled, let c = applied else { return UInt8(n) }
-        let iv = ((Int(note) - songRoot) % 12 + 12) % 12
+    /// A bass note moved from the chord it was played over (`BassChord`; nil: written on `songRoot`) to the
+    /// applied chord, by the nearest way (−5…+6), keeping its degree in the chord's scale. Off, or before a chord
+    /// was applied: as written.
+    func followed(_ note: UInt8, chord written: BassChord? = nil) -> UInt8 {
+        guard enabled, let c = applied else { return note }
+        let from = written.map { Int($0.root) } ?? songRoot
+        var up = ((c.root - from) % 12 + 12) % 12
+        if up > 6 { up -= 12 }
+        let n = Int(Self.transpose(note, by: up))
+        let iv = ((Int(note) - from) % 12 + 12) % 12
         var shift = 0
-        switch scale {
-        case .major where c.minor:       // → Dorian: ♭3 and ♭7, the 6 stays
+        switch written?.quality {
+        case .major? where c.minor:      // → Dorian: ♭3 and ♭7, the 6 stays
             if iv == 4 || iv == 11 { shift = -1 }
-        case .minor where !c.minor:      // → Mixolydian: 3 and 6, the ♭7 stays
+        case .minor? where !c.minor:     // → Mixolydian: 3 and 6, the ♭7 stays
             if iv == 3 || iv == 8 { shift = 1 }
-        case .unknown where c.minor:     // own lines: only the major third (a minor third may be a blue note)
-            if iv == 4 { shift = -1 }
-        default: break                   // same quality, or chromatic: as written
+        case .power?, nil:               // no third known: only a major third (a minor third may be a blue note)
+            if c.minor && iv == 4 { shift = -1 }
+        default: break                   // same quality: as written
         }
         return UInt8(min(max(n + shift, 0), 127))
     }

@@ -28,8 +28,10 @@ public struct KitManifest: Codable, Sendable {
         /// Sustained sweep: regions are long continuous recordings played from a random
         /// point until the next sweep (crossfaded) or two beats, then released.
         public var sweep: Bool?
-        public init(volume: Float = 1, pan: Float = 0, layers: [Layer], sweep: Bool? = nil) {
-            self.volume = volume; self.pan = pan; self.layers = layers; self.sweep = sweep
+        /// Tuning in semitones (−12…+12; nil = as recorded): played faster or slower (Kit Editor).
+        public var pitch: Float?
+        public init(volume: Float = 1, pan: Float = 0, layers: [Layer], sweep: Bool? = nil, pitch: Float? = nil) {
+            self.volume = volume; self.pan = pan; self.layers = layers; self.sweep = sweep; self.pitch = pitch
         }
     }
 
@@ -199,7 +201,11 @@ public enum KitFile {
 
 struct SRegion { var start: Int; var length: Int; var gain: Float }
 struct SLayer { var hiVel: Float; var first: Int; var count: Int }
-struct SDrum { var firstLayer: Int; var layerCount: Int; var gainL: Float; var gainR: Float; var sweep = false }
+struct SDrum {
+    var firstLayer: Int; var layerCount: Int; var gainL: Float; var gainR: Float; var sweep = false
+    /// Playback speed from the drum's tuning (`DrumMap.pitch`): 2^(semitones / 12).
+    var rate: Double = 1
+}
 
 /// Plain struct of raw pointers so the audio thread can use it without retain/release.
 struct SampleKitRaw {
@@ -224,10 +230,25 @@ public final class LoadedSampleKit: @unchecked Sendable {
     var bits: Int { Int(bitPattern: raw) }
     public var memoryBytes: Int { audio.count * 2 }
 
-    public init(url: URL) throws {
+    public convenience init(url: URL) throws {
         let m = try KitFile.readManifest(url: url)
+        try self.init(manifest: m, audio: KitFile.readAudio(url: url, manifest: m))
+    }
+
+    /// A kit in memory (the Kit Editor's preview): `audio` is interleaved stereo at `manifest.sampleRate`.
+    public convenience init(manifest m: KitManifest, audio samples: [Int16]) throws {
+        var m = m
+        m.frames = samples.count / 2
+        let buf = UnsafeMutableBufferPointer<Int16>.allocate(capacity: max(samples.count, 2))
+        buf.initialize(repeating: 0)
+        _ = buf.initialize(from: samples)
+        try self.init(manifest: m, audio: buf)
+    }
+
+    /// Takes `audio` over (deallocated with the kit, or here when the manifest has nothing playable).
+    private init(manifest m: KitManifest, audio: UnsafeMutableBufferPointer<Int16>) throws {
         manifest = m
-        audio = try KitFile.readAudio(url: url, manifest: m)
+        self.audio = audio
 
         var drums = [SDrum](repeating: SDrum(firstLayer: 0, layerCount: 0, gainL: 0, gainR: 0), count: Drum.count)
         var layers: [SLayer] = []
@@ -243,7 +264,7 @@ public final class LoadedSampleKit: @unchecked Sendable {
             let pan = min(max(map.pan, -1), 1)
             return SDrum(firstLayer: first, layerCount: layers.count - first,
                          gainL: map.volume * min(1, 1 - pan), gainR: map.volume * min(1, 1 + pan),
-                         sweep: map.sweep ?? false)
+                         sweep: map.sweep ?? false, rate: pow(2, Double(min(max(map.pitch ?? 0, -24), 24)) / 12))
         }
         for d in Drum.allCases {
             if let map = m.drums[d.key] { drums[d.rawValue] = add(map) }
@@ -476,7 +497,7 @@ final class Sampler {
         nv.width = min(max(width, 0), 2)
         nv.start = region.start
         nv.length = region.length
-        nv.step = k.sampleRate / outRate
+        nv.step = k.sampleRate / outRate * d.rate
         let g = region.gain * dyn * (1.0 / 32768.0)
         let p = min(max(pan, -1), 1)
         nv.gL = g * d.gainL * min(1, 1 - p)
@@ -501,7 +522,7 @@ final class Sampler {
         }
         if slot < 0 { slot = oldest }
 
-        let step = k.sampleRate / outRate
+        let step = k.sampleRate / outRate * d.rate
         let hold = max(Int(2 * beatFrames), Int(0.1 * outRate))
         let release = 0.18 * outRate
         let needed = Int((Double(hold) + release + Double(xfade)) * step) + 4
@@ -548,9 +569,9 @@ final class Sampler {
             var i = 0
             let last = Double(v.length - 2)
             let mg = mixGain[min(max(v.drum, 0), Drum.count - 1)]
-            let bus = multi ? MixBus.forDrumIndex(v.drum).rawValue : 0
             // A channel on its own output plays only there; the rest only in the main mix.
-            let own = multi && bus > 0 && bus < busCount && (ownMask >> bus) & 1 == 1
+            let bus = multi ? MixBus.route(v.drum, ownMask: ownMask, busCount: busCount) : 0
+            let own = bus > 0
             let outL = own ? busesL![bus] : left, outR = own ? busesR![bus] : right
             while i < frames {
                 if v.chokeAt >= 0 {
@@ -714,6 +735,31 @@ public final class KitManager: @unchecked Sendable {
         }
         list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         lock.withLock { installed = Array(list.prefix(KitManager.maxKits - Kits.all.count)) }
+    }
+
+    // MARK: Kit Editor
+
+    /// The file of an installed kit (the Kit Editor reads its samples).
+    public func url(forID id: String) -> URL? { kits.first { $0.id == id }?.url }
+
+    /// Plays `kit` as the drum kit (the Kit Editor's preview) until a kit is selected again.
+    public func previewDrumKit(_ kit: LoadedSampleKit) {
+        guard let engine else { return }
+        reclaim()
+        lock.withLock { loadingID = nil }
+        publish(kit, engine: engine)
+    }
+
+    /// Saves a kit made in the Kit Editor with the user's kits (replacing one of the same id). Returns its index.
+    @discardableResult
+    public func saveKit(manifest: KitManifest, audio: [Int16]) throws -> Int {
+        let safe = manifest.id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
+        guard !safe.isEmpty else { throw KitFileError.badManifest("missing kit id") }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try KitFile.write(url: directory.appendingPathComponent("\(safe).pbkit"), manifest: manifest, audio: audio)
+        rescan()
+        onChange?()
+        return index(forID: manifest.id) ?? 0
     }
 
     /// Copies a kit file into the library (replacing a kit with the same id). Returns its index.
@@ -942,10 +988,10 @@ public final class KitManager: @unchecked Sendable {
 
     // MARK: Bass kits
 
-    /// Adds the kits in `BassKits/` of the bundles' resources (read-only, listed after installed kits of the
-    /// same id), e.g. the sampled bass kits built into the plug-in.
+    /// Adds the kits in `Kits/` and `BassKits/` of the bundles' resources (read-only, listed after installed kits of
+    /// the same id): the drum kit and the bass kit built into the plug-in (Studio Acoustic, Electric Bass).
     public func addBundledKits(from bundles: [Bundle]) {
-        let dirs = bundles.compactMap { $0.resourceURL?.appendingPathComponent("BassKits", isDirectory: true) }
+        let dirs = bundles.flatMap { b in ["Kits", "BassKits"].compactMap { b.resourceURL?.appendingPathComponent($0, isDirectory: true) } }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
         lock.withLock { bundledDirectories = dirs.filter { !bundledDirectories.contains($0) } + bundledDirectories }
         rescan()

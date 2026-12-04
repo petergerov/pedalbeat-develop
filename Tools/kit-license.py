@@ -4,10 +4,13 @@
     python3 -I Tools/kit-license.py free <kit.pbkit>...      prints the kits that are free to ship
     python3 -I Tools/kit-license.py nonfree <kit.pbkit>...   prints the others (exit 1 if there are any)
     python3 -I Tools/kit-license.py credits <kit.pbkit>...   writes a Markdown credits table to stdout
+    python3 -I Tools/kit-license.py catalog <kit.pbkit>...   writes the download catalog (JSON) to stdout:
+        the free drum and bass kits with size and SHA-256, for the app's Download sections (publish-kits.sh)
 
 Free to ship: CC0 1.0 and CC BY 4.0 (with the attribution that is in each kit). Everything else
 (e.g. "Proprietary — for personal use", "WP proprietary + …") is not. See docs/rights.md.
 """
+import hashlib
 import json
 import os
 import struct
@@ -38,7 +41,7 @@ def is_free(m):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("free", "nonfree", "credits"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("free", "nonfree", "credits", "catalog"):
         sys.exit(__doc__)
     mode, paths = sys.argv[1], sys.argv[2:]
     kits = [(p, manifest(p)) for p in paths]
@@ -51,6 +54,26 @@ def main():
         for p in bad:
             print(p)
         sys.exit(1 if bad else 0)
+    elif mode == "catalog":
+        items = []
+        for p, m in kits:
+            category = (m or {}).get("category", "")
+            # Only free kits; layer and shaker kits are built into the plug-in already.
+            if not is_free(m) or category in ("layer", "shaker"):
+                continue
+            digest = hashlib.sha256()
+            with open(p, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(chunk)
+            items.append({
+                "id": m["id"], "name": m.get("name", m["id"]),
+                "kind": "bass" if category == "bass" else "drums",
+                "file": os.path.basename(p), "bytes": os.path.getsize(p), "sha256": digest.hexdigest(),
+                "license": m.get("license", ""), "author": m.get("author", ""),
+            })
+        items.sort(key=lambda i: (i["kind"], i["name"].lower()))
+        json.dump({"format": 1, "kits": items}, sys.stdout, indent=1, ensure_ascii=False)
+        print()
     else:
         print("# PedalBeat Kits: credits and licenses\n")
         print("Each kit was rendered from the library named below (one-shot samples, the library's default")

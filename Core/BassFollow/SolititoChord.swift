@@ -157,12 +157,62 @@ private final class SolititoShared: @unchecked Sendable {
 }
 
 /// Everything that is not realtime-safe: model, resampler, features, inference.
+/// The Solitito model's files (31 MB) aren't built into the app: they are downloaded the first time the Solitito
+/// Guitar profile is used (`onMissing`, set by the plug-in: the GitHub release of the kits, `catalog.json`
+/// "models"), into `directory`. The worker loads them from there and tries again when `didInstall` is called.
+public enum SolititoModel {
+    public static let files = ["best_model_v2_take6_chords.onnx", "dsp_weights.json"]
+
+    /// Where downloaded files go (the app's or plug-in's Application Support).
+    public static var directory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PedalBeat/Models/Solitito", isDirectory: true)
+    }
+
+    /// Called on the model's worker thread when the files are missing (once per process).
+    nonisolated(unsafe) public static var onMissing: (() -> Void)?
+
+    /// The files are in place (downloaded or installed): workers that found them missing load them now.
+    public static func didInstall() { revision.wrappingAdd(1, ordering: .releasing) }
+
+    static let revision = Atomic<Int>(0)
+    private static let asked = Atomic<Bool>(false)
+
+    static func missing() {
+        if asked.compareExchange(expected: false, desired: true, ordering: .acquiringAndReleasing).exchanged {
+            onMissing?()
+        }
+    }
+
+    /// A file of the model: built in (older builds, tools), downloaded, or the repo's copy (development).
+    static func url(_ name: String) -> URL? {
+        let base = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        for b in ResourceBundles.all(SolititoWorker.self) {
+            if let u = b.url(forResource: base, withExtension: ext.isEmpty ? nil : ext) { return u }
+            if let u = b.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Solitito") { return u }
+        }
+        let downloaded = directory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: downloaded.path) { return downloaded }
+        let candidates = [
+            URL(fileURLWithPath: "ThirdParty/Solitito/\(name)"),
+            URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("ThirdParty/Solitito/\(name)"),
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    public static var isAvailable: Bool { files.allSatisfy { url($0) != nil } }
+}
+
 private final class SolititoWorker: @unchecked Sendable {
     typealias E = SolititoChordEngine
     private static let chunk = 4096
 
     private let shared: SolititoShared
     private var session: OpaquePointer? // SolititoORTSession*
+    /// `SolititoModel.revision` at the last load: a newer one (the files arrived) loads again.
+    private var loadedRevision = 0
 
     // Host rate → 16 kHz
     private var converter: AVAudioConverter?
@@ -231,13 +281,19 @@ private final class SolititoWorker: @unchecked Sendable {
         switch shared.state.load(ordering: .acquiring) {
         case SolititoShared.wanted:
             shared.state.store(SolititoShared.loading, ordering: .relaxed)
+            loadedRevision = SolititoModel.revision.load(ordering: .acquiring)
             let ok = loadResources()
+            if !ok, !SolititoModel.isAvailable { SolititoModel.missing() }
             // Start reading at the current write position once the audio thread feeds the ring.
             lastGeneration = -1
             shared.state.store(ok ? SolititoShared.ready : SolititoShared.unavailable, ordering: .releasing)
             return ok
         case SolititoShared.ready:
             return drain()
+        case SolititoShared.unavailable where SolititoModel.revision.load(ordering: .acquiring) != loadedRevision:
+            // The model was downloaded since: load it.
+            shared.state.store(SolititoShared.wanted, ordering: .releasing)
+            return true
         default:
             return false
         }
@@ -347,30 +403,13 @@ private final class SolititoWorker: @unchecked Sendable {
     // MARK: - Load
 
     private func loadResources() -> Bool {
-        guard let dspURL = Self.resourceURL("dsp_weights.json"),
-              let modelURL = Self.resourceURL("best_model_v2_take6_chords.onnx") else {
+        guard let dspURL = SolititoModel.url("dsp_weights.json"),
+              let modelURL = SolititoModel.url("best_model_v2_take6_chords.onnx") else {
             return false
         }
         guard loadDSP(dspURL) else { return false }
         session = solitito_ort_create(modelURL.path)
         return session != nil
-    }
-
-    private static func resourceURL(_ name: String) -> URL? {
-        let bundles = ResourceBundles.all(SolititoWorker.self)
-        let base = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
-        for b in bundles {
-            if let u = b.url(forResource: base, withExtension: ext.isEmpty ? nil : ext) { return u }
-            if let u = b.url(forResource: base, withExtension: ext.isEmpty ? nil : ext, subdirectory: "Solitito") { return u }
-        }
-        // Dev fallback: repo ThirdParty path
-        let candidates = [
-            URL(fileURLWithPath: "ThirdParty/Solitito/\(name)"),
-            URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("ThirdParty/Solitito/\(name)"),
-        ]
-        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private func loadDSP(_ url: URL) -> Bool {

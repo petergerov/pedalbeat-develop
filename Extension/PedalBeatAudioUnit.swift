@@ -92,6 +92,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public let kits: KitManager
     /// The user's setlists (shared by the app and every host), next to the user library.
     public let setlists = SetlistStore(url: PedalBeatAudioUnit.libraryFolder.appendingPathComponent("setlists.json"))
+    /// The setlists in iCloud too, the same on every device (`SetlistCloud`).
+    private lazy var setlistCloud = SetlistCloud(store: setlists)
     /// The setlist Next / Previous Song follow (nil = the library order). Kept with the project; a new
     /// instance starts with the one used last.
     public var activeSetlistID: UUID? = PedalBeatAudioUnit.lastActiveSetlist {
@@ -211,7 +213,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         library = SongLibrary(store: engine.store)
         kits = KitManager(engine: engine, installedDirectory: InstalledContent.kitsFolder)
         kits.ensureBundledLayerKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
-        // The sampled bass kits built into the plug-in (BassKits/).
+        // The Solitito chord model is downloaded when the Solitito Guitar profile first needs it.
+        SolititoModel.onMissing = { SolititoDownload.start() }
+        // The sampled drum and bass kit built into the plug-in (Kits/, BassKits/).
         kits.addBundledKits(from: ResourceBundles.all(PedalBeatAudioUnit.self))
         // Songs that ship with PedalBeat (iOS: MIDI Songs and bb Songs built in) or were installed with it
         // (macOS: the MIDI Songs and bb Songs installers); before the user library so edited copies replace them.
@@ -269,6 +273,17 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                                                name: MIDIMappings.didChange, object: nil)
         if setlists.setlist(id: activeSetlistID) == nil { activeSetlistID = nil }
         applySetlist()
+        // Setlists from another device: the shown ones and the one playing follow; changes here go to iCloud.
+        setlists.onChange = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.setlists.setlist(id: self.activeSetlistID) == nil { self.activeSetlistID = nil }
+                self.applySetlist()
+                self.onViewStateChange?()
+            }
+        }
+        setlists.onLocalChange = { [weak self] in self?.setlistCloud.localChange() }
+        setlistCloud.start()
     }
 
     // MARK: Setlist
@@ -666,6 +681,25 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public var liveView = false {
         didSet { if liveView != oldValue { onViewStateChange?() } }
     }
+    /// The standalone PedalBeat app hosts this instance: it has an audio mixer of its own, which the UI's Audio
+    /// Mixer button opens (`openHostMixer`). Set by the app over `PedalBeatHostChannel`.
+    public var hostHasMixer = false {
+        didSet { if hostHasMixer != oldValue { onViewStateChange?() } }
+    }
+
+    /// The channel the standalone app talks over (`AUMessageChannel`, also out of process).
+    public static let hostChannelName = "com.pedalbeat.host"
+    private lazy var hostChannel = PedalBeatHostChannel(au: self)
+
+    public override func messageChannel(for channelName: String) -> AUMessageChannel {
+        channelName == Self.hostChannelName ? hostChannel : super.messageChannel(for: channelName)
+    }
+
+    /// Asks the standalone app to show its audio mixer.
+    public func openHostMixer() {
+        _ = hostChannel.callHostBlock?(["openAudioMixer": true])
+    }
+
     /// Setup's open tab (the UI's `SetupTab` raw value). Kept with the project.
     public var setupTab = 0 {
         didSet { if setupTab != oldValue { onViewStateChange?() } }
@@ -887,5 +921,21 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             return noErr
         }
+    }
+}
+
+/// The standalone app's line to PedalBeat: the app says it has a mixer ("standaloneMixer"), PedalBeat asks it to open
+/// it ("openAudioMixer", through `callHostBlock`).
+final class PedalBeatHostChannel: NSObject, AUMessageChannel {
+    weak var au: PedalBeatAudioUnit?
+    var callHostBlock: CallHostBlock?
+
+    init(au: PedalBeatAudioUnit) { self.au = au }
+
+    func callAudioUnit(_ message: [AnyHashable: Any]) -> [AnyHashable: Any] {
+        if message["standaloneMixer"] as? Bool == true {
+            DispatchQueue.main.async { [weak au] in au?.hostHasMixer = true }
+        }
+        return ["ok": true]
     }
 }

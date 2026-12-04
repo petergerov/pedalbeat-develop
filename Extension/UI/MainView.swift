@@ -81,7 +81,17 @@ struct MainView: View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
             Group {
-                if geo.size.height < MiniView.maxHeight {
+                if let editor = model.kitEditor {
+                    // The Kit Editor too takes PedalBeat's place in the window; Back returns.
+                    KitEditorView(editor: editor, model: model)
+                        .padding(-12)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if let mixer = model.songMixer {
+                    // Mix Song takes PedalBeat's place in the window, like the app's Audio Mixer; Back returns.
+                    SongMixerView(mixer: mixer, model: model)
+                        .padding(-12)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if geo.size.height < MiniView.maxHeight {
                     MiniView(model: model)
                 } else if model.liveView {
                     LiveView(model: model, compact: compact, showHelp: $showHelp)
@@ -96,7 +106,12 @@ struct MainView: View {
                 }
             }
             .padding(12)
+            .animation(.easeInOut(duration: 0.2), value: model.songMixer?.id)
+            .animation(.easeInOut(duration: 0.2), value: model.kitEditor?.id)
         }
+        // The on-screen keyboard mustn't change the layout: on an iPad in landscape it left less than MiniView's
+        // height, MiniView replaced the song list, and the New Setlist dialog typed into went with it.
+        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .bottomTrailing) {
             Text(BuildInfo.label)
                 .font(.system(size: 9, design: .monospaced))
@@ -125,7 +140,37 @@ struct MainView: View {
         .sheet(isPresented: $model.showKitManager) { KitManagerView(model: model) }
         .sheet(isPresented: $model.showMIDISettings) { MIDISettingsView(model: model) }
         .sheet(item: $model.songEditor) { SongEditorView(editor: $0, model: model) }
-        .sheet(item: $model.songMixer) { SongMixerView(mixer: $0, model: model) }
+        .task {
+            // PEDALBEAT_OPEN_SONG_MIXER=1 (environment, plug-in in the app's process) opens Mix Song, for tests.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_SONG_MIXER"] != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if let s = model.currentSong { model.mixSong(s) }
+        }
+        .task {
+            // PEDALBEAT_SHOW=live / bass / play, combined with commas (environment, plug-in in the app's process): the Live view and / or
+            // a running beat after launch, for screenshots.
+            guard let show = ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"] else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if show.contains("live") { model.liveView = true }
+            if show.contains("bass") { model.set(.bassOn, 1); model.set(.bassFollow, 1); model.pullParameters(); model.setupTab = .bass }
+            if show.contains("play") { model.engine.send(.start) }
+        }
+        .task {
+            // PEDALBEAT_OPEN_KIT_EDITOR=1 (environment, plug-in in the app's process) opens the Kit Editor, for tests.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_KIT_EDITOR"] != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            model.editKit()
+        }
+        .task {
+            // PEDALBEAT_TEST_DOWNLOAD=<kit id>[,<kit id>…] downloads those kits after launch, for tests.
+            guard let ids = ProcessInfo.processInfo.environment["PEDALBEAT_TEST_DOWNLOAD"] else { return }
+            try? await Task.sleep(for: .seconds(3))
+            await model.loadKitCatalog()
+            for id in ids.split(separator: ",") {
+                if id == "solitito" { SolititoDownload.start() }   // the chord model (SolititoModel)
+                if let item = model.kitCatalog.first(where: { $0.id == id }) { model.downloadKit(item) }
+            }
+        }
         .alert(model.importMessage ?? "", isPresented: Binding(get: { model.importMessage != nil },
                                                                set: { if !$0 { model.importMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -855,33 +900,46 @@ struct KitMenu: View {
                     ForEach(0..<Kits.all.count, id: \.self) { i in kitButton(i, Kits.names[i]) }
                 }
             }
-            if !drumKits.isEmpty {
-                Section("Sampled") {
-                    ForEach(drumKits, id: \.id) { k in
-                        if let idx = model.sampleKits.firstIndex(where: { $0.id == k.id }) {
-                            kitButton(Kits.all.count + idx, k.name)
-                        }
-                    }
+            // Your own kits (made in the Kit Editor) first, then the ones on this device (built in, downloaded,
+            // installed or imported), then the ones to download.
+            let own = drumKits.filter(\.isOwnKit)
+            let installed = drumKits.filter { !$0.isOwnKit }
+            if !own.isEmpty {
+                Section("My Kits") {
+                    ForEach(own, id: \.id) { k in sampledButton(k) }
                 }
             }
+            if !installed.isEmpty {
+                Section("Installed") {
+                    ForEach(installed, id: \.id) { k in sampledButton(k) }
+                }
+            }
+            KitDownloadSection(model: model, bass: false)
             Divider()
             if let s = model.currentSong {
                 Button { model.mixSong(s) } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
             }
+            Button { model.editKit() } label: { Label("Edit Kit…", systemImage: "slider.horizontal.2.square") }
+                .disabled(!model.canEditKit)
             Button { model.showImporter = true } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
             Button { model.showKitManager = true } label: { Label("Manage Kits…", systemImage: "info.circle") }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "circle.grid.cross")
                 Text(model.kitName).lineLimit(1)
-                if model.kitLoading { ProgressView().controlSize(.small) }
+                if let p = model.downloadProgress(bass: false) {
+                    Text("\(Int(p * 100)) %").font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                } else if model.kitLoading {
+                    ProgressView().controlSize(.small)
+                }
             }
             .menuAccessibility("Drum kit", value: model.kitName)
         }
         .menuStyle(.button)
         .buttonStyle(PanelButtonStyle())
         .frame(maxWidth: 200)
-        .help("Drum kit. Sampled kits are imported from .pbkit files.")
+        .help("Drum kit: your own kits, the installed ones, and more to download under Get More Kits.")
+        .task { await model.loadKitCatalog() }
     }
 
     private func kitButton(_ index: Int, _ name: String) -> some View {
@@ -889,6 +947,17 @@ struct KitMenu: View {
             if index == model.kit { Label(name, systemImage: "checkmark") } else { Text(name) }
         }
     }
+
+    @ViewBuilder private func sampledButton(_ k: KitManager.Installed) -> some View {
+        if let idx = model.sampleKits.firstIndex(where: { $0.id == k.id }) {
+            kitButton(Kits.all.count + idx, k.name)
+        }
+    }
+}
+
+extension KitManager.Installed {
+    /// A kit made in the Kit Editor (`KitEditor`: id "user.…", with the user's kits).
+    var isOwnKit: Bool { removable && id.hasPrefix("user.") }
 }
 
 /// Mix Song session — mirrors `SongEditor` as the sheet identity for Mix Song.
@@ -910,45 +979,49 @@ final class SongMixer: Identifiable {
 struct SongMixerView: View {
     let mixer: SongMixer
     @ObservedObject var model: PedalViewModel
-    @Environment(\.dismiss) private var dismiss
+    /// The faders take the height the window gives them.
+    @State private var faderHeight: CGFloat = 220
 
     private let stripWidth: CGFloat = 78
-    private let faderHeight: CGFloat = 220
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                Button { model.songMixer = nil } label: {
+                    Label("Back", systemImage: "chevron.left")
+                        .font(.headline)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Back to PedalBeat")
                 Text("Mix Song").font(.title2.bold())
                 Text(mixer.name)
                     .font(.title3)
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
+                CardHelpButton(topic: "Mix Song") { CardHelpText(help: help) }
                 Spacer()
                 Text(model.kitName)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Theme.panelHi, in: Capsule())
-                if showsBass { BassKitMenu(bass: model.bass) }
+                if showsBass { BassKitMenu(bass: model.bass, model: model) }
+                Button("Edit Kit…") {
+                    model.songMixer = nil
+                    model.editKit()
+                }
+                .buttonStyle(PanelButtonStyle())
+                .disabled(!model.canEditKit)
+                .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
                 Button("Reset") { model.resetMixGains() }
                     .buttonStyle(PanelButtonStyle())
                     .help("All faders back to 0 dB for this song")
-                Button("Done") {
-                    model.songMixer = nil
-                    dismiss()
-                }
-                .buttonStyle(PanelButtonStyle(highlight: true))
-                .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
             .background(Theme.panel)
-
-            Text(mixerNote)
-                .font(.caption)
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
 
             TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
                 ScrollView(.horizontal, showsIndicators: true) {
@@ -1002,13 +1075,17 @@ struct SongMixerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                // The strip's parts around the fader (bus, dB, level, mute, name) and the padding take ~200 pt.
+                faderHeight = min(max(h - 210, 140), 520)
+            }
             .background(
                 LinearGradient(
                     colors: [Color(red: 0.09, green: 0.095, blue: 0.11), Color(red: 0.05, green: 0.055, blue: 0.065)],
                     startPoint: .top, endPoint: .bottom)
             )
         }
-        .frame(minWidth: 980, idealWidth: 1100, minHeight: 520, idealHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
     }
@@ -1021,14 +1098,21 @@ struct SongMixerView: View {
         return MixerOutputSwitch(bus: bus, own: model.isOwnOutput(bus)) { model.setOwnOutput(bus, $0) }
     }
 
-    private var mixerNote: String {
-        var base = "Levels for the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song."
+    /// Behind the "?" next to the title.
+    private var help: CardHelp {
+        var items: [(lead: String, text: LocalizedStringKey)] = [
+            ("Levels", "The levels of the voices this song plays. Double-tap a fader for 0 dB. Drum levels are stored with the song."),
+            ("Reset", "All faders back to 0 dB for this song."),
+        ]
         if model.hasOwnOutputs {
-            base += " PedalBeat has three outputs: Main (the drums), Percussion and Bass. Main / Own: Percussion or Bass on its own output leaves Main and plays only on its output, for plugins of its own (in a DAW on that output's channel, in the PedalBeat app under Plugins). In Logic: PedalBeat Drums › Multi-Output; Percussion is on outputs 3–4, Bass on 5–6 (the + on the channel strip adds them)."
+            items.append(("Main / Own", "PedalBeat has three outputs: Main (the drums), Percussion and Bass. **Own** puts Percussion or Bass on its own output only, for plugins of its own: in a DAW on that output's channel, in the PedalBeat app in its Audio Mixer."))
+            items.append(("In Logic", "PedalBeat Drums › Multi-Output; Percussion is on outputs 3–4, Bass on 5–6 (the + on the channel strip adds them)."))
         }
-        if !mixer.hasBass { return base }
-        return model.bass.isOn ? base + " Bass: level, mute, meter, multi-out."
-                               : base + " Bass is off in the Bass section — turn it on there to mix the bass bus."
+        if mixer.hasBass {
+            items.append(("Bass", model.bass.isOn ? "Level, mute, meter and its own output."
+                                                  : "Bass is off in the Bass section: turn it on there to mix the bass."))
+        }
+        return CardHelp(title: "Mix Song", items: items)
     }
 
     private func shortName(_ drum: Drum) -> String {
@@ -1842,5 +1926,30 @@ struct HelpView: View {
         }
         .padding(24)
         .frame(minWidth: 460)
+    }
+}
+
+/// After the installed kits: the catalog's kits not installed yet (`KitCatalog`), each with its size; picking one
+/// downloads, installs and selects it. "Get More Kits" in the Kit menu, "Get More Basses" in the Bass Kit menu.
+struct KitDownloadSection: View {
+    @ObservedObject var model: PedalViewModel
+    let bass: Bool
+
+    var body: some View {
+        let items = model.downloadableKits(bass: bass)
+        if !items.isEmpty {
+            Section(bass ? "Get More Basses" : "Get More Kits") {
+                ForEach(items) { item in
+                    Button { model.downloadKit(item) } label: {
+                        if let p = model.kitDownloads[item.id] {
+                            Label("\(item.name) · \(Int(p * 100)) %", systemImage: "arrow.down.circle.dotted")
+                        } else {
+                            Label("\(item.name) (\(item.sizeText))", systemImage: "arrow.down.circle")
+                        }
+                    }
+                    .disabled(model.kitDownloads[item.id] != nil)
+                }
+            }
+        }
     }
 }

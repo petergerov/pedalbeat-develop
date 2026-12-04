@@ -55,15 +55,17 @@ pattern). `importMIDI(…, split: false)` turns it off. Folders keep their own l
 10. **Bass Follow**: the chord of every beat from the other instruments (fit to the 24 major and minor triads,
     the bass note counts more, sevenths and ninths neither help nor hurt so jazz voicings keep their chord),
     smoothed by the best chord sequence with a cost per change (Viterbi), the chords of each groove's pattern, the song's chord
-    profile, its form (intro, every groove section, ending, with their chords), and its key
+    profile, its form (every bar from the first groove bar on: each groove section up to the next one, so its
+    fills, a transition or a break belong to it, then the ending; bars without chords as "N"; the intro is
+    before it, where PedalBeat doesn't count the song's beats yet), and its key
     (Krumhansl–Schmuckler) as the bass's root.
 
 The files go through the normal importer (`MIDIWriter` → `MIDIDrumFile` → `makeSong`), so a split song is saved,
 restored and edited like any other import (Edit Song shows its files).
 
 The splitter also builds the **MIDI Songs pack** (`Tools/SongPackSplit`, [song-pack.md](song-pack.md)), and names
-each section's bass with its scales (`bassScales`: M / m / - / ? per note, from the chord it was played over), so
-Bass Follow keeps the notes' degrees. `Summary.partUse` says how many bars each part plays; the longest is the
+each section's bass as the song plays it, every note with the chord it was played over (`bassChords`,
+`BassChord`), so Bass Follow moves it from that chord to the one played live, keeping its degree. `Summary.partUse` says how many bars each part plays; the longest is the
 song's main groove (the song index compares that one with the factory grooves).
 
 ## Compared with the Python tool (`Tools/midi-songs/extract_drums.py`)

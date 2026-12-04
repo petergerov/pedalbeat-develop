@@ -54,8 +54,8 @@ The live-input idea is parked in [standalone-idea.md](standalone-idea.md).
        external drum plugin doesn't double the shaker.
      - Against: most drum instruments (GM kits, Superior Drummer, EZdrummer) expect everything on one channel,
        and it is one more setting.
-     - Which notes: the same split as the audio outputs (`MixBus.forDrum`: shaker, tambourine, maracas,
-       cowbell). The clap stays with the drums. The Shaker Stack's lanes are sound layers, so one hit is still
+     - Which notes: the same split as the audio outputs (`MixBus.forDrum`: tambourine, clap, shaker, maracas;
+       since 01.12.2026 the clap is with the percussion and the cowbell with the drums). The Shaker Stack's lanes are sound layers, so one hit is still
        one note.
      - When: only after the multi-outs and MIDI out are tested in the hosts, and only if the split is missing
        there.

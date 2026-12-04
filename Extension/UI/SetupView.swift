@@ -261,23 +261,38 @@ private struct DrumsTab: View {
     let compact: Bool
 
     var body: some View {
-        CardRow(compact: compact) {
+        // Kit & Fills as wide as it needs (kit and fills side by side), Feel beside it, or below when that leaves
+        // the sliders too little room.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                kitAndFills.fixedSize(horizontal: true, vertical: false)
+                // A small ideal width: ViewThatFits measures that (sliders ask for a lot), the row then stretches it.
+                feel.frame(minWidth: 110, idealWidth: 110, maxWidth: .infinity)
+            }
             VStack(spacing: 10) {
-                SetupCard(title: "Kit", help: .kit) {
-                    KitMenu(model: model)
-                        .fixedSize()
+                kitAndFills
+                feel
+            }
+        }
+    }
+
+    private var kitAndFills: some View {
+        SetupCard(title: "Kit & Fills", help: .kitAndFills) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    kit
+                    Spacer(minLength: 0)
+                    fills
                 }
-                SetupCard(title: "Fills", help: .fills) {
-                    Toggle("Random order", isOn: Binding(get: { model.randomFills }, set: {
-                        model.randomFills = $0
-                        model.set(.fillOrder, $0 ? 1 : 0)
-                    }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .font(.caption)
-                    .accessibilityLabel("Random fill order")
+                VStack(alignment: .leading, spacing: 10) {
+                    kit
+                    fills
                 }
             }
+        }
+    }
+
+    private var feel: some View {
             SetupCard(title: "Feel", help: .feel) {
                 LabeledSlider(title: "Swing",
                               value: Binding(get: { model.swing }, set: { model.swing = $0; model.set(.swing, $0) }),
@@ -286,6 +301,27 @@ private struct DrumsTab: View {
                               value: Binding(get: { model.humanize }, set: { model.humanize = $0; model.set(.humanize, $0) }),
                               range: 0...100, format: { "\(Int($0))%" })
             }
+    }
+
+    private var kit: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Kit").font(.caption).foregroundStyle(Theme.dim)
+            KitMenu(model: model).fixedSize()
+        }
+    }
+
+    private var fills: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Fills").font(.caption).foregroundStyle(Theme.dim)
+            Toggle("Random", isOn: Binding(get: { model.randomFills }, set: {
+                model.randomFills = $0
+                model.set(.fillOrder, $0 ? 1 : 0)
+            }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .font(.caption)
+            .fixedSize()
+            .accessibilityLabel("Random fill order")
         }
     }
 }
@@ -381,6 +417,9 @@ extension CardHelp {
         ("Random order", "A part with several fills plays them one after another. With Random order on, they come at random, never the same fill twice in a row."),
     ])
 
+    /// The Drums section's combined card.
+    static let kitAndFills = CardHelp(title: "Kit & Fills", items: kit.items + fills.items)
+
     static let feel = CardHelp(title: "Feel", items: [
         ("Swing", "Delays the off-beats for a shuffle feel; 0% is straight. It acts on beats with PedalBeat's swing marks, like the built-in beats. Songs from plain MIDI files keep the feel they were played with."),
         ("Humanize", "Varies each hit a little in strength (up to ±18 %) and timing (up to 10 ms late), like a drummer. 0% plays exactly as written. Accents stay exact."),
@@ -458,6 +497,13 @@ struct SongBar: View {
                 Button { model.mixSong(s) } label: { TopLabel(short ? "Mix" : "Mix Song", "slider.vertical.3", text: text) }
                     .help("The mixer for this song: per-voice levels and own outputs, stored with the song")
                     .accessibilityLabel("Mix Song")
+            }
+            if model.hostHasMixer {
+                Button { model.openAudioMixer() } label: {
+                    TopLabel(short ? "Audio" : "Audio Mixer", "slider.horizontal.below.square.and.square.filled", text: text)
+                }
+                .help("The app's audio mixer: plugins, sends, inputs for guitar and vocals")
+                .accessibilityLabel("Audio Mixer")
             }
         }
         .fixedSize()
