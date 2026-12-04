@@ -12,7 +12,7 @@ import AudioToolbox
 //     Core/*.swift Core/*/*.swift Tools/SongFollowEval/main.swift build/songpack-tool/SolititoORT.o \
 //     -L ThirdParty/onnxruntime/lib -lonnxruntime -lc++ -Xlinker -rpath -Xlinker $PWD/ThirdParty/onnxruntime/lib \
 //     -o build/songfolloweval
-//   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"] [--check=comb]
+//   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"] [--check=comb] [--pedal] [--gaps=8]
 //   ./build/songfolloweval --config=full --songs=6 --report   # sure-% + chart-mismatch ranking (Bass Ahead)
 //   ./build/songfolloweval --config=full --wav=path.wav --names="Song" --label-form   # real-guitar WAV
 //
@@ -251,6 +251,8 @@ struct FollowResult {
     var kindRight = 0.0, kindTotal = 0.0, kindChanges = 0, trueKindChanges = 0
     /// Bass Ahead: seconds the prediction was sure, and seconds the chart's expected root ≠ label (mismatch).
     var sure = 0.0, chartMismatch = 0.0, scored = 0.0
+    /// --gaps: seconds scored while the guitar is silent, and how many of them the bass was right.
+    var gapRight = 0.0, gapTotal = 0.0
     var name = ""
 }
 let wantReport = CommandLine.arguments.contains("--report") || config == "full"
@@ -274,8 +276,10 @@ for (info, midi, formStart) in picked {
     let form = engine.store.form(song: info.id)
     let kindOf = { (name: String) in String(name.split(separator: " ").first ?? "") }
     var sectionEnds: [(end: Double, kind: String)] = []
+    var sectionStarts: [(t: Double, part: Int)] = []   // --pedal, --gaps
     var beat = 0
     for sec in engine.store.form(song: info.id) {
+        sectionStarts.append((seconds(formStart + beat * midi.division, midi) - startSeconds, sec.part))
         for st in sec.chords {
             let a = seconds(formStart + beat * midi.division, midi) - startSeconds
             let b = seconds(formStart + (beat + Int(st.beats)) * midi.division, midi) - startSeconds
@@ -292,6 +296,28 @@ for (info, midi, formStart) in picked {
         audio = Array(audio[Int(st * sr)...])
         labels = labels.compactMap { $0.end > st ? (max(0, $0.start - st), $0.end - st, $0.root, $0.quality) : nil }
         sectionEnds = sectionEnds.compactMap { $0.end > st ? ($0.end - st, $0.kind) : nil }
+        sectionStarts = sectionStarts.map { ($0.t - st, $0.part) }
+    }
+    // --gaps=N: the player stops for N bars in every second section (from its third bar on): the bass should
+    // play on (scored apart as "silence").
+    var gaps: [(from: Double, to: Double)] = []
+    if let n = option("gaps").flatMap(Int.init), n > 0 {
+        for (k, s) in sectionStarts.enumerated() where k % 2 == 1 && s.t >= 0 {
+            let from = s.t + 2 * barSeconds, to = from + Double(n) * barSeconds
+            guard Int(from * sr) < audio.count else { continue }
+            gaps.append((from, to))
+            for j in Int(from * sr)..<min(Int(to * sr), audio.count) { audio[j] = 0 }
+        }
+    }
+    // --pedal: the player presses Next Part like a player would: the section's part, its transition fill in the
+    // bar before (a part held where the next section has the same part).
+    var pedal: [(t: Double, part: Int)] = []
+    if CommandLine.arguments.contains("--pedal") {
+        var last = 0
+        for s in sectionStarts where s.part >= 0 && s.part != last {
+            pedal.append((max(0, s.t - barSeconds + 0.01), s.part))
+            last = s.part
+        }
     }
     let timbre: ChordTimbre = config == "old" ? .guitar : .basicPitch
     engine.send(.stop)
@@ -335,7 +361,12 @@ for (info, midi, formStart) in picked {
     var expectedRoots: [Int] = []   // chart expected root (−1 none) at each block
     var i = 0
     let startedAt = Date()
+    var nextPedal = 0
     while i + n <= audio.count {
+        while nextPedal < pedal.count, Double(i) / sr >= pedal[nextPedal].t {
+            engine.gotoPart(pedal[nextPedal].part)
+            nextPedal += 1
+        }
         audio.withUnsafeBufferPointer { tick($0.baseAddress! + i) }
         if live {
             let due = Double(i + n) / sr - Date().timeIntervalSince(startedAt)
@@ -375,6 +406,8 @@ for (info, midi, formStart) in picked {
             r.total += dt
             r.scored += dt
             if right { r.right += dt; if first == nil { first = Double(k) * dt - lab.start } }
+            let t = Double(k) * dt
+            if gaps.contains(where: { t >= $0.from && t < $0.to }) { r.gapTotal += dt; if right { r.gapRight += dt } }
             if sureFlags.indices.contains(k), sureFlags[k] { r.sure += dt }
             // Chart mismatch: the form's expected root here is not the label (Bass Ahead chart queue).
             if expectedRoots.indices.contains(k), expectedRoots[k] >= 0, expectedRoots[k] != lab.root {
@@ -407,7 +440,11 @@ for (info, midi, formStart) in picked {
                  100 * r.right / max(r.total, 1e-9), r.latencies.reduce(0, +) / Double(max(r.latencies.count, 1)),
                  Double(r.wrong) / (r.seconds / 60), surePct, mismatchPct,
                  100 * r.kindRight / max(r.kindTotal, 1e-9), r.kindChanges, r.trueKindChanges, r.seconds))
+    if r.gapTotal > 0 {
+        print(String(format: "%-34@ silence: bass right %5.1f%% of %.0f s", "", 100 * r.gapRight / r.gapTotal, r.gapTotal))
+    }
     perSong.append(r)
+    sum.gapRight += r.gapRight; sum.gapTotal += r.gapTotal
     sum.kindRight += r.kindRight; sum.kindTotal += r.kindTotal; sum.kindChanges += r.kindChanges; sum.trueKindChanges += r.trueKindChanges
     sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.wrong += r.wrong; sum.seconds += r.seconds
     sum.sure += r.sure; sum.chartMismatch += r.chartMismatch; sum.scored += r.scored
@@ -418,6 +455,9 @@ print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%,
              sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60),
              100 * sum.sure / max(sum.scored, 1e-9), 100 * sum.chartMismatch / max(sum.scored, 1e-9)))
 let perMin = { (x: Int) in Double(x) / (sum.seconds / 60) }
+if sum.gapTotal > 0 {
+    print(String(format: "   while the guitar is silent (--gaps): bass right %.1f%% of %.0f s", 100 * sum.gapRight / sum.gapTotal, sum.gapTotal))
+}
 print(String(format: "   song map: section kind right %.1f%% of the time, %.1f changes/min shown (%.1f played)",
              100 * sum.kindRight / max(sum.kindTotal, 1e-9), perMin(sum.kindChanges), perMin(sum.trueKindChanges)))
 print(String(format: "   wrong changes by source: heard while the prediction was unsure %.1f/min, heard while it was sure %.1f/min, predicted %.1f/min",

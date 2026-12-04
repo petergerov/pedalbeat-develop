@@ -26,6 +26,7 @@
 		19EDA9B907F88C8A1582174B /* MIDISongSplitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1F40E065B620217E50D95A /* MIDISongSplitter.swift */; };
 		1BA0DB2D03106C78E8713599 /* SampleKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D96DB03A8626D986BC7989 /* SampleKit.swift */; };
 		1E25C2A5C5A80CC625594557 /* SongStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A217A417F5D7E23F5F8F514 /* SongStore.swift */; };
+		1F114CBD0D7F45C774C56C36 /* SongPositionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472CF053683E74476AAF4EB /* SongPositionView.swift */; };
 		1F5257A0B6A59D850F6C9E13 /* MIDIWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */; };
 		1F98BFE8DE23BB06ECEEF0A5 /* Setlists.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6AFACD59E87CBC7936E0695 /* Setlists.swift */; };
 		2011417F4A326F2FBF23DBE0 /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
@@ -52,6 +53,7 @@
 		36F817AD962FFED62A924252 /* SongIndexData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */; };
 		3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE1CC96F51187EDDC4608FD /* ContentPack.swift */; };
 		37CDDA04E80F77A2E19A9CC4 /* PedalBeatHostUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */; };
+		37FF8E1CC0E52540301360CA /* SongPositionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472CF053683E74476AAF4EB /* SongPositionView.swift */; };
 		3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		3954D340C25A2CB3901B15A6 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64CBA290A03A981C1F54D126 /* SetupView.swift */; };
 		3AD47CEDBD2931DB9662CCB1 /* libonnxruntime.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */; };
@@ -189,6 +191,7 @@
 		F831F4367517248BD938B5D8 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */; };
 		F96F909BF2784BF6E09343C4 /* MIDIFolderImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7910D05A7E119DD2D317EA5D /* MIDIFolderImport.swift */; };
 		FAF652F9F495FFDE8134A1D4 /* SongEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8F4C8764B7F2AF50E62F270 /* SongEditorView.swift */; };
+		FB150691B830EFEE5B561D26 /* SongPositionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472CF053683E74476AAF4EB /* SongPositionView.swift */; };
 		FCA84710CE054442E552C920 /* CWP2MIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423C84C6597ECAE1951F9868 /* CWP2MIDI.swift */; };
 		FDB83DE29886B6F76AD49BA2 /* BassFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */; };
 		FF6AA5D470B201724F1B5135 /* LiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A464649A354F7AE15F0924E1 /* LiveView.swift */; };
@@ -290,6 +293,7 @@
 		7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolititoChord.swift; sourceTree = "<group>"; };
 		7F3C00E310F03F983BCAE99D /* FollowCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowCheckView.swift; sourceTree = "<group>"; };
 		80C295C1D703CB24493EFC4D /* BassGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassGenerator.swift; sourceTree = "<group>"; };
+		8472CF053683E74476AAF4EB /* SongPositionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongPositionView.swift; sourceTree = "<group>"; };
 		8B460CA4E267295434D1E14E /* BassSynth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassSynth.swift; sourceTree = "<group>"; };
 		9A6B3BC3B58821D01C8A859C /* BassSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassSection.swift; sourceTree = "<group>"; };
 		A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedalBeatAudioUnit.swift; sourceTree = "<group>"; };
@@ -469,6 +473,7 @@
 				F591C3E11AFBF971BFE3705F /* SetlistView.swift */,
 				64CBA290A03A981C1F54D126 /* SetupView.swift */,
 				F8F4C8764B7F2AF50E62F270 /* SongEditorView.swift */,
+				8472CF053683E74476AAF4EB /* SongPositionView.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -958,6 +963,7 @@
 				DEF36034B1DA0353A4F75DA4 /* SongIndex.swift in Sources */,
 				36F817AD962FFED62A924252 /* SongIndexData.swift in Sources */,
 				664D36BBE7232C3D551FFFA3 /* SongLibrary.swift in Sources */,
+				FB150691B830EFEE5B561D26 /* SongPositionView.swift in Sources */,
 				BC9686A2F89D3AD709B3EE84 /* SongStore.swift in Sources */,
 				2179797C15B8D1DE277265EA /* Synth.swift in Sources */,
 			);
@@ -1019,6 +1025,7 @@
 				4F28CE4D5F9332A7E090BC1A /* SongIndex.swift in Sources */,
 				527975B572BAD050567E0FA8 /* SongIndexData.swift in Sources */,
 				E97D450C96373335DEE237BC /* SongLibrary.swift in Sources */,
+				37FF8E1CC0E52540301360CA /* SongPositionView.swift in Sources */,
 				1E25C2A5C5A80CC625594557 /* SongStore.swift in Sources */,
 				F18CF56EDD66E51DAA88E2A9 /* Synth.swift in Sources */,
 			);
@@ -1080,6 +1087,7 @@
 				E8405E85FCF1D1B61C89DF12 /* SongIndex.swift in Sources */,
 				2A353C21CFE0FA1056156ECB /* SongIndexData.swift in Sources */,
 				DC4D9F2B889F8795F756CA57 /* SongLibrary.swift in Sources */,
+				1F114CBD0D7F45C774C56C36 /* SongPositionView.swift in Sources */,
 				0CD4F3BB9F2ED45F2EF05676 /* SongStore.swift in Sources */,
 				DEAE12A147963DA8E5A84A49 /* Synth.swift in Sources */,
 			);

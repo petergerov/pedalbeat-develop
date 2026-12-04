@@ -151,6 +151,11 @@ struct MainView: View {
             // a running beat after launch, for screenshots.
             guard let show = ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"] else { return }
             try? await Task.sleep(for: .seconds(3))
+            // PEDALBEAT_SONG=<title>: that song first (e.g. one of the song pack, with its form).
+            if let title = ProcessInfo.processInfo.environment["PEDALBEAT_SONG"],
+               let song = model.au.library.songs.first(where: { $0.name == title }) {
+                model.select(song)
+            }
             if show.contains("live") { model.liveView = true }
             if show.contains("bass") { model.set(.bassOn, 1); model.set(.bassFollow, 1); model.pullParameters(); model.setupTab = .bass }
             if show.contains("play") { model.engine.send(.start) }
@@ -733,6 +738,8 @@ struct StatusDisplay: View {
                 LevelMeter(level: status.level, label: "Output level").frame(width: 60, height: 8)
             }
             PartSelector(model: model, status: status)
+            // Under the parts: the section playing, the song's timeline, the section's chords in order.
+            SongPositionView(model: model, status: status)
         }
         .foregroundStyle(Theme.lcdText)
         .padding(14)

@@ -167,6 +167,73 @@ etwas früher.
 
 ---
 
+## 5b. Phase C — Plays on (Autopilot, 05.12.2026)
+
+**Ziel:** Der Bass verhält sich wie ein Bassist, der den Song kennt. **Das Pedal ist der Dirigent, die Gitarre die
+Bestätigung.** Hörst du auf zu spielen (Gesang ohne Gitarre, Pause, Stimmen), spielt er den Song weiter; ist ein
+Teil zu Ende und die Drums bleiben darin, spielt er ihn noch einmal; Next Part auf dem Pedal führt ihn in den
+nächsten Teil.
+
+Vorher: die Vorhersage durfte nur wechseln, solange in den letzten 4 Schlägen etwas zu hören war
+(`silentBeats < 4`): wer aufhörte, ließ den Bass auf dem letzten Akkord stehen; am Ende eines Abschnitts lief die
+Vorhersage in den nächsten Abschnitt des Songs, auch wenn die Drums im Teil blieben.
+
+### C1. Autopilot (`ChordPredictor.locked`)
+
+- Einmal sicher (bewiesen *und* eindeutig — oder alle fast gleich wahrscheinlichen Lesarten sagen die nächsten
+  zwei Takte dasselbe voraus: zwei gleiche Strophen), bleibt die Vorhersage **gesperrt**, auch durch Stille.
+- Gesperrt wechselt der Bass auf den Schlägen des Charts weiter (mit Walk-in aus Phase B).
+- Gelöst wird sie nur durch Hören: zwei Schläge ein anderer Akkord, oder das Spiel verlegt die Lesart deutlich.
+  Dann führt wieder der Detector, bis Wechsel stimmen.
+
+### C2. Den Teil fertig spielen — und noch einmal
+
+- Die Lesart weiß Abschnitt und Takt (z. B. Verse 2, Takt 5/8): wo du aufhörst, geht es weiter.
+- Endet der **Block** der Abschnitte des Drum-Teils (Verse 1 · Verse 2), während du schweigst und die Drums im
+  Teil bleiben: zurück an den Anfang des Blocks (`playPartAgainIfItEnds`).
+
+### C3. Die Drum-Uhr (`followDrumsClock`, `partStarted`)
+
+- Der Teil, den die Drums spielen, und die Takte seit Teilbeginn sind eine zweite, vom Ohr unabhängige Uhr.
+  Gesperrt und still: liegt die Lesart in einem Abschnitt eines anderen Teils (das Ohr hielt die Bridge für
+  einen Verse), geht sie in den Block des Drum-Teils, an den Takt der Drum-Uhr.
+- Next Part auf dem Pedal (gesperrt): sofort zum nächsten Abschnitt dieses Teils im Song, sein Akkord gilt
+  sofort.
+
+### C4. UI
+
+- Bass-Bereich: **Listening · Locked · Plays on** (Plays on = gesperrt und die Gitarre schweigt).
+
+### Messung
+
+`Tools/SongFollowEval --pedal --gaps=8`: `--pedal` drückt Next Part wie ein Spieler (Übergangs-Fill im Takt vor
+jedem Abschnitt eines anderen Teils), `--gaps=8` lässt die Gitarre in jedem zweiten Abschnitt ab seinem dritten
+Takt 8 Takte schweigen und zählt diese Zeit getrennt („silence“). Zahlen: [`bass-follow.md`](bass-follow.md) §7.7.
+
+| `--pedal --gaps=8`, 6 Songs | Bass right | in der Stille | Sure | Latency |
+|---|---:|---:|---:|---:|
+| Vorher | 57.7 % | 36.4 % | 39.1 % | 0.70 s |
+| Plays on | **80.0 %** | **78.3 %** (94–99 % ohne Let It Grow) | **81.5 %** | **0.25 s** |
+
+Regeln, die die Messung ergab: Teil-Regeln (noch einmal, Drum-Uhr) nur, wenn das Pedal in diesem Song einen Teil
+gestartet hat; die Drum-Uhr erst nach einem ganzen Takt Stille; die Erkennung gibt in Stille keinen Akkord weiter
+und vergisst ihn nach einem Takt.
+
+### C5. Anzeige: wo im Song (`SongPositionView`)
+
+Unter den Parts im Display (Setup und Live, dort größer): der Abschnitt und sein Takt (VERSE 2 · bar 3/8), der
+Zustand und der nächste Wechsel; der ganze Song als Zeitleiste (Breite = Länge, der aktuelle Abschnitt hell mit
+Laufmarke, gleiche Arten heller); die Akkorde des Abschnitts in Reihenfolge, Takt für Takt in der gespielten
+Tonart (Takt umrandet, klingender Akkord hell). Ohne Ort: Part n mit seinen Akkorden. Ersetzt die Song-Karte und
+die Akkord-Chips unten im Bass-Bereich.
+
+### Später (Phase D)
+
+- **Mitlernen:** Songs ohne Akkordplan (eigene, bb): der erste Durchgang eines Teils wird Takt für Takt
+  mitgeschrieben, ab dem zweiten spielt der Bass ihn vorher und weiter, auch ohne Gitarre; mit dem Song
+  speicherbar.
+- **Solo-Erkennung:** Einzeltöne (ein Solo) lösen den Autopiloten nicht; die Harmonie bleibt.
+
 ## 6. Was bewusst nicht zuerst kommt
 
 - Neues Chord-ML / Solitito-Umschalten im Plugin (Basic Pitch bleibt Front-End).

@@ -289,6 +289,33 @@ few more wrong jumps (Hello Mary Lou 0.4 → 2.1/min): the rendered audio is the
 parts) on one guitar, which the check reads as other tones. Off by default; worth trying with real strummed
 guitar, where only the chord sounds.
 
+### 7.7 Plays on: autopilot, the part again, the drums' clock (05.12.2026)
+
+What changed (plan: [`bass-ahead.md`](bass-ahead.md) §5b): `ChordPredictor.locked` keeps a sure reading through
+silence (the bass changes on the chart's beats on its own), also when two identical repeats (Verse 1 = Verse 2)
+keep the margin small but agree on the next two bars; with the pedal steering the parts, the block of the drums'
+part plays again at its end and, after a bar of silence, the reading follows the drums' clock (bars since the
+part started); Next Part jumps to that part's next section at once. Two fixes made it work: the detector holds
+its last chord through silence, so that chord no longer reaches the follower while the input is silent, and
+after a bar of silence the detector forgets it (`ChordDetector.forgetChord`), so playing again is heard afresh
+instead of contradicting the chart.
+
+`SongFollowEval --pedal --gaps=8` (Next Part pressed as a player would, the guitar silent for 8 bars in every
+second section; same 6 songs):
+
+| | Bass right | while silent | Sure | Latency | Wrong jumps/min |
+|---|---:|---:|---:|---:|---:|
+| Before | 57.7 % | 36.4 % | 39.1 % | 0.70 s | 1.6 |
+| Plays on | **80.0 %** | **78.3 %** | **81.5 %** | **0.25 s** | 2.0 |
+
+Silent stretches per song: Teddy Bear 99 %, Hello Mary Lou 99 %, Talking in Your Sleep 99 %, Powderfinger 97 %,
+Cover Of The Rolling Stone 94 %; Let It Grow 29 % (its chart does not fit: 74 % chart≠). The plain run (no
+pedal, no gaps): 76.1 % → 78.4 %, latency 0.33 → 0.27 s, sure 57 % → 78 %, wrong 2.4 → 2.5/min.
+
+A first version applied the part rules without the pedal and on single silent beats: the plain run fell to
+71.6 % (the drums stay in part 1 there while the song moves on, and a rest in the playing pulled the bass back).
+Hence: the part rules only once the pedal started a part in the song; the drums' clock after a whole bar.
+
 ## 8. Tools
 
 | Tool | Purpose |

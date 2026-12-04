@@ -289,6 +289,15 @@ final class ChordDetector: @unchecked Sendable {
         reset()
     }
 
+    /// Forgets the chord it holds (after the player stopped): played again, it is heard afresh instead of the chord
+    /// from before the stop. Audio thread; the key it learned and the models stay.
+    func forgetChord() {
+        locked = nil
+        candidate = nil
+        candidateCount = 0
+        chordCode.value = -1
+    }
+
     func reset() {
         write = 0
         filled = false

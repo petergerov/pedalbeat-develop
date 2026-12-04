@@ -23,6 +23,13 @@ import Foundation
 ///
 /// Chords are compared in the song's written key (the player's key shift taken off), roots first: a
 /// chart's G for a played Gm still counts, only less.
+///
+/// **Autopilot** (like a bass player who knows the song): once confident, it stays *locked* while the player is
+/// silent (sings, pauses, tunes), so the bass keeps changing on the chart's beats. Where the block of sections of
+/// the part the drums play ends while the player is silent, it plays that block again from its start (the drums
+/// still play the part); a part started with the pedal moves it to the next section of that part. Two beats of
+/// another chord heard, or the playing moving the reading elsewhere, unlock it: the detector leads again until
+/// changes come true.
 final class ChordPredictor {
     static let maxBeats = 4096
     static let maxSections = 512
@@ -60,6 +67,10 @@ final class ChordPredictor {
     private var lastHeard: Int16 = -1
     /// Beats in a row the chord heard was not the chart's (as aligned, allowing for the lag).
     private var contradicted = 0
+    /// Autopilot: sure of the reading, kept through silence (see the type's notes).
+    private(set) var locked = false
+    /// The reading jumped this beat (a part played again, or started with the pedal): its chord applies at once.
+    private var jumped = false
     /// Scores grow with the memory: thresholds in "beats of evidence" scale with it (1 at decay 0.94).
     private var scale: Float { 0.06 / max(1 - Self.decay, 0.001) }
 
@@ -71,6 +82,12 @@ final class ChordPredictor {
     private(set) var sectionCount = 0
     /// The part the drums play (song mode's hint), -1 = none.
     private var currentPart = -1
+    /// Counter beat the drums' part started (the pedal; 0 = the song's start): the bars since then are the drums'
+    /// clock — where in that part's block of sections the song is.
+    private var partStartBeat = 0
+    /// The pedal started a part in this song: the player steers the parts, so the drums' part says where the song
+    /// is (part played again, the drums' clock). Without it the drums' part is no hint: the song just goes on.
+    private var pedalSteers = false
 
     /// A part's progression (cycle), counted from the part's start.
     func load(_ steps: UnsafeBufferPointer<ChordStep>, beatsPerBar: Int = 4) {
@@ -139,6 +156,10 @@ final class ChordPredictor {
         silentBeats = 0
         lastHeard = -1
         contradicted = 0
+        locked = false
+        jumped = false
+        partStartBeat = 0
+        pedalSteers = false
     }
 
     private func wrap(_ b: Int) -> Int { ((b % length) + length) % length }
@@ -166,7 +187,9 @@ final class ChordPredictor {
 
     /// 0…1: how much the alignment is to be believed (0 = not at all).
     var trust: Float {
-        guard length > 0, beatsHeard >= 4, silentBeats < 8 else { return 0 }
+        guard length > 0 else { return 0 }
+        if locked { return 1 }
+        guard beatsHeard >= 4, silentBeats < 8 else { return 0 }
         if confident { return 1 }
         return margin >= 1 ? 0.5 : 0.25
     }
@@ -178,14 +201,30 @@ final class ChordPredictor {
         return (hits >= 2 && beatsHeard >= 8) || (hits >= 1 && beatsHeard >= 4 && margin >= Self.fastMargin * scale)
     }
 
-    /// The bass may change on the predicted beat.
-    var confident: Bool { proven && margin >= 1 }
+    /// The bass may change on the predicted beat (proven now, or locked through silence: autopilot).
+    var confident: Bool { (proven && margin >= 1) || locked }
+
+    /// Nothing heard for two beats or more (with `locked`: the bass plays on by itself).
+    var isSilent: Bool { silentBeats >= 2 }
 
     /// Song mode: the drums started part `part` at counter beat `beat` (the pedal): the starts of the
     /// sections where that part plays get likelier.
     func partStarted(_ part: Int, at beat: Int) {
         currentPart = part
+        partStartBeat = beat
+        pedalSteers = true
         guard songMode, length > 0 else { return }
+        // Locked: the pedal says where the song goes: on to the next section of that part after the one played
+        // (none when the reading is in that part's section already).
+        if locked {
+            if Int(sectionPart[Int(sectionOfBeat[wrap(beat + offset)])]) == part { return }
+            let was = Int(sectionOfBeat[wrap(beat - 1 + offset)])
+            for k in 1...max(sectionCount, 1) {
+                let s = (was + k) % sectionCount
+                if Int(sectionPart[s]) == part { jump(to: Int(sectionStart[s]), at: beat); return }
+            }
+            return
+        }
         var boosted = false
         for o in stride(from: 0, to: length, by: barBeats) {
             let pos = wrap(beat + o)
@@ -200,6 +239,62 @@ final class ChordPredictor {
 
     /// The part the drums play (song mode's hint while following).
     func setPart(_ part: Int) { currentPart = part }
+
+    /// Autopilot at a part's end: the next section belongs to another part but the drums still play this one, so
+    /// the block of this part's sections starts again (Verse 1 · Verse 2 · Verse 1 …).
+    private func playPartAgainIfItEnds(at beat: Int) {
+        guard songMode, currentPart >= 0, sectionCount > 1 else { return }
+        let here = Int(sectionOfBeat[wrap(beat + offset)]), was = Int(sectionOfBeat[wrap(beat - 1 + offset)])
+        guard here != was, Int(sectionPart[was]) == currentPart, Int(sectionPart[here]) != currentPart else { return }
+        var first = was
+        while first > 0, Int(sectionPart[first - 1]) == currentPart { first -= 1 }
+        jump(to: Int(sectionStart[first]), at: beat)
+    }
+
+    /// Autopilot: the reading must be in a section of the part the drums play. Where it is not (the ears took a
+    /// bridge for a verse, or the song moved on while the drums stayed), it goes to that part's block of sections
+    /// at the bar the drums' clock says (bars since the part started, around the block): the one after the
+    /// reading's section, else the first.
+    private func followDrumsClock(at beat: Int) {
+        guard songMode, currentPart >= 0, sectionCount > 1 else { return }
+        let here = Int(sectionOfBeat[wrap(beat + offset)])
+        guard Int(sectionPart[here]) != currentPart else { return }
+        let hereStart = Int(sectionStart[here])
+        var firstBlock: (start: Int, length: Int)?, nextBlock: (start: Int, length: Int)?
+        var s = 0
+        while s < sectionCount {
+            guard Int(sectionPart[s]) == currentPart else { s += 1; continue }
+            var e = s
+            while e + 1 < sectionCount, Int(sectionPart[e + 1]) == currentPart { e += 1 }
+            let start = Int(sectionStart[s]), end = e + 1 < sectionCount ? Int(sectionStart[e + 1]) : length
+            if firstBlock == nil { firstBlock = (start, end - start) }
+            if nextBlock == nil && start > hereStart { nextBlock = (start, end - start) }
+            s = e + 1
+        }
+        guard let block = nextBlock ?? firstBlock, block.length > 0 else { return }
+        jump(to: block.start + max(0, beat - partStartBeat) % block.length, at: beat)
+    }
+
+    /// All readings nearly as likely as the best expect the same chords for the next two bars (two identical
+    /// verses: which one it is does not matter for the bass).
+    private func readingsAgree(from beat: Int) -> Bool {
+        let best = score[offset]
+        for o in stride(from: 0, to: length, by: barBeats) where o != offset && score[o] >= best - 1 {
+            for d in 0..<(2 * barBeats) where chart[wrap(beat + d + o)] != chart[wrap(beat + d + offset)] { return false }
+        }
+        return true
+    }
+
+    /// Moves the reading so counter beat `beat` is chart beat `chartBeat` (a whole-bar offset), keeping its weight.
+    private func jump(to chartBeat: Int, at beat: Int) {
+        var o = wrap(chartBeat - beat)
+        o -= o % barBeats
+        guard o != offset else { return }
+        score[o] = max(score[o], score[offset]) + 1
+        offset = o
+        jumped = true
+        contradicted = 0
+    }
 
     private func realign() {
         var best = offset
@@ -241,7 +336,7 @@ final class ChordPredictor {
             }
             if agrees { contradicted = 0 } else {
                 contradicted += 1
-                if contradicted >= 2 { hits = 0 }
+                if contradicted >= 2 { hits = 0; locked = false }
             }
             // Alignment: every whole-bar offset scored by how well its chart fits what was heard,
             // allowing for the lag (the chord heard may still be the chart's chord of a beat or two
@@ -274,18 +369,34 @@ final class ChordPredictor {
             if best != offset && score[best] > score[offset] + needed {
                 offset = best
                 hits = 0          // a new reading of the chart has to prove itself
+                locked = false
             }
         } else {
             silentBeats += 1
+            // The part's rules only when the pedal steers the parts; the drums' clock after a whole bar of silence
+            // (a rest in the playing is no stop).
+            if locked && pedalSteers {
+                playPartAgainIfItEnds(at: beat)
+                if silentBeats >= barBeats { followDrumsClock(at: beat) }
+            }
         }
-        // Changes on its own only when every reading of the chart nearly as likely as the best expects
-        // the same chord now (two identical choruses: fine if both lead into the same chord).
-        guard proven else { return nil }
+        if proven && (margin >= 1 || readingsAgree(from: beat)) { locked = true }
+        // A jump (part again, or the pedal's part): its chord now, whatever the beat before was.
+        if jumped {
+            jumped = false
+            let now = code(at: beat)
+            return now >= 0 ? LiveChord(root: Int(now % 12), minor: now / 12 == 1, confidence: 0.9) : nil
+        }
+        guard proven || locked else { return nil }
         let now = code(at: beat), before = code(at: prev)
         guard now >= 0, now != before else { return nil }
-        let best = score[offset]
-        for o in stride(from: 0, to: length, by: barBeats) where score[o] >= best - 1 {
-            if chart[wrap(beat + o)] != now { return nil }
+        // Not locked: changes on its own only when every reading of the chart nearly as likely as the best
+        // expects the same chord now (two identical choruses: fine if both lead into the same chord).
+        if !locked {
+            let best = score[offset]
+            for o in stride(from: 0, to: length, by: barBeats) where score[o] >= best - 1 {
+                if chart[wrap(beat + o)] != now { return nil }
+            }
         }
         return LiveChord(root: Int(now % 12), minor: now / 12 == 1, confidence: 0.9)
     }

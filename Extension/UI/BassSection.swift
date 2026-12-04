@@ -138,15 +138,9 @@ struct BassSection: View {
                 BassFollowRow(bass: bass)
                 if bass.follow {
                     FollowCheckView(model: model)
-                    // `now` makes each tick a new input: with only the (same) engine and song, SwiftUI would
-                    // skip the body and the view would stand still.
-                    TimelineView(.periodic(from: .now, by: 0.25)) { t in
-                        SongChordsView(engine: model.engine, bass: bass, selectedSong: model.selectedSong, now: t.date)
-                    }
+                    // Where the song is (section, its chords in order, the lock state) is in the display above,
+                    // under the parts (`SongPositionView`).
                     FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
-                    TimelineView(.periodic(from: .now, by: 0.2)) { t in
-                        SongMapView(engine: model.engine, selectedSong: model.selectedSong, now: t.date)
-                    }
                 }
             }
         }
@@ -244,7 +238,7 @@ private struct BassFollowRow: View {
                 .fixedSize()
                 .opacity(bass.follow ? 1 : 0.45)
                 .disabled(!bass.follow)
-                .help("Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat itself, without waiting to hear the new chord. A wrong guess is corrected at once.")
+                .help("Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat itself, without waiting to hear the new chord. A wrong guess is corrected at once. Stop playing and the bass plays on: the part to its end, then again while the drums stay in it; Next Part on the pedal takes it to that part.")
             Toggle("Chord Check", isOn: Binding(get: { bass.chordCheck }, set: { bass.setChordCheck($0) }))
                 .accessibilityLabel("Chord Check")
                 .fixedSize()
@@ -311,60 +305,11 @@ private struct BassLineMenu: View {
 // MARK: - Song chords
 
 /// The song shown: the playing one, else the selected one.
-private func shownSong(_ engine: DrumEngine, selected: Int) -> Int {
+func shownSong(_ engine: DrumEngine, selected: Int) -> Int {
     let status = engine.status
     return status.state != .stopped && status.song >= 0 ? status.song : selected
 }
 
-/// The song's chords in the player's key, the one heard now lit (refreshed by its TimelineView).
-private struct SongChordsView: View {
-    let engine: DrumEngine
-    let bass: BassControls
-    let selectedSong: Int
-    /// The timeline's tick: refreshes the view.
-    let now: Date
-
-    var body: some View {
-        let status = engine.status
-        let song = shownSong(engine, selected: selectedSong)
-        let key = Int(engine.parameter(.followKey))          // 0 = Auto, 1…12 = C…B
-        let base = SongChords(store: engine.store, song: song, shift: 0)
-        let shift = key > 0 ? (key - 1) - (base?.tonic ?? 0) : engine.followKeyShift
-        let info = SongChords(store: engine.store, song: song, shift: shift)
-        HStack(spacing: 6) {
-            Text("Song chords").foregroundStyle(Theme.dim)
-            if let info, !info.chords.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        let next = status.state != .stopped ? engine.followPrediction : nil
-                        if status.state != .stopped && status.bassFollow {
-                            FollowLockBadge(locked: status.followLocked)
-                        }
-                        ForEach(info.chords, id: \.self) { name in
-                            ChordChip(name: name, lit: status.bassFollow && status.followChord == name,
-                                      next: next.map { name == $0.next || name + "5" == $0.next } ?? false)
-                        }
-                        Text("in \(info.playedKey)").font(.caption2).foregroundStyle(Theme.dim).padding(.leading, 4)
-                        if let next {
-                            PredictionBadge(next: next.next, inBeats: next.inBeats, trust: next.trust)
-                        }
-                    }
-                }
-            } else {
-                HStack(spacing: 6) {
-                    if status.state != .stopped && status.bassFollow {
-                        FollowLockBadge(locked: status.followLocked)
-                    }
-                    Text("None for this song: Bass Follow listens for any chord")
-                        .font(.caption2).foregroundStyle(Theme.dim)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .help("The chords of the song (from its original MIDI, most played first), in the key you play. Bass Follow prefers them; the one it hears now is lit.")
-        .onChange(of: key, initial: true) { _, k in bass.noteFollowKey(k) }
-    }
-}
 
 /// The root the player plays the song in: a menu (Auto, or C…B) and Learn (play it once).
 private struct FollowRootRow: View {
@@ -431,14 +376,14 @@ private struct FollowRootRow: View {
 }
 
 /// Semitones the player is above the song's written key: the root set for it, else the one learned.
-private func playerShift(_ engine: DrumEngine, song: Int) -> Int {
+func playerShift(_ engine: DrumEngine, song: Int) -> Int {
     let key = Int(engine.parameter(.followKey))
     guard key > 0, let tonic = SongChords(store: engine.store, song: song, shift: 0)?.tonic else { return engine.followKeyShift }
     return key - 1 - tonic
 }
 
 /// A chart chord in the player's key ("–" for none).
-private func chordName(_ st: ChordStep, shift: Int) -> String {
+func chordName(_ st: ChordStep, shift: Int) -> String {
     guard st.root >= 0 else { return "–" }
     var moved = st
     moved.root = Int8((((Int(st.root) + shift) % 12) + 12) % 12)
@@ -446,7 +391,7 @@ private func chordName(_ st: ChordStep, shift: Int) -> String {
 }
 
 /// The chords of each bar of a chart (in order, a chord held on into the next bar shown again there).
-private func barChords(_ steps: [ChordStep], beatsPerBar: Int, shift: Int) -> [[String]] {
+func barChords(_ steps: [ChordStep], beatsPerBar: Int, shift: Int) -> [[String]] {
     var beats: [String] = []
     for st in steps { beats += Array(repeating: chordName(st, shift: shift), count: Int(st.beats)) }
     return stride(from: 0, to: beats.count, by: max(1, beatsPerBar)).map { start in
@@ -457,13 +402,13 @@ private func barChords(_ steps: [ChordStep], beatsPerBar: Int, shift: Int) -> [[
 }
 
 /// The kind of a section: "Verse 2" → "Verse", "Chorus" → "Chorus".
-private func sectionKind(_ name: String) -> String {
+func sectionKind(_ name: String) -> String {
     String(name.split(separator: " ").first ?? Substring(name))
 }
 
 /// The shortest run of bars that repeats through all of them (4 bars of a 16-bar verse that plays its
 /// progression four times), and how often it plays.
-private func progressionCycle(_ bars: [[String]]) -> (bars: [[String]], times: Int) {
+func progressionCycle(_ bars: [[String]]) -> (bars: [[String]], times: Int) {
     guard !bars.isEmpty else { return (bars, 1) }
     for p in 1...bars.count where bars.indices.allSatisfy({ bars[$0] == bars[$0 % p] }) {
         return (Array(bars[0..<p]), (bars.count + p - 1) / p)
@@ -471,150 +416,8 @@ private func progressionCycle(_ bars: [[String]]) -> (bars: [[String]], times: I
     return (bars, 1)
 }
 
-/// Bass Follow's map of the song: the kinds of sections it has (Intro, Verse, Chorus …, each once, in the
-/// order they first come), the one being played lit; below, the chord progression of that section (one
-/// round of it), the bar being played and the chord sounding lit. While the position is not known yet:
-/// the progression of the part being played, the chord sounding lit wherever it is.
-private struct SongMapView: View {
-    let engine: DrumEngine
-    let selectedSong: Int
-    /// The timeline's tick: refreshes the view.
-    let now: Date
-
-    var body: some View {
-        let status = engine.status
-        let song = shownSong(engine, selected: selectedSong)
-        let pos = engine.followChartPosition
-        let known = status.state != .stopped && status.bassFollow && pos.beat >= 0
-        let heard = status.bassFollow && status.state != .stopped ? status.followChord : ""
-        let sounding = heard == "—" ? "" : heard
-        let shift = playerShift(engine, song: song)
-        let bpb = max(1, pos.beatsPerBar)
-        let form = engine.songForm(song)
-        let part = status.state != .stopped ? max(status.part, 0) : 0
-        VStack(alignment: .leading, spacing: 6) {
-            let starts = form.reduce(into: [0]) { $0.append($0.last! + $1.beats) }
-            let current = known && pos.songForm ? form.indices.last { starts[$0] <= pos.beat } : nil
-            if !form.isEmpty {
-                SectionKindStrip(form: form, current: current.map { sectionKind(form[$0].name) })
-            }
-            if let i = current {
-                let cycle = progressionCycle(barChords(form[i].chords, beatsPerBar: bpb, shift: shift))
-                let bar = (pos.beat - starts[i]) / bpb
-                BarGrid(title: sectionKind(form[i].name), bars: cycle.bars, times: cycle.times,
-                        current: bar % max(cycle.bars.count, 1), sounding: sounding)
-            } else {
-                let steps = Array(engine.store.partChords(song: song, part: part))
-                if !steps.isEmpty {
-                    let cycle = progressionCycle(barChords(steps, beatsPerBar: bpb, shift: shift))
-                    let bar = known && !pos.songForm ? (pos.beat / bpb) % max(cycle.bars.count, 1) : nil
-                    BarGrid(title: "Part \(Character(UnicodeScalar(65 + part)!))", bars: cycle.bars,
-                            times: cycle.times, current: bar, sounding: sounding)
-                }
-            }
-        }
-    }
-}
-
-/// The kinds of sections of the song, each once: Intro · Verse · Chorus · Bridge · Instrumental · Outro.
-private struct SectionKindStrip: View {
-    let kinds: [(name: String, part: Int, count: Int)]
-    let current: String?
-
-    init(form: [SongSection], current: String?) {
-        var kinds: [(name: String, part: Int, count: Int)] = []
-        for s in form {
-            let k = sectionKind(s.name)
-            if let i = kinds.firstIndex(where: { $0.name == k }) { kinds[i].count += 1 }
-            else { kinds.append((k, s.part, 1)) }
-        }
-        self.kinds = kinds
-        self.current = current
-    }
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(kinds.indices, id: \.self) { i in
-                let lit = kinds[i].name == current
-                Text(kinds[i].name)
-                    .font(.caption2.weight(lit ? .bold : .regular))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(lit ? Theme.lcd : Theme.lcdText.opacity(0.85))
-                    .background(lit ? Theme.accent : Theme.lcdText.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                    .help("\(kinds[i].name): \(kinds[i].count)× in the song")
-            }
-        }
-    }
-}
-
-/// One round of a progression in bars with their chords; the bar being played lit, the chord sounding
-/// marked (in the bar being played, or anywhere while the position is not known).
-private struct BarGrid: View {
-    let title: String
-    let bars: [[String]]
-    let times: Int
-    let current: Int?
-    let sounding: String
-
-    var body: some View {
-        let inCurrentBar = current.map { bars.indices.contains($0) && bars[$0].contains(sounding) } ?? false
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(title + (times > 1 ? " ×\(times)" : "") + (current.map { " · bar \($0 + 1) of \(bars.count)" } ?? ""))
-                    .foregroundStyle(Theme.dim)
-                if !sounding.isEmpty {
-                    Text("hearing \(sounding)").fontWeight(.semibold).foregroundStyle(Theme.accent)
-                }
-            }
-            .font(.caption2.monospacedDigit())
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 4)], alignment: .leading, spacing: 4) {
-                ForEach(bars.indices, id: \.self) { i in
-                    let lit = i == current
-                    HStack(spacing: 2) {
-                        ForEach(bars[i].indices, id: \.self) { k in
-                            let name = bars[i][k]
-                            // In the bar being played; if it is not there (position still a guess, or
-                            // the playing is ahead), wherever it is in the progression.
-                            let playing = !sounding.isEmpty && name == sounding && (lit || !inCurrentBar)
-                            Text(name)
-                                .font(.caption.monospaced().weight(playing ? .bold : .regular))
-                                .padding(.horizontal, 3)
-                                .foregroundStyle(playing ? Theme.lcd : Theme.lcdText.opacity(name == "–" ? 0.4 : 0.9))
-                                .background(playing ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 3))
-                        }
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, minHeight: 20)
-                    .background(Theme.lcdText.opacity(lit ? 0.30 : 0.08), in: RoundedRectangle(cornerRadius: 3))
-                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.lcdText, lineWidth: lit ? 1 : 0))
-                }
-            }
-        }
-        .help("The chord progression of the section being played (one round of it), in the key you play; the bar being played is outlined and the chord sounding is lit.")
-    }
-}
-
-private struct ChordChip: View {
-    let name: String
-    let lit: Bool
-    /// The chord the chart expects next.
-    var next = false
-    var body: some View {
-        Text(name)
-            .font(.caption.monospaced().weight(lit ? .bold : .regular))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .foregroundStyle(lit ? Theme.lcd : Theme.lcdText)
-            .background(lit ? Theme.lcdText : Theme.lcdText.opacity(0.12), in: Capsule())
-            .overlay(Capsule().stroke(Theme.accent, lineWidth: next && !lit ? 1.5 : 0))
-    }
-}
-
 /// The chart's next chord and how far the prediction is trusted: "→ F in 2 · locked".
-private struct PredictionBadge: View {
+struct PredictionBadge: View {
     let next: String
     let inBeats: Int
     let trust: Int
@@ -632,19 +435,24 @@ private struct PredictionBadge: View {
     }
 }
 
-/// Bass Ahead lock state when there is no next-chord badge yet (or beside the song chords).
-private struct FollowLockBadge: View {
+/// Bass Ahead lock state when there is no next-chord badge yet (or beside the song chords): Listening, Locked, or
+/// Plays on (locked while you are not playing: the bass plays the song on by itself).
+struct FollowLockBadge: View {
     let locked: Bool
+    var playsOn = false
     var body: some View {
-        Text(locked ? "Locked" : "Listening")
+        Text(playsOn ? "Plays on" : locked ? "Locked" : "Listening")
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .foregroundStyle(locked ? Theme.lcd : Theme.dim)
-            .background(locked ? Theme.accent.opacity(0.85) : Theme.lcdText.opacity(0.12), in: Capsule())
-            .help(locked
-                  ? "Bass Ahead: the chart is locked — the bass changes on predicted beats and approaches the next chord."
+            .background(playsOn ? Theme.lcdText.opacity(0.85) : locked ? Theme.accent.opacity(0.85) : Theme.lcdText.opacity(0.12),
+                        in: Capsule())
+            .help(playsOn
+                  ? "Bass Ahead: you stopped playing — the bass plays the song on by itself: the part to its end, then again while the drums stay in it; Next Part on the pedal moves it on. Play again and it listens."
+                  : locked
+                  ? "Bass Ahead: the chart is locked — the bass changes on predicted beats and approaches the next chord. Stop playing and it plays on."
                   : "Bass Ahead: still listening — the bass follows what it hears until the chart predictions come true.")
-            .accessibilityLabel(locked ? "Bass Follow locked" : "Bass Follow listening")
+            .accessibilityLabel(playsOn ? "Bass Follow plays on" : locked ? "Bass Follow locked" : "Bass Follow listening")
     }
 }
 
