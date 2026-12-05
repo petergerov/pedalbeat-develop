@@ -41,10 +41,11 @@ enum SectionKindModel {
         return nil
     }
 
-    /// "V", "C" or "O" for each kind; nil without the model.
+    /// "V", "C" or "O" for each kind; nil without the model. A song gets at least one chorus: when no repeated kind
+    /// is one, the repeated kind most likely a chorus (the model names each kind on its own).
     static func kinds(_ features: [Int: [Double]]) -> [Int: String]? {
         guard let model else { return nil }
-        var out: [Int: String] = [:]
+        var out: [Int: String] = [:], chorusChance: [Int: Double] = [:]
         for (k, f) in features where f.count == featureNames.count {
             var input: [String: Any] = [:]
             for (name, v) in zip(featureNames, f) { input[name] = v }
@@ -52,6 +53,12 @@ enum SectionKindModel {
                   let result = try? model.prediction(from: provider),
                   let kind = result.featureValue(for: "kind")?.stringValue else { continue }
             out[k] = kind
+            if let p = result.featureValue(for: "classProbability")?.dictionaryValue["C"] { chorusChance[k] = p.doubleValue }
+        }
+        let repeated = features.filter { $0.value.first ?? 0 > 1 }.keys.sorted()
+        if !repeated.contains(where: { out[$0] == "C" }),
+           let best = repeated.max(by: { (chorusChance[$0] ?? 0, -$0) < (chorusChance[$1] ?? 0, -$1) }) {
+            out[best] = "C"
         }
         return out
     }

@@ -158,6 +158,14 @@ best key (`ugforms.align_labels`). What made the labels usable:
 | **Model, each kind on its own** | **54.3 %** |
 | Best possible with these phrases (each kind its own majority) | 89.9 % |
 
+**Retrained with all sheets** (1334 songs labelled from 1092 midi-songs + 2997 Lakh MIDIs; 4072 sheets fetched,
+2203 with section marks, 220 not on Ultimate Guitar): 5-fold by song over 1252 songs / 107 575 bars — rules
+35.3 %, **model 50.7 %**, best possible with these phrases 91.2 %. Bigger models (300–500 trees, deeper, random
+forest, histogram boosting) all 49–51 %: the inputs, not the model, set the limit now. Named each kind on its own,
+21 % of the songs came out without a chorus; now the repeated kind most likely a chorus is the chorus then (score
+unchanged, 1250 of 1252 songs with a chorus). Most important inputs now: melody density, where the kind first
+comes, mean position, whether the song has a melody, drum hits, note density, melody height.
+
 **What failed first:** letting the model pick *one* verse and *one* chorus per song (like the rules): 43 %. The
 rules lose mostly there — songs have ~6 kinds, a 16-bar verse is often two 4-bar kinds, and the rules call the
 third and later kinds Part / Bridge / Instrumental. Random forest, deeper boosting, the rule's name as an extra
