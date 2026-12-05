@@ -226,6 +226,8 @@ FORM_FEATURES=1 ./build/formsplit ../pedalbeat-data/midi-songs/midis/*.mid \
 build/ml-venv/bin/python Tools/ug-forms/kindmodel.py data build/kind-features.tsv
 build/ml-venv/bin/python Tools/ug-forms/kindmodel.py train
 build/ml-venv/bin/python Tools/ug-forms/kindmodel.py export    # → Core/Resources/SectionKind.mlmodel
+build/ml-venv/bin/python Tools/ug-forms/kindmodel.py report build/kind-features.tsv webstat/section-names.html
+                                                              # every song: sheet vs ours, searchable (.md also works)
 # (build/ml-venv: python3.12 -m venv; pip install "scikit-learn==1.5.1" "numpy<2" coremltools)
 
 # Why a song is read as it is

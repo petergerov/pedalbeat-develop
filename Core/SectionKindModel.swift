@@ -11,6 +11,11 @@ enum SectionKindModel {
         "pieces", "share", "barsPerPiece", "first", "meanPos", "last", "repeatedOrder", "inARow",
         "drumHits", "drumLoud", "notes", "notesLoud", "hasMelody", "melodyHeight", "melodyNotes",
         "hasWords", "wordsBack", "words", "chords", "tonicStart", "inForm", "offGroove",
+        "kick", "snare", "rideShare", "openHatShare", "crashes", "toms", "bassNotes", "chordChanges",
+        "changesPerBar", "titleWords",
+        "rankShare", "rankFirst", "rankDrumHits", "rankDrumLoud", "rankNotes", "rankNotesLoud",
+        "rankMelodyHeight", "rankMelodyNotes", "rankWordsBack", "rankKick", "rankCrashes", "vsPartnerDrumHits",
+        "vsPartnerNotes", "vsPartnerMelodyHeight", "vsPartnerMelodyNotes", "vsPartnerWordsBack", "beforePartner",
     ]
 
     private final class Anchor {}
@@ -41,8 +46,8 @@ enum SectionKindModel {
         return nil
     }
 
-    /// "V", "C" or "O" for each kind; nil without the model. A song gets at least one chorus: when no repeated kind
-    /// is one, the repeated kind most likely a chorus (the model names each kind on its own).
+    /// "V", "C" or "O" for each kind; nil without the model. A song with two or more repeated kinds gets a chorus: when
+    /// none is one, the repeated kind most likely a chorus (the model names each kind on its own).
     static func kinds(_ features: [Int: [Double]]) -> [Int: String]? {
         guard let model else { return nil }
         var out: [Int: String] = [:], chorusChance: [Int: Double] = [:]
@@ -55,8 +60,9 @@ enum SectionKindModel {
             out[k] = kind
             if let p = result.featureValue(for: "classProbability")?.dictionaryValue["C"] { chorusChance[k] = p.doubleValue }
         }
+        // (Not in a song of one repeated kind: that is not all chorus.)
         let repeated = features.filter { $0.value.first ?? 0 > 1 }.keys.sorted()
-        if !repeated.contains(where: { out[$0] == "C" }),
+        if repeated.count >= 2, !repeated.contains(where: { out[$0] == "C" }),
            let best = repeated.max(by: { (chorusChance[$0] ?? 0, -$0) < (chorusChance[$1] ?? 0, -$1) }) {
             out[best] = "C"
         }

@@ -961,7 +961,22 @@ extension MIDISongSplitter {
             var notes = [Double](repeating: 0, count: n), noteVel = [Double](repeating: 0, count: n)
             var melPitch = [Double](repeating: 0, count: n), melNotes = [Double](repeating: 0, count: n)
             func bar(_ tick: Int) -> Int? { let b = (tick - originTick) / barTicks; return b >= 0 && b < n ? b : nil }
-            for d in drums { if let b = bar(d.tick) { drumHits[b] += 1; drumVel[b] += Double(d.velocity) } }
+            // Drum voices per bar: kick, snare, closed hat, open hat, ride, crash, toms.
+            let voices: [Voice] = [.kick, .snare, .hat, .openHat, .ride, .crash, .tom]
+            var voice = [[Double]](repeating: [Double](repeating: 0, count: n), count: voices.count)
+            for d in drums {
+                guard let b = bar(d.tick) else { continue }
+                drumHits[b] += 1; drumVel[b] += Double(d.velocity)
+                if let v = voices.firstIndex(of: MIDISongSplitter.voice(d.pitch)) { voice[v][b] += 1 }
+            }
+            var bassNotes = [Double](repeating: 0, count: n)
+            for x in bass { if let b = bar(x.tick) { bassNotes[b] += 1 } }
+            // Chord changes per bar.
+            var changes = [Double](repeating: 0, count: n)
+            for i in 1..<max(h.count, 1) where h[i] != h[i - 1] && h[i] >= 0 { let b = i / beatsPerBar; if b < n { changes[b] += 1 } }
+            // The song's title words (3 letters and more), for the words sung in a kind.
+            let titleWords = Set(title.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count >= 3 }
+                .filter { !["the", "and", "for", "you", "fm", "mid", "lmd", "mw", "bm"].contains($0) })
             for p in pitched { if let b = bar(p.tick) { notes[b] += 1; noteVel[b] += Double(p.velocity) } }
             let melody = melodyNotes
             for m in melody ?? [] { if let b = bar(m.tick) { melNotes[b] += 1; melPitch[b] += Double(m.pitch) } }
@@ -1034,6 +1049,10 @@ extension MIDISongSplitter {
                     for b in p.start..<p.end { if let r = runs.last(where: { $0.start <= b }), r.family != mainFamily { other += 1 } }
                     return Double(other) / Double(max(p.end - p.start, 1))
                 }
+                func sum(_ v: [Double]) -> Double { ps.reduce(0.0) { acc, p in acc + (p.start..<p.end).reduce(0) { $0 + (($1 >= 0 && $1 < n) ? v[$1] : 0) } } }
+                func rel(_ v: [Double]) -> Double { sum(v) / Double(barsK) / max(mean(v, all), 0.01) }
+                let cymbals = max(sum(voice[2]) + sum(voice[3]) + sum(voice[4]), 1)
+                let titleHits = ps.reduce(0.0) { acc, p in acc + Double(text(p).intersection(titleWords).count) }
                 out[k] = [
                     Double(ps.count),                                        // 0 pieces
                     Double(barsK) / songBars,                                // 1 share of the song
@@ -1057,7 +1076,45 @@ extension MIDISongSplitter {
                     tonicStart,                                              // 19 starts on the tonic
                     avg { $0.start >= formStart ? 1 : 0 },                   // 20 in the form (with the groove)
                     familyOff,                                               // 21 off the song's main groove
+                    rel(voice[0]),                                           // 22 kick vs the song
+                    rel(voice[1]),                                           // 23 snare vs the song
+                    sum(voice[4]) / cymbals,                                 // 24 ride share of the cymbals
+                    sum(voice[3]) / cymbals,                                 // 25 open hat share
+                    rel(voice[5]),                                           // 26 crashes vs the song
+                    rel(voice[6]),                                           // 27 toms vs the song
+                    rel(bassNotes),                                          // 28 bass notes vs the song
+                    rel(changes),                                            // 29 chord changes vs the song
+                    sum(changes) / Double(barsK),                            // 30 chord changes a bar
+                    titleWords.isEmpty || words == nil ? 0 : titleHits / Double(ps.count), // 31 title words sung
                 ]
+            }
+            // Against the song's other kinds: whether verse or chorus often shows only next to the partner.
+            // Rank among the repeated kinds (0 lowest … 1 highest; -1 not repeated) of: share, first comes, drum hits,
+            // drum loudness, notes, their loudness, melody height, melody notes, words back, kick, crashes.
+            let repeatedKinds = order.filter { count[$0]! > 1 }
+            let ranked = [1, 3, 8, 9, 10, 11, 13, 14, 16, 22, 26]
+            // The partner: the kind most often right before or after this one's pieces.
+            var neighbours: [Int: [Int: Int]] = [:]
+            for i in pieces.indices {
+                guard let k = pieces[i].kind else { continue }
+                for j in [i - 1, i + 1] where pieces.indices.contains(j) {
+                    if let o = pieces[j].kind, o != k { neighbours[k, default: [:]][o, default: 0] += 1 }
+                }
+            }
+            for k in order {
+                guard var f = out[k] else { continue }
+                for idx in ranked {
+                    guard repeatedKinds.count >= 2, repeatedKinds.contains(k) else { f.append(-1); continue }
+                    let others = repeatedKinds.filter { $0 != k }.compactMap { out[$0]?[idx] }
+                    f.append(Double(others.filter { $0 < out[k]![idx] }.count) / Double(max(others.count, 1)))
+                }
+                // Against the partner: drum hits, notes, melody height, melody notes, words back; and who comes first.
+                let partner = neighbours[k]?.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key
+                for idx in [8, 10, 13, 14, 16] {
+                    f.append(partner.flatMap { out[$0] }.map { out[k]![idx] - $0[idx] } ?? 0)
+                }
+                f.append(partner.flatMap { out[$0] }.map { out[k]![3] < $0[3] ? 1 : -1 } ?? 0)
+                out[k] = f
             }
             return out
         }
@@ -1193,6 +1250,33 @@ extension MIDISongSplitter {
                         }
                         changed = true
                         break
+                    }
+                    // A kind only ever heard as a first half: always followed by another kind, and each of those
+                    // always after it — the half a verse and a chorus share (Hello Mary Lou: G C G D, then the
+                    // chorus's G B Em A D or the verse's G C G D C). Each pair is one phrase; the pairs are kinds.
+                    if !changed, ProcessInfo.processInfo.environment["FORM_NO_HALVES"] == nil {
+                        for a in 0..<kinds.count {
+                            let idx = pieces.indices.filter { pieces[$0].kind == a }
+                            // Halves of up to 8 bars (a phrase of up to 16; pairs are not glued again).
+                            guard idx.count >= 2, idx.allSatisfy({ $0 + 1 < pieces.count && pieces[$0 + 1].start == pieces[$0].end
+                                                                   && pieces[$0].end != formStart
+                                                                   && pieces[$0].end - pieces[$0].start <= 8
+                                                                   && pieces[$0 + 1].end - pieces[$0 + 1].start <= 8 }) else { continue }
+                            let next = Set(idx.compactMap { pieces[$0 + 1].kind })
+                            guard next.count >= 2, !next.contains(a), idx.allSatisfy({ pieces[$0 + 1].kind != nil }),
+                                  next.allSatisfy({ b in pieces.indices.filter { pieces[$0].kind == b }.allSatisfy { $0 > 0 && pieces[$0 - 1].kind == a } })
+                            else { continue }
+                            // The pair's kind: the second half's, made new (a + b is not b alone).
+                            var pairKind: [Int: Int] = [:]
+                            for b in next.sorted() { kinds.append(kinds[b]); pairKind[b] = kinds.count - 1 }
+                            for i in idx.reversed() {
+                                pieces[i].end = pieces[i + 1].end
+                                pieces[i].kind = pairKind[pieces[i + 1].kind!]
+                                pieces.remove(at: i + 1)
+                            }
+                            changed = true
+                            break
+                        }
                     }
                 }
                 return (pieces, kinds.count, whole > 0 ? quality / Double(whole) : 0)
