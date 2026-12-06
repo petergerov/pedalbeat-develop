@@ -31,6 +31,29 @@ def code(c):
     return None if c < 0 else (c % 12, c >= 12)
 
 
+def lyric_labels(pieces, words, sheet):
+    """Each piece's kind by the sheet's words: the sheet section whose words hold most of the piece's (a chorus's
+    words come back in every chorus, a verse's only in its own verse). None for a piece sung too little or unclear.
+    pieces: [(start, end, kind)]; words: per bar the MIDI's sung words; sheet: the cached sheet."""
+    secs = [(u.kind(n), set(w)) for (n, _), w in zip(sheet["sections"], sheet.get("words") or [])]
+    secs = [(k, w) for k, w in secs if k and k != "I" and len(w) >= 4]
+    if len({k for k, _ in secs}) < 2:
+        return None
+    out = []
+    for s, e, k in pieces:
+        mine = set(w for b in range(s, e) if 0 <= b < len(words) for w in words[b] if len(w) >= 2)
+        if len(mine) < 4:
+            out.append(None)
+            continue
+        best = {}
+        for kk, w in secs:
+            best[kk] = max(best.get(kk, 0), len(mine & w) / len(mine))
+        top = sorted(best.items(), key=lambda x: -x[1])
+        ok = top[0][1] >= 0.4 and (len(top) == 1 or top[0][1] - top[1][1] >= 0.15)
+        out.append(top[0][0] if ok else None)
+    return out
+
+
 def data(path):
     names = u.song_names()
     rows, songs, skipped = [], 0, Counter()
@@ -51,10 +74,22 @@ def data(path):
         mel = d.get("sung")
         sung = None if mel is None else [sum(1 for b in range(s, e) if 0 <= b < len(mel) and mel[b] > 0) * 2 >= max(e - s, 1)
                                          for s, e, k in pieces]
-        labels, quality = u.align_labels(sections, ug, sung if os.environ.get("NO_SUNG") is None else None)
-        if labels is None or quality < 0.6:
-            skipped["sheet does not fit"] += 1
-            continue
+        sheet = json.load(open(u.cache_path(*names[f])))
+        by_words = (lyric_labels(pieces, d["words"], sheet)
+                    if d.get("words") and sheet.get("words") and not os.environ.get("NO_WORDS") else None)
+        if by_words is not None and sum(1 for x in by_words if x) >= 2:
+            # The words say it: each piece's label for all its bars.
+            labels = [lab for (s, e, k), lab in zip(pieces, by_words) for _ in range(s, e)]
+            source = "words"
+        else:
+            if os.environ.get("WORDS_ONLY"):
+                skipped["no words to align"] += 1
+                continue
+            labels, quality = u.align_labels(sections, ug, sung if os.environ.get("NO_SUNG") is None else None)
+            if labels is None or quality < 0.6:
+                skipped["sheet does not fit"] += 1
+                continue
+            source = "chords"
         votes = defaultdict(Counter)
         b = 0
         for (s, e, k) in pieces:
@@ -70,7 +105,7 @@ def data(path):
                 continue
             lab, n = votes[k].most_common(1)[0]
             rows.append({"song": f, "kind": k, "x": feats, "y": lab, "rule": d["names"].get(str(k), "part"),
-                         "bars": sum(votes[k].values()), "votes": dict(votes[k])})
+                         "bars": sum(votes[k].values()), "votes": dict(votes[k]), "source": source})
     json.dump(rows, open(DATA, "w"))
     print(f"{songs} songs, {len(rows)} kinds labelled: {Counter(r['y'] for r in rows)}; skipped {dict(skipped)}")
 
@@ -96,40 +131,73 @@ def assign(probs):
     return out
 
 
+WORD_INPUTS = ["hasWords", "wordsBack", "words", "titleWords"]
+
+
+def without_words(x):
+    """The inputs as for a MIDI without lyrics."""
+    x = list(x)
+    for n in WORD_INPUTS:
+        x[FEATURES.index(n)] = 0
+    return x
+
+
+def training_set(rows):
+    """What the model learns from: the kinds labelled by the sheet's words (the chord alignment is wrong on a third
+    of the bars), each also as without lyrics (most imported MIDIs have none). Falls back to all rows when too few
+    songs have words."""
+    words = [r for r in rows if r.get("source") == "words"]
+    if len({r["song"] for r in words}) < 150:
+        words = rows
+    return [r["x"] for r in words] + [without_words(r["x"]) for r in words], [r["y"] for r in words] * 2
+
+
+def name_kinds(rs, p, classes):
+    """Each kind its most likely name; a song with two or more repeated kinds gets a chorus (as SectionKindModel)."""
+    import numpy as np
+    lab = {r["kind"]: classes[int(np.argmax(pp))] for r, pp in zip(rs, p)}
+    rep = [i for i, r in enumerate(rs) if r["x"][0] > 1]
+    if len(rep) >= 2 and not any(lab[rs[i]["kind"]] == "C" for i in rep):
+        i = max(rep, key=lambda i: p[i][classes.index("C")])
+        lab[rs[i]["kind"]] = "C"
+    return lab
+
+
 def model():
     from sklearn.ensemble import GradientBoostingClassifier
     return GradientBoostingClassifier(n_estimators=150, max_depth=3, learning_rate=0.08, subsample=0.8, random_state=1)
 
 
 def train():
+    """5-fold by song; judged on the songs labelled by their words, as they are and as without lyrics."""
     import numpy as np
     rows = json.load(open(DATA))
     songs = sorted({r["song"] for r in rows})
     random.Random(7).shuffle(songs)
-    folds = 5
-    right = {"rule": 0, "model": 0}
-    total = 0
-    by_song = defaultdict(list)
+    truth = defaultdict(list)
     for r in rows:
-        by_song[r["song"]].append(r)
-    for f in range(folds):
-        test = set(songs[f::folds])
-        tr = [r for r in rows if r["song"] not in test]
-        clf = model().fit(np.array([r["x"] for r in tr]), [r["y"] for r in tr])
-        classes = list(clf.classes_)
+        if r.get("source") == "words":
+            truth[r["song"]].append(r)
+    right = {"rules": 0, "with words": 0, "without words": 0}
+    total = 0
+    for f in range(5):
+        test = set(songs[f::5])
+        X, y = training_set([r for r in rows if r["song"] not in test])
+        clf = model().fit(np.array(X), y)
+        cl = list(clf.classes_)
         for s in test:
-            rs = by_song[s]
-            p = clf.predict_proba(np.array([r["x"] for r in rs]))
-            probs = {r["kind"]: tuple(p[i][classes.index(c)] if c in classes else 0 for c in LABELS) for i, r in enumerate(rs)}
-            named = {k: LABELS[max(range(3), key=lambda i: probs[k][i])] for k in probs}   # each kind on its own
-            for r in rs:
-                total += r["bars"]
-                right["rule"] += r["votes"].get(rule_label(r["rule"]), 0)
-                right["model"] += r["votes"].get(named[r["kind"]], 0)
-                right["oracle"] = right.get("oracle", 0) + max(r["votes"].values())
-    print(f"{len(songs)} songs, {total} bars (5-fold by song): rules {right['rule'] / total:.3f}, "
-          f"model {right['model'] / total:.3f}, best possible with these phrases {right['oracle'] / total:.3f}")
-    clf = model().fit(np.array([r["x"] for r in rows]), [r["y"] for r in rows])
+            rs = truth.get(s)
+            if not rs:
+                continue
+            for cond, xs in (("with words", [r["x"] for r in rs]), ("without words", [without_words(r["x"]) for r in rs])):
+                lab = name_kinds(rs, clf.predict_proba(np.array(xs)), cl)
+                right[cond] += sum(r["votes"].get(lab[r["kind"]], 0) for r in rs)
+            right["rules"] += sum(r["votes"].get(rule_label(r["rule"]), 0) for r in rs)
+            total += sum(r["bars"] for r in rs)
+    print(f"{len(truth)} songs labelled by their words, {total} bars (5-fold by song): rules {right['rules'] / total:.3f}, "
+          f"model {right['with words'] / total:.3f}, as without lyrics {right['without words'] / total:.3f}")
+    X, y = training_set(rows)
+    clf = model().fit(np.array(X), y)
     imp = sorted(zip(clf.feature_importances_, FEATURES), reverse=True)
     print("features:", ", ".join(f"{n} {v:.2f}" for v, n in imp[:10]))
 
@@ -152,18 +220,12 @@ def report(features_path, out_path):
     named = {}
     for f in range(5):
         test = set(songs[f::5])
-        tr = [r for r in rows if r["song"] not in test]
-        clf = model().fit(np.array([r["x"] for r in tr]), [r["y"] for r in tr])
+        X, y = training_set([r for r in rows if r["song"] not in test])
+        clf = model().fit(np.array(X), y)
         cl = list(clf.classes_)
         for s in test:
             rs = by_song[s]
-            p = clf.predict_proba(np.array([r["x"] for r in rs]))
-            lab = {r["kind"]: cl[int(np.argmax(pp))] for r, pp in zip(rs, p)}
-            rep = [i for i, r in enumerate(rs) if r["x"][0] > 1]
-            if len(rep) >= 2 and not any(lab[rs[i]["kind"]] == "C" for i in rep):
-                i = max(rep, key=lambda i: p[i][cl.index("C")])
-                lab[rs[i]["kind"]] = "C"
-            named[s] = lab
+            named[s] = name_kinds(rs, clf.predict_proba(np.array([r["x"] for r in rs])), cl)
     lines, scores, records = [], [], []
     short = {"V": "Verse", "C": "Chorus", "O": "Other"}
     for s in songs:
@@ -187,7 +249,8 @@ def report(features_path, out_path):
         scores.append((model_right, rule_right))
         records.append({"artist": names[s][0], "title": names[s][1], "model": round(model_right, 3),
                         "rules": round(rule_right, 3), "sheet": [n for n, _ in ug],
-                        "ours": seq_model, "oursRules": seq_rule, "bars": total})
+                        "ours": seq_model, "oursRules": seq_rule, "bars": total,
+                        "labels": rs[0].get("source", "chords")})
         lines.append((model_right, f"| {names[s][0]} – {names[s][1]} | {model_right:.0%} | {rule_right:.0%} | "
                       f"{' · '.join(n for n, _ in ug)} | {' · '.join(f'{n} {b}' for n, b in seq_model)} |"))
     lines.sort()
@@ -216,8 +279,12 @@ def export():
     import numpy as np
     import coremltools as ct
     rows = json.load(open(DATA))
-    X = np.array([r["x"] for r in rows])
-    clf = model().fit(X, [r["y"] for r in rows])
+    Xs, y = training_set(rows)
+    X = np.array(Xs)
+    if X.shape[1] != len(FEATURES):
+        sys.exit(f"the data has {X.shape[1]} inputs, FEATURES names {len(FEATURES)}: rerun `data` (and keep "
+                 "SectionKindModel.featureNames, kindFeatures and FEATURES the same)")
+    clf = model().fit(X, y)
     ml = ct.converters.sklearn.convert(clf, FEATURES, "kind")
     # The converted model must say what scikit-learn says.
     same = sum(ml.predict({f: float(v) for f, v in zip(FEATURES, x)})["kind"] == p for x, p in zip(X[:200], clf.predict(X[:200])))

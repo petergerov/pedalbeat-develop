@@ -124,7 +124,7 @@ function render() {
   document.getElementById("list").innerHTML = rows.slice(0, shown).map(d => `
     <div class="song">
       <div class="head"><span class="name">${esc(d.title)} <small>${esc(d.artist)}</small></span>
-        <span class="score ${cls(d.model)}">${pct(d.model)}</span><span class="rule">rules ${pct(d.rules)}</span></div>
+        <span class="score ${cls(d.model)}">${pct(d.model)}</span><span class="rule">rules ${pct(d.rules)} · judged by ${d.labels === "words" ? "the sung words" : "the chords (less sure)"}</span></div>
       <div class="row"><span>Sheet</span><div class="chips">${chips(d.sheet, false)}</div></div>
       <div class="row"><span>Model</span><div class="chips">${chips(d.ours, true)}</div></div>
       <div class="row"><span>Rules</span><div class="chips">${chips(d.oursRules, true)}</div></div>

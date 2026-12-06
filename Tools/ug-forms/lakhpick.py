@@ -3,7 +3,9 @@
 known artists first, titles not in midi-songs already; extracts them to ../pedalbeat-data/midi-songs/lakh_train/
 with a map (artist, title, file) that ugforms.py reads like midi_map.json.
 
-  python3 Tools/ug-forms/lakhpick.py 3000
+  python3 Tools/ug-forms/lakhpick.py 3000            # the best known
+  python3 Tools/ug-forms/lakhpick.py 2000 --lyrics   # more, only MIDIs with sung words (karaoke files): the songs
+                                                     # whose sections the sheet's words can label
 """
 import json, os, re, sqlite3, sys, tarfile
 
@@ -17,10 +19,17 @@ def slug(s):
     return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")
 
 
-def main(n):
+def lyric_events(data):
+    """How many lyric meta events (FF 05) a MIDI file has (a quick scan, no parsing)."""
+    return data.count(b"\xff\x05")
+
+
+def main(n, lyrics=False):
     scores = json.load(open(os.path.join(LAKH, "match_scores.json")))
     db = sqlite3.connect(os.path.join(LAKH, "track_metadata.db"))
     have = {(s["artist"].lower(), s["title"].lower()) for s in json.load(open(os.path.join(DATA, "midi_map.json")))["songs"]}
+    old = json.load(open(os.path.join(OUT, "map.json")))["songs"] if os.path.exists(os.path.join(OUT, "map.json")) else []
+    have |= {(s["artist"].lower(), s["title"].lower()) for s in old}
     rows = []
     for tid, md5s in scores.items():
         md5, score = max(md5s.items(), key=lambda kv: kv[1])
@@ -39,22 +48,31 @@ def main(n):
         seen.add(key)
         picked.append({"artist": artist, "title": re.sub(r"\s*\(.*\)$", "", title), "track_id": tid, "md5": md5,
                        "midi_file": f"lakh_train/{slug(artist)}__{slug(title)}__lmd{md5[:9]}.mid"})
-        if len(picked) >= n:
+        if len(picked) >= (n * 6 if lyrics else n):   # with --lyrics: candidates, most have no words
             break
     os.makedirs(OUT, exist_ok=True)
     want = {f"lmd_matched/{p['track_id'][2]}/{p['track_id'][3]}/{p['track_id'][4]}/{p['track_id']}/{p['md5']}.mid": p for p in picked}
     got = 0
+    rank = {id(p): i for i, p in enumerate(picked)}
+    kept = []
     with tarfile.open(os.path.join(LAKH, "lmd_matched.tar.gz"), "r|gz") as tar:
         for m in tar:
             p = want.get(m.name)
             if p and m.isfile():
-                with open(os.path.join(DATA, p["midi_file"]), "wb") as f:
-                    f.write(tar.extractfile(m).read())
-                got += 1
+                data = tar.extractfile(m).read()
+                if lyrics and lyric_events(data) < 50:
+                    continue
+                kept.append((rank[id(p)], p, data))
+    kept.sort(key=lambda x: x[0])
+    for _, p, data in kept[:n]:
+        with open(os.path.join(DATA, p["midi_file"]), "wb") as f:
+            f.write(data)
+        got += 1
+    picked = old + [p for _, p, _ in kept[:n]]
     picked = [p for p in picked if os.path.exists(os.path.join(DATA, p["midi_file"]))]
     json.dump({"songs": picked}, open(os.path.join(OUT, "map.json"), "w"), indent=1)
     print(f"{got} MIDIs extracted to {OUT} ({len(rows)} matched tracks with a good match)")
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 3000)
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 3000, "--lyrics" in sys.argv)

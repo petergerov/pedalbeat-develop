@@ -1433,7 +1433,7 @@ extension MIDISongSplitter {
                         sung = c
                     }
                     let dump: [String: Any] = [
-                        "title": title, "formStart": formStart, "sung": sung as Any,
+                        "title": title, "formStart": formStart, "sung": sung as Any, "words": barWords as Any,
                         "pieces": pieces.map { [$0.start, $0.end, $0.kind ?? -1] },
                         "names": Dictionary(uniqueKeysWithValues: names.map { (String($0.key), $0.value) }),
                         "features": Dictionary(uniqueKeysWithValues: feats.map { (String($0.key), $0.value) }),

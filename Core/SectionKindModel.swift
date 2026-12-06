@@ -41,7 +41,16 @@ enum SectionKindModel {
         let config = MLModelConfiguration()
         config.computeUnits = .cpuOnly   // a few small trees: no need to wake the GPU or the Neural Engine
         for u in urls where FileManager.default.fileExists(atPath: u.path) {
-            if let m = try? MLModel(contentsOf: u, configuration: config) { return m }
+            guard let m = try? MLModel(contentsOf: u, configuration: config) else { continue }
+            // The model must take exactly the inputs `kindFeatures` makes (a model from other inputs names nothing).
+            let inputs = Set(m.modelDescription.inputDescriptionsByName.keys)
+            guard inputs == Set(featureNames) else {
+                NSLog("PedalBeat: SectionKind model inputs (%d) do not match the splitter's features (%d) — rules name sections",
+                      inputs.count, featureNames.count)
+                assertionFailure("SectionKind.mlmodel does not match SectionKindModel.featureNames")
+                return nil
+            }
+            return m
         }
         return nil
     }
@@ -51,7 +60,11 @@ enum SectionKindModel {
     static func kinds(_ features: [Int: [Double]]) -> [Int: String]? {
         guard let model else { return nil }
         var out: [Int: String] = [:], chorusChance: [Int: Double] = [:]
-        for (k, f) in features where f.count == featureNames.count {
+        for (k, f) in features {
+            guard f.count == featureNames.count else {
+                assertionFailure("kindFeatures made \(f.count) values, the model takes \(featureNames.count)")
+                return nil
+            }
             var input: [String: Any] = [:]
             for (name, v) in zip(featureNames, f) { input[name] = v }
             guard let provider = try? MLDictionaryFeatureProvider(dictionary: input),

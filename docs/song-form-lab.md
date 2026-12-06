@@ -166,6 +166,45 @@ forest, histogram boosting) all 49–51 %: the inputs, not the model, set the li
 unchanged, 1250 of 1252 songs with a chorus). Most important inputs now: melody density, where the kind first
 comes, mean position, whether the song has a melody, drum hits, note density, melody height.
 
+**More inputs did not help** (same data and folds, two seeds each): 22 inputs 50.1–50.7 %, 32 (drum voices,
+bass, chord changes, title words) 50.9 %, 49 (plus rank among the song's repeated kinds and the difference to the
+partner kind right before / after) 50.6–50.8 % — all noise. Glueing a shared first half to its second halves
+(Hello Mary Lou: G C G D before both the verse's and the chorus's second half) makes 16-bar phrases like the sheet,
+score 51.0 → 51.3 %. What limits the score now is most likely the labels: where verse and chorus share chords the
+alignment to the sheet guesses (Bad Moon Rising: ours Verse · Chorus · Verse · Chorus like the sheet, scored 0 %).
+The song-by-song report (`kindmodel.py report`, `webstat/section-names.html`): with the model 176 songs ≥ 80 %
+named as the sheet, 475 at 50–80 %, 412 at 20–50 %, 152 below (rules: 67 / 279 / 501 / 368).
+
+**Clean labels from the words (the turning point).** Where the MIDI has lyrics and the sheet its words, each of our
+phrases takes the kind of the sheet section whose words it sings (`kindmodel.lyric_labels`; the sheets' words per
+section: `ugforms.py fetchtext`, stored with the sheet). On those songs the chord alignment agreed with the words
+on only **68.5 %** of the bars — a third of the chord labels were wrong, which capped both training and measuring.
+Judged by the words (255 songs, 17 453 bars, 5-fold by song):
+
+| | Bars named as the sheet |
+|---|---:|
+| Rules | 50.5 % |
+| Model trained on chord labels | 66.0 % |
+| **Model trained on word labels where there, else chord labels** | **71.4 %** |
+| Model trained on the 255 word-labelled songs only | 72.0 % |
+
+So the earlier ~50 % understated the model (the measure was as noisy as the labels), and clean labels add 5–6
+points. More songs with words: `lakhpick.py 2500 --lyrics` picks Lakh MIDIs with lyric events (karaoke files).
+
+**With 2500 more Lakh karaoke MIDIs** (`lakhpick.py 2500 --lyrics`, 722 with a sheet with sections): 460 songs
+labelled by their words (29 837 bars). The chord labels now hurt: trained on chord labels 67.5 %, words where
+there 71.4 %, **words only 73.8 %**. Most imported MIDIs have no lyrics, so each word-labelled kind is also learnt
+as without lyrics (word inputs zeroed): with lyrics 73.1 %, **without lyrics 70.6 %** (words only: 66.2 % without
+lyrics). That is the shipped model (`kindmodel.training_set`). On the 460 songs judged by their words: 211 songs
+≥ 80 % named as the sheet, 168 at 50–80 %, 48 at 20–50 %, 33 below (rules: 89 / 146 / 131 / 94).
+
+Not every song gets better: Hotel California (no lyrics in its MIDI) now reads its verse as the chorus. Its MIDI
+starts with the chorus at the first groove bar, verse rounds outnumber the choruses 6 : 2 — without words the
+model weighs that the other way.
+
+The app checks that the model takes exactly `SectionKindModel.featureNames` (Core ML ignores extra inputs; a
+model of other inputs would otherwise name with whatever it finds).
+
 **What failed first:** letting the model pick *one* verse and *one* chorus per song (like the rules): 43 %. The
 rules lose mostly there — songs have ~6 kinds, a 16-bar verse is often two 4-bar kinds, and the rules call the
 third and later kinds Part / Bridge / Instrumental. Random forest, deeper boosting, the rule's name as an extra

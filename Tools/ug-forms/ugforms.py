@@ -44,6 +44,46 @@ def sections(content):
     return out
 
 
+def section_words(content):
+    """The words sung in each section of a sheet, in the order of `sections` (lowercase, letters only)."""
+    out = []
+    for line in content.split("\n"):
+        if re.match(r"\s*\[(?!/?ch\]|/?tab\])([^\]]+)\]", line):
+            out.append([])
+            continue
+        if not out:
+            continue
+        text = re.sub(r"\[ch\][^\[]*\[/ch\]", " ", line)
+        text = re.sub(r"\[/?tab\]", " ", text)
+        words = re.findall(r"[a-zA-Z']+", text.lower())
+        # A chord line has no words left; a lyric line has some.
+        if len(words) >= 2:
+            out[-1] += [w.strip("'") for w in words]
+    return out
+
+
+def fetch_text(forms_path):
+    """Adds the sung words per section to cached sheets that have sections (one request each, from the stored url)."""
+    names = song_names()
+    for f in read_forms(forms_path):
+        if f not in names:
+            continue
+        path = cache_path(*names[f])
+        if not os.path.exists(path):
+            continue
+        d = json.load(open(path))
+        if not d.get("sections") or not d.get("url") or "words" in d:
+            continue
+        try:
+            tab = store(d["url"])
+            d["words"] = section_words(tab["tab_view"]["wiki_tab"]["content"])
+        except Exception as e:  # noqa: BLE001
+            d["words_error"] = str(e)
+        json.dump(d, open(path, "w"))
+        print(f"{d['artist']} – {d['title']}: {sum(len(w) for w in d.get('words', []))} words", flush=True)
+        time.sleep(1.5)
+
+
 def song_names():
     """MIDI file name → (artist, title): midi-songs (midi_map.json) and the Lakh training songs (lakh_train/map.json)."""
     songs = json.load(open(MAP))["songs"]
@@ -93,6 +133,7 @@ def fetch(forms_path):
                 result["url"] = best["tab_url"]
                 result["votes"] = best.get("votes")
                 result["sections"] = sections(tab["tab_view"]["wiki_tab"]["content"])
+                result["words"] = section_words(tab["tab_view"]["wiki_tab"]["content"])
                 if len(result["sections"]) >= 3:
                     break
         except Exception as e:  # noqa: BLE001 — a song without a sheet is skipped
@@ -407,6 +448,8 @@ def align(paths):
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "fetch":
         fetch(sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "fetchtext":
+        fetch_text(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "align":
         align(sys.argv[2:])
     elif len(sys.argv) >= 3 and sys.argv[1] == "label":
