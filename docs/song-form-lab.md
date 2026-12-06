@@ -202,6 +202,14 @@ Not every song gets better: Hotel California (no lyrics in its MIDI) now reads i
 starts with the chorus at the first groove bar, verse rounds outnumber the choruses 6 : 2 — without words the
 model weighs that the other way.
 
+**Whole-song swaps are rare; instrumentals were the gap.** Of 278 word-labelled songs with a clear verse and chorus
+the model swapped the two in 11 (15 as without lyrics) — Hotel California is one of few. A second model deciding
+"which of the two is the chorus" made it worse (73.1 → 71.1 %). What was missing: the word labels only labelled
+sung phrases, so instrumentals, solos and interludes (19 % of the bars) were hardly ever learnt. Now a phrase
+without a sung word inside the song's sung stretch is labelled other. Judged on the same, fuller labels (528 songs,
+33 589 bars): with lyrics 65.6 → **69.4 %**, as without lyrics 63.3 → **67.2 %**; other found 13 → 42 % of its
+bars, verse 76 → 73 %, chorus 81 → 80 %.
+
 The app checks that the model takes exactly `SectionKindModel.featureNames` (Core ML ignores extra inputs; a
 model of other inputs would otherwise name with whatever it finds).
 

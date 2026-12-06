@@ -40,8 +40,16 @@ def lyric_labels(pieces, words, sheet):
     if len({k for k, _ in secs}) < 2:
         return None
     out = []
+    # The sung stretch of the song: a phrase without a word inside it is an instrumental, solo or interlude (other);
+    # before the first and after the last sung bar it is intro / outro (not labelled).
+    sung_bars = [b for b in range(len(words)) if len(words[b]) > 0]
+    first, last = (sung_bars[0], sung_bars[-1]) if sung_bars else (0, -1)
     for s, e, k in pieces:
         mine = set(w for b in range(s, e) if 0 <= b < len(words) for w in words[b] if len(w) >= 2)
+        if not any(0 <= b < len(words) and words[b] for b in range(s, e)):
+            silent = os.environ.get("NO_SILENT_OTHER") is None and e - s >= 4 and s > first and e <= last
+            out.append("O" if silent else None)
+            continue
         if len(mine) < 4:
             out.append(None)
             continue
