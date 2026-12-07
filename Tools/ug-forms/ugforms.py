@@ -62,6 +62,51 @@ def section_words(content):
     return out
 
 
+def plain_title(t):
+    """A title to compare: lowercase, without (…) / […] / " - Remastered …" tails, feat., punctuation."""
+    t = t.lower()
+    t = re.sub(r"\s*[\(\[].*?[\)\]]", "", t)
+    t = re.sub(r"\s+-\s+.*$", "", t)
+    t = re.sub(r"\b(feat|ft)\.?\s.*$", "", t)
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def fetch_again(forms_path):
+    """A second try for songs whose first search found no sheet with sections: the title without its version tail,
+    compared loosely, and up to six versions (by votes) until one marks its sections. Only for MIDIs with lyrics
+    (the ones whose sections the sheet's words can label): pass a list of those."""
+    names = song_names()
+    for f in read_forms(forms_path):
+        if f not in names:
+            continue
+        artist, title = names[f]
+        path = cache_path(artist, title)
+        old = json.load(open(path)) if os.path.exists(path) else {}
+        if (old.get("sections") and len(old["sections"]) >= 3) or old.get("retried"):
+            continue
+        result = {"artist": artist, "title": title, "sections": None, "searched": True, "retried": True}
+        try:
+            want = plain_title(title)
+            q = urllib.parse.quote(f"{artist} {want}")
+            data = store(f"https://www.ultimate-guitar.com/search.php?search_type=title&value={q}")
+            hits = [r for r in (data or {}).get("results", []) if r.get("type") == "Chords"
+                    and plain_title(r.get("song_name", "")) == want]
+            for best in sorted(hits, key=lambda r: -(r.get("votes") or 0))[:6]:
+                time.sleep(1.5)
+                tab = store(best["tab_url"])
+                content = tab["tab_view"]["wiki_tab"]["content"]
+                secs = sections(content)
+                if len(secs) >= 3:
+                    result.update(url=best["tab_url"], votes=best.get("votes"), sections=secs,
+                                  words=section_words(content))
+                    break
+        except Exception as e:  # noqa: BLE001
+            result["error"] = str(e)
+        json.dump(result, open(path, "w"))
+        print(f"{artist} – {title}: {len(result['sections'] or [])} sections", flush=True)
+        time.sleep(1.5)
+
+
 def fetch_text(forms_path):
     """Adds the sung words per section to cached sheets that have sections (one request each, from the stored url)."""
     names = song_names()
@@ -448,6 +493,8 @@ def align(paths):
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "fetch":
         fetch(sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "fetchagain":
+        fetch_again(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "fetchtext":
         fetch_text(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "align":

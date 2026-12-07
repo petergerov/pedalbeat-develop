@@ -173,7 +173,9 @@ def name_kinds(rs, p, classes):
 
 def model():
     from sklearn.ensemble import GradientBoostingClassifier
-    return GradientBoostingClassifier(n_estimators=150, max_depth=3, learning_rate=0.08, subsample=0.8, random_state=1)
+    # With 1300+ word-labelled songs a bigger ensemble pays (150 trees of depth 3: 71.3 / 69.2 %, these: 72.2 / 70.7 %
+    # with / without lyrics); histogram boosting is as good but Core ML cannot take it.
+    return GradientBoostingClassifier(n_estimators=500, max_depth=5, learning_rate=0.03, subsample=0.8, random_state=1)
 
 
 def train():

@@ -210,6 +210,26 @@ without a sung word inside the song's sung stretch is labelled other. Judged on 
 33 589 bars): with lyrics 65.6 → **69.4 %**, as without lyrics 63.3 → **67.2 %**; other found 13 → 42 % of its
 bars, verse 76 → 73 %, chorus 81 → 80 %.
 
+**Much more data from the sheets (December 7).** `lakhpick.py --lyrics` now takes every version of a Lakh track
+that matches (the karaoke file is often not the best match): 4000 more lyric MIDIs (9991 Lakh MIDIs in all).
+`ugforms.py fetchagain` searched once more for the lyric songs without a sheet — the title without its version tail
+("Yesterday (Remastered 2009)" → "yesterday"), up to six versions: 700 more sheets. 4530 sheets with sections, 2762
+with words; **1338 songs labelled by their words** (86 989 bars).
+
+| | with lyrics | as without lyrics |
+|---|---:|---:|
+| Rules | 49.4 % | |
+| 150 trees, depth 3 | 71.3 % | 69.2 % |
+| 500 trees, depth 5 (more data lets a bigger model help) | 72.2 % | 70.7 % |
+| **+ a kind split into its sung and unsung pieces** | **75.2 %** | **73.8 %** |
+
+The split: a kind played both sung and unsung — a riff in the intro, under the verse and in the instrumentals
+(Summer of 69: D A everywhere) — had one name for all of it; learnt from labels where its unsung pieces are other,
+the model called the verse "Instrumental". With a melody, the splitter now makes the unsung pieces their own kind
+(`FORM_NO_SUNG_SPLIT=1` to compare). Summer of 69 now reads Verse · Chorus · Bridge · Verse · Chorus · Verse ·
+Instrumental · Verse · Chorus · Verse · Instrumental · Outro. Hotel California stays wrong (no melody, no lyrics).
+The model file is 2 MB (500 trees × 3 classes).
+
 The app checks that the model takes exactly `SectionKindModel.featureNames` (Core ML ignores extra inputs; a
 model of other inputs would otherwise name with whatever it finds).
 

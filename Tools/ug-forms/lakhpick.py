@@ -16,7 +16,7 @@ OUT = os.path.join(DATA, "lakh_train")
 
 
 def slug(s):
-    return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")
+    return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")[:60]   # file names stay short (opera credits run on)
 
 
 def lyric_events(data):
@@ -33,7 +33,7 @@ def main(n, lyrics=False):
     rows = []
     for tid, md5s in scores.items():
         md5, score = max(md5s.items(), key=lambda kv: kv[1])
-        if score < 0.7:
+        if score < 0.7 and not lyrics:
             continue
         r = db.execute("select artist_name, title, artist_familiarity from songs where track_id=?", (tid,)).fetchone()
         if not r or not r[0] or not r[1]:
@@ -46,23 +46,37 @@ def main(n, lyrics=False):
         if key in seen or key in have:
             continue
         seen.add(key)
+        # With --lyrics every version of the track that matches well enough is a candidate (the karaoke file is
+        # often not the best-matching one); the first with words in match order is kept.
+        versions = ([m for m, sc in sorted(scores[tid].items(), key=lambda kv: -kv[1]) if sc >= 0.6] if lyrics else [md5])
         picked.append({"artist": artist, "title": re.sub(r"\s*\(.*\)$", "", title), "track_id": tid, "md5": md5,
+                       "versions": versions,
                        "midi_file": f"lakh_train/{slug(artist)}__{slug(title)}__lmd{md5[:9]}.mid"})
-        if len(picked) >= (n * 6 if lyrics else n):   # with --lyrics: candidates, most have no words
+        if len(picked) >= (n * 20 if lyrics else n):   # with --lyrics: candidates, most have no words
             break
     os.makedirs(OUT, exist_ok=True)
-    want = {f"lmd_matched/{p['track_id'][2]}/{p['track_id'][3]}/{p['track_id'][4]}/{p['track_id']}/{p['md5']}.mid": p for p in picked}
+    want = {f"lmd_matched/{p['track_id'][2]}/{p['track_id'][3]}/{p['track_id'][4]}/{p['track_id']}/{v}.mid": (p, i)
+            for p in picked for i, v in enumerate(p["versions"])}
     got = 0
     rank = {id(p): i for i, p in enumerate(picked)}
-    kept = []
+    best = {}   # track → (version order, data): the best-matching version that qualifies
     with tarfile.open(os.path.join(LAKH, "lmd_matched.tar.gz"), "r|gz") as tar:
         for m in tar:
-            p = want.get(m.name)
-            if p and m.isfile():
+            hit = want.get(m.name)
+            if hit and m.isfile():
+                p, order = hit
                 data = tar.extractfile(m).read()
                 if lyrics and lyric_events(data) < 50:
                     continue
-                kept.append((rank[id(p)], p, data))
+                if id(p) not in best or order < best[id(p)][0]:
+                    best[id(p)] = (order, data, p)
+    kept = []
+    for key, (order, data, p) in best.items():
+        md5 = p["versions"][order]
+        p = {k: v for k, v in p.items() if k != "versions"}
+        p["md5"] = md5
+        p["midi_file"] = re.sub(r"__lmd[0-9a-f]+\.mid$", f"__lmd{md5[:9]}.mid", p["midi_file"])
+        kept.append((rank[key], p, data))
     kept.sort(key=lambda x: x[0])
     for _, p, data in kept[:n]:
         with open(os.path.join(DATA, p["midi_file"]), "wb") as f:

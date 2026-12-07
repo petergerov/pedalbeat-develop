@@ -1347,7 +1347,25 @@ extension MIDISongSplitter {
             let usedPhrases: Bool
             if let best {
                 usedPhrases = true
-                let pieces = best.pieces
+                var pieces = best.pieces
+                // A kind played both sung and unsung (a riff under the verse, in the intro and the instrumentals: Summer
+                // of 69) is two kinds when the MIDI has a melody: the unsung pieces apart, so they can be named
+                // instrumental and the sung ones verse.
+                if let mel = melodyNotes, ProcessInfo.processInfo.environment["FORM_NO_SUNG_SPLIT"] == nil {
+                    var melBars = Set<Int>()
+                    for m in mel { melBars.insert((m.tick - originTick) / barTicks) }
+                    func sungShare(_ p: Piece) -> Double {
+                        Double((p.start..<p.end).filter { melBars.contains($0) }.count) / Double(max(p.end - p.start, 1))
+                    }
+                    var nextKind = (pieces.compactMap(\.kind).max() ?? -1) + 1
+                    for k in Set(pieces.compactMap(\.kind)).sorted() {
+                        let idx = pieces.indices.filter { pieces[$0].kind == k }
+                        let unsung = idx.filter { sungShare(pieces[$0]) <= 0.1 }, sung = idx.filter { sungShare(pieces[$0]) >= 0.5 }
+                        guard !unsung.isEmpty, !sung.isEmpty else { continue }
+                        for i in unsung { pieces[i].kind = nextKind }
+                        nextKind += 1
+                    }
+                }
                 // With lyrics in the MIDI, the words say which kind is the chorus: its words come back, a verse's do
                 // not (the chords alone cannot tell: the first repeated kind is taken for the verse).
                 var chorusByWords: Int?
