@@ -86,6 +86,8 @@ public enum MIDISongSplitter {
         var trackNames: [Int: String] = [:]
         /// Sung words (lyric events; text events after the start that are not karaoke headers).
         var lyrics: [(tick: Int, text: String)] = []
+        /// Marker events ("Verse 1", "Chorus" … in many arranged MIDIs).
+        var markers: [(tick: Int, text: String)] = []
         var endTick = 0
     }
 
@@ -161,6 +163,8 @@ public enum MIDISongSplitter {
                         if midi.trackNames[track] == nil { midi.trackNames[track] = String(decoding: d, as: UTF8.self) }
                     case 0x05:
                         midi.lyrics.append((t, String(decoding: d, as: UTF8.self)))
+                    case 0x06:
+                        midi.markers.append((t, String(decoding: d, as: UTF8.self)))
                     case 0x01 where t > 0 && d.first != UInt8(ascii: "@"):   // karaoke text, not its "@" headers
                         midi.lyrics.append((t, String(decoding: d, as: UTF8.self)))
                     default: break
@@ -387,12 +391,30 @@ extension MIDISongSplitter {
         }
 
         /// Enough to be a groove or a fill: three hits with kick or snare, else four of anything (songs with
-        /// only hand percussion: congas, shaker, tambourine … are grooves too).
+        /// only hand percussion: congas, shaker, tambourine … are grooves too); or a sparse steady beat.
         func musical(_ i: Int) -> Bool {
             let h = bars[i]
-            guard h.count >= 3 else { return false }
+            guard h.count >= 3 else { return sparseSteady.contains(i) }
             return h.count >= 4 || count(i, .kick) > 0 || count(i, .snare) > 0
         }
+
+        /// Bars of a sparse steady beat: one or two hits of kick or snare, played the same in at least six of the
+        /// sixteen bars around (Hotel California's verses: a snare on two and four, the band playing on). A groove,
+        /// not an empty bar — else the song starts where the drums get busier and its first verses are lost.
+        lazy var sparseSteady: Set<Int> = {
+            guard ProcessInfo.processInfo.environment["SPLIT_NO_SPARSE"] == nil else { return [] }
+            let n = bars.count
+            func sparse(_ i: Int) -> Bool {
+                let h = bars[i]
+                return (1...2).contains(h.count) && h.allSatisfy { [.kick, .snare].contains(MIDISongSplitter.voice($0.gm)) }
+            }
+            var out = Set<Int>()
+            for i in 0..<n where sparse(i) {
+                let alike = (max(0, i - 8)...min(n - 1, i + 8)).filter { $0 != i && sparse($0) && similarity(i, $0) >= 0.9 }.count
+                if alike >= 6 { out.insert(i) }
+            }
+            return out
+        }()
 
         // MARK: Structure
 
@@ -907,6 +929,30 @@ extension MIDISongSplitter {
             return chords.contains { $0 >= 0 } ? chords : nil
         }()
 
+        /// The song's sections as its marker events name them (bar, label, display name), when at least two markers name
+        /// a section (Intro, Verse, Pre-Chorus, Chorus, Bridge, Solo, Instrumental, Outro); other markers are ignored.
+        lazy var sectionMarkers: [(bar: Int, label: String, name: String, own: String?)]? = {
+            let kinds: [(pattern: String, label: String, name: String)] = [
+                ("pre.?chorus|pre.?refrain|build", "part", "Pre-Chorus"), ("chorus|refrain|hook", "chorus", "Chorus"),
+                ("verse|strophe|couplet", "verse", "Verse"), ("bridge|middle 8|middle eight", "bridge", "Bridge"),
+                ("solo", "solo", "Solo"), ("instrumental|interlude|break", "instrumental", "Instrumental"),
+                ("intro", "intro", "Intro"), ("outro|ending|coda|fade|harmon", "outro", "Outro"),
+            ]
+            var out: [(bar: Int, label: String, name: String, own: String?)] = []
+            for m in midi.markers.sorted(by: { $0.tick < $1.tick }) {
+                let text = m.text.lowercased()
+                guard let k = kinds.first(where: { text.range(of: $0.pattern, options: .regularExpression) != nil }) else { continue }
+                // On the nearest bar line (a marker a little early or late still starts its bar).
+                let bar = Int((Double(m.tick - originTick) / Double(barTicks)).rounded())
+                // The marker's own name when it numbers the section ("Verse 3", "Chorus 2").
+                let trimmed = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let own = trimmed.range(of: #"\d"#, options: .regularExpression) != nil && trimmed.count <= 24 ? trimmed : nil
+                if let last = out.last, last.bar == bar { out[out.count - 1] = (bar, k.label, k.name, own); continue }
+                out.append((bar, k.label, k.name, own))
+            }
+            return out.count >= 2 ? out : nil
+        }()
+
         /// The words sung in each bar (lowercase, letters only), from the lyric events. Nil with fewer than 50 events.
         lazy var barWords: [[String]]? = {
             guard midi.lyrics.count >= 50 else { return nil }
@@ -1156,6 +1202,35 @@ extension MIDISongSplitter {
             let coverNeed: Double = 0.6
             guard let firstRun = runs.first, let lastRun = runs.last else { return [] }
             let formStart = firstRun.start, formEnd = lastRun.end
+            // The MIDI names its sections with markers: they are the form (before the rules and the model).
+            if let marks = sectionMarkers, ProcessInfo.processInfo.environment["FORM_NO_MARKERS"] == nil {
+                var sections: [(label: String, name: String, own: String?, start: Int, end: Int)] = []
+                for (i, m) in marks.enumerated() {
+                    let start = max(m.bar, formStart), end = min(i + 1 < marks.count ? marks[i + 1].bar : formEnd, formEnd)
+                    guard end > start else { continue }
+                    sections.append((m.label, m.name, m.own, start, end))
+                }
+                if let first = sections.first, first.start > formStart {
+                    // Bars before the first marker: its intro — or, one bar (a pickup), part of the first section.
+                    if first.start - formStart <= 1 { sections[0].start = formStart }
+                    else { sections.insert(("intro", "Intro", nil, formStart, first.start), at: 0) }
+                }
+                if !sections.isEmpty {
+                    debug("form: \(sections.count) sections from the MIDI's markers")
+                    var totals: [String: Int] = [:], seen: [String: Int] = [:]
+                    for c in sections { totals[c.name, default: 0] += 1 }
+                    var form: [MIDISongImporter.SongLayout.FormSection] = sections.map { c in
+                        seen[c.name, default: 0] += 1
+                        let name = c.own ?? (totals[c.name]! > 1 && !["Intro", "Outro"].contains(c.name) ? "\(c.name) \(seen[c.name]!)" : c.name)
+                        return .init(name: name, part: (runs.last { $0.start <= c.start } ?? firstRun).family,
+                                     chords: chordText(h, from: c.start * beatsPerBar, beats: (c.end - c.start) * beatsPerBar, keepEmpty: true))
+                    }
+                    if let (b, c) = ending {
+                        form.append(.init(name: "Outro", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
+                    }
+                    return form
+                }
+            }
 
             /// One bar as a tuple of beat chord codes (-1 = none).
             func barCodes(_ bar: Int) -> [Int] {
@@ -1515,6 +1590,28 @@ extension MIDISongSplitter {
             for c in labeled {
                 if let last = merged.last, last.label == c.label, last.part == c.part, last.end == c.start,
                    last.inForm == c.inForm, short || ["solo", "instrumental", "intro"].contains(c.label) || !usedPhrases {
+                    merged[merged.count - 1].end = c.end
+                } else {
+                    merged.append(c)
+                }
+            }
+            // A section of one bar is no part of its own — a fill, a pickup, a groove changed for a bar: it belongs to
+            // the section before it (the first to the one after). Then equal neighbours are one again.
+            var tidy: [(label: String, start: Int, end: Int, part: Int, inForm: Bool, group: Int)] = []
+            for c in merged {
+                if c.end - c.start <= 1, let last = tidy.last, last.inForm == c.inForm, last.end == c.start {
+                    tidy[tidy.count - 1].end = c.end
+                } else if let last = tidy.last, last.end - last.start <= 1, last.inForm == c.inForm, last.end == c.start,
+                          tidy.count == 1 || tidy[tidy.count - 2].inForm != c.inForm {
+                    tidy[tidy.count - 1] = (c.label, last.start, c.end, c.part, c.inForm, c.group)
+                } else {
+                    tidy.append(c)
+                }
+            }
+            merged = []
+            for c in tidy {
+                if let last = merged.last, last.label == c.label, last.part == c.part, last.end == c.start, last.inForm == c.inForm,
+                   !usedPhrases || last.group == c.group || ["solo", "instrumental", "intro"].contains(c.label) {
                     merged[merged.count - 1].end = c.end
                 } else {
                     merged.append(c)

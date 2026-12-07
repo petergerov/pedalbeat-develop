@@ -230,6 +230,28 @@ the model called the verse "Instrumental". With a melody, the splitter now makes
 Instrumental · Verse · Chorus · Verse · Instrumental · Outro. Hotel California stays wrong (no melody, no lyrics).
 The model file is 2 MB (500 trees × 3 classes).
 
+**Section markers in the MIDI.** 423 of our MIDIs already name their sections with marker events (FF 06: "Verse
+1", "Chorus", "Intro", "Bridge" …). When at least two markers name a section, they are the form — before the rules
+and the model (`Analysis.sectionMarkers`; `FORM_NO_MARKERS=1` to compare); a marker that numbers its section keeps
+its own name ("Verse 3"). Hotel California had no lyrics and no melody to tell its verse from its chorus; its two
+MIDIs now carry markers (originals in `../pedalbeat-data/midi-songs/backup-before-markers/`) and read Chorus 1 ·
+Verse 3 · Verse 4 · Chorus 2 · Verse 5 · Verse 6 · Solo · Outro, as the record. (The real lyrics are not put in: they
+are not ours to ship with the song pack.) A MIDI imported with markers is read the same way.
+
+**A sparse steady beat is a groove.** A bar counted for the grooves only with three hits; Hotel California's
+drums play a snare on two and four through its first two verses, so the song started at the first chorus. Now one
+or two hits of kick or snare, played the same in at least six of the sixteen bars around, are a groove too
+(`Analysis.sparseSteady`; `SPLIT_NO_SPARSE=1` to compare). 10 of the 1025 midi-songs change: Hotel California
+(Verse 1 · Chorus 1 · Verse 2 · Chorus 2 · Verse 3 · Solo · Outro, its markers now named as the sheet: two sung
+verses one Verse), Uncle Kracker's Follow Me (its first verse is back), The Cure, The Cars (start earlier); Tom
+Petty's Wildflowers reads a little more broken up. Its intro has no drums at all: a drum machine cannot play it,
+the song in PedalBeat starts at the first verse.
+
+**One-bar sections are folded away.** Where no phrases explain a song (Part A/B… from the drum grooves), a groove
+changed for one bar — a fill, a transition — was a section of its own and drew as an empty box (Against the Wind:
+39 sections, many of one bar). A one-bar section now belongs to the one before it, equal neighbours then join:
+Against the Wind has 14.
+
 The app checks that the model takes exactly `SectionKindModel.featureNames` (Core ML ignores extra inputs; a
 model of other inputs would otherwise name with whatever it finds).
 
