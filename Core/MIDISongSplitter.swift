@@ -1415,6 +1415,42 @@ extension MIDISongSplitter {
                 if let bestGrid, !drumsFit || bestGrid.cover >= drumsCover.cover + 0.1 { best = bestGrid; break }
                 if drumsFit { best = (drumsCover.cover, drums.quality, drums.pieces, drums.kinds, length, false); break }
             }
+            // No chord phrases explain the song: its drum grooves cut it into sections, left unnamed — which is the
+            // verse or the chorus cannot be told from grooves alone, and "Part A/B" only read like song parts. Short
+            // runs one after the other (a groove changing every bar or two, as under a riff) are one passage.
+            var fromGrooves = false
+            if best == nil, ProcessInfo.processInfo.environment["FORM_PART_FALLBACK"] == nil {
+                var pieces: [Piece] = runs.enumerated().map { k, r in (r.start, k + 1 < runs.count ? runs[k + 1].start : r.end, r.family) }
+                var passages: [Piece] = []
+                var passageKinds: [Set<Int>] = []
+                var i = 0
+                while i < pieces.count {
+                    var j = i
+                    while j < pieces.count, pieces[j].end - pieces[j].start <= 2 { j += 1 }
+                    if j - i >= 2 {
+                        let fams = Set(pieces[i..<j].compactMap(\.kind))
+                        // A passage's kind: its grooves (ids past the families', so they never meet a groove's).
+                        let id = (passageKinds.firstIndex(of: fams) ?? { passageKinds.append(fams); return passageKinds.count - 1 }()) + 1000
+                        passages.append((pieces[i].start, pieces[j - 1].end, id))
+                        i = j
+                    } else {
+                        passages.append(pieces[i])
+                        i += 1
+                    }
+                }
+                pieces = passages
+                // Kinds numbered in the order they first come.
+                var ids: [Int: Int] = [:]
+                for p in pieces { if let k = p.kind, ids[k] == nil { ids[k] = ids.count } }
+                pieces = pieces.map { ($0.start, $0.end, $0.kind.flatMap { ids[$0] }) }
+                var count: [Int: Int] = [:]
+                for p in pieces { if let k = p.kind { count[k, default: 0] += 1 } }
+                if count.values.contains(where: { $0 > 1 }) {
+                    debug("form: unnamed sections from the drum grooves (\(ids.count) kinds, \(pieces.count) pieces)")
+                    best = (0, 0, pieces, ids.count, 8, false)
+                    fromGrooves = true
+                }
+            }
 
             /// Sections from the song's start: label, bars, drum part, whether it is in the form, and the phrase it
             /// belongs to (a phrase cut where the drums change part is one section, in two pieces with one name).
@@ -1494,7 +1530,7 @@ extension MIDISongSplitter {
                 // it comes, how the melody and the words go — better than the order of the kinds (`SectionKindModel`).
                 let features = kindFeatures(pieces.map { (start: $0.start, end: $0.end, kind: $0.kind) },
                                             formStart: formStart, h: h, beatsPerBar: beatsPerBar, runs: runs)
-                if ProcessInfo.processInfo.environment["FORM_RULES"] == nil, let model = SectionKindModel.kinds(features) {
+                if !fromGrooves, ProcessInfo.processInfo.environment["FORM_RULES"] == nil, let model = SectionKindModel.kinds(features) {
                     var bridgeUsed = false
                     for p in pieces {
                         guard let k = p.kind, names[k] != "intro", let kind = model[k] else { continue }
@@ -1636,9 +1672,9 @@ extension MIDISongSplitter {
                 if i == 0 || !samePhrase(merged[i - 1], m) { seen[m.label, default: 0] += 1 }
                 guard m.inForm else { continue }
                 var name = display[m.label] ?? "Part"
-                // Fallback without phrase kinds: Part A / Part B from the drum family.
-                if m.label == "part", !usedPhrases {
-                    name = "Part \(Character(UnicodeScalar(65 + min(max(m.part, 0), 25))!))"
+                if fromGrooves || !usedPhrases {
+                    // Sections from the drum grooves only: no name (an empty name reads as "a section" in the app).
+                    name = ""
                 } else if totals[m.label, default: 0] > 1, m.label != "intro" {
                     name += " \(seen[m.label]!)"
                 }

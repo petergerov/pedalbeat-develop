@@ -66,7 +66,9 @@ struct SongPositionView: View {
     private func displayForm(_ form: [SongSection]) -> [SongSection] {
         var out: [SongSection] = []
         for s in form {
-            if let last = out.last, last.name == s.name { out[out.count - 1].chords += s.chords } else { out.append(s) }
+            // (Unnamed sections — a song cut by its drum grooves only — stay apart.)
+            if let last = out.last, !s.name.isEmpty, last.name == s.name { out[out.count - 1].chords += s.chords }
+            else { out.append(s) }
         }
         return out
     }
@@ -74,9 +76,12 @@ struct SongPositionView: View {
     /// "VERSE 2 · bar 3/8" on the left; Bass Follow's state and the next change on the right.
     private func header(title: String, detail: String) -> some View {
         HStack(spacing: 8) {
-            Text(title.uppercased())
-                .font(.system(size: large ? 18 : 13, weight: .bold, design: .monospaced))
-                .foregroundStyle(Theme.accent)
+            // An unnamed section (the song cut by its drum grooves only): just where in it.
+            if !title.isEmpty {
+                Text(title.uppercased())
+                    .font(.system(size: large ? 18 : 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.accent)
+            }
             if !detail.isEmpty {
                 Text(detail).font(.system(size: large ? 15 : 12, design: .monospaced)).opacity(0.75)
             }

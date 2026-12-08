@@ -247,6 +247,13 @@ verses one Verse), Uncle Kracker's Follow Me (its first verse is back), The Cure
 Petty's Wildflowers reads a little more broken up. Its intro has no drums at all: a drum machine cannot play it,
 the song in PedalBeat starts at the first verse.
 
+**Songs cut by their drum grooves only are left unnamed.** Where no chord phrases explain a song (190 of the 1025
+midi-songs: busy harmony, irregular phrases), the sections came from the drum grooves and read "Part A", "Part B" …
+— names of drum patterns, not of song parts (A Thousand Miles: A B A B under the piano riff, every two bars). Naming
+those grooves Verse / Chorus with the model was tried and dropped: it called the piano riff a verse. Now these
+sections have no name (the display shows the boxes and "bar x/y"; the Outro keeps its name), and short runs one after
+the other (a groove changing every bar or two) are one section: A Thousand Miles has 8 sections instead of 17.
+
 **One-bar sections are folded away.** Where no phrases explain a song (Part A/B… from the drum grooves), a groove
 changed for one bar — a fill, a transition — was a section of its own and drew as an empty box (Against the Wind:
 39 sections, many of one bar). A one-bar section now belongs to the one before it, equal neighbours then join:
