@@ -852,6 +852,16 @@ struct SetupTopBar: View {
             Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
                 .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
+            if model.hostHasMixer {
+                // The app's mixer: the guitar and vocal inputs, plugins and sends of the whole rig.
+                Button { model.openAudioMixer() } label: {
+                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
+                        .fixedSize()
+                }
+                .buttonStyle(PanelButtonStyle(large: true, emphasis: true))
+                .help("The app's audio mixer: plugins, sends, inputs for guitar and vocals")
+                .accessibilityLabel("Audio Mixer")
+            }
             Spacer()
             MasterVolume(model: model)
             SettingsButtons(model: model, showHelp: $showHelp)
@@ -1615,10 +1625,7 @@ private struct PercussionPartsRow: View {
     let here: [PercussionInstrument]
     var body: some View {
         HStack(spacing: 14) {
-            LabeledSlider(title: "Level", value: Binding(get: { model.percVolume }, set: { model.setPercussionVolume($0) }),
-                          range: 0...1.5, format: { "\(Int($0 * 100))%" })
-                .frame(maxWidth: 180)
-                .help("Level of the percussion layers (not the drums' own shaker, tambourine or clap)")
+            // The percussion's level is in the speaker's mini mixer at the top.
             // Only the parts the selected song has (its own layers, or with Auto the generated ones).
             ForEach(PercussionInstrument.allCases.filter(here.contains)) { inst in
                 PercussionToggle(model: model, instrument: inst)
@@ -1894,6 +1901,8 @@ struct PanelButtonStyle: ButtonStyle {
     var highlight = false
     /// The top rows of Setup and Live: a bigger target and text.
     var large = false
+    /// An important button beside a highlighted one (Audio Mixer by Live): accent outline and text, not filled.
+    var emphasis = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(large ? .system(size: 15, weight: .semibold) : .callout.weight(.medium))
@@ -1902,7 +1911,8 @@ struct PanelButtonStyle: ButtonStyle {
             .background((highlight ? Theme.accent.opacity(configuration.isPressed ? 0.6 : 0.85)
                          : Theme.panelHi.opacity(configuration.isPressed ? 0.6 : 1)),
                         in: RoundedRectangle(cornerRadius: 8))
-            .foregroundStyle(highlight ? Color.black : Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent, lineWidth: emphasis ? 2 : 0))
+            .foregroundStyle(highlight ? Color.black : emphasis ? Theme.accent : Color.white)
             .contentShape(Rectangle())
     }
 }

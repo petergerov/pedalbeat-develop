@@ -160,6 +160,8 @@ final class Sequencer {
     private var autoPercEnabled = false
     /// Level of the layers: scales their hits, not the drums'.
     var percGain: Float = 1
+    /// The kit's level (`ParamAddress.drumsVolume`); the percussion layers have `percGain`.
+    var drumGain: Float = 1
     /// Bass Follow prediction: song beats since the part started (-1 = before its first), and the last
     /// beat line counted (pattern and beat in it), so a beat line met twice counts once.
     private var partBeat = -1
@@ -633,7 +635,7 @@ final class Sequencer {
             off += Int(Double(r2) * humanize * 0.010 * sampleRate)
         }
         vel = min(max(vel, 0.02), 1)
-        if !drumsMuted { synth.trigger(drum, velocity: vel, delay: off, gain: gain, layer: layer, back: back) }
+        if !drumsMuted { synth.trigger(drum, velocity: vel, delay: off, gain: layer ? gain : gain * drumGain, layer: layer, back: back) }
         if outCount < outCapacity, let d = Drum(rawValue: drum) {
             outEvents[outCount] = OutEvent(offset: Int32(chunkOffset + off), note: d.gmNote,
                                            velocity: UInt8(min(127, max(1, Int(vel * 127)))))

@@ -214,21 +214,8 @@ private struct BassLevelRow: View {
     private var engine: DrumEngine { model.engine }
 
     var body: some View {
+        // The bass's level is in the speaker's mini mixer at the top (with the drums and the percussion).
         HStack(spacing: 14) {
-            HStack(alignment: .bottom, spacing: 6) {
-                LabeledSlider(title: "Level", value: Binding(get: { bass.volume }, set: { bass.setVolume($0) }),
-                              range: 0...1.5, format: { bass.muted ? "Muted" : "\(Int($0 * 100))%" })
-                    .opacity(bass.muted ? 0.5 : 1)
-                Button { bass.setMuted(!bass.muted) } label: {
-                    Image(systemName: bass.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18).touchTarget()
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(bass.muted ? Theme.accent : Theme.dim)
-                .help(bass.muted ? "Unmute the bass" : "Mute the bass (its notes still go out on MIDI)")
-                .accessibilityLabel(bass.muted ? "Unmute bass" : "Mute bass")
-            }
-            .frame(maxWidth: 260)
-            .help("Level of the bass line in songs that have one")
             BassKitMenu(bass: bass, model: model)
             Spacer(minLength: 0)
         }
