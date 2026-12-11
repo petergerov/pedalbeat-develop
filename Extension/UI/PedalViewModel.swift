@@ -38,6 +38,8 @@ final class PedalViewModel: ObservableObject {
     /// Percussion layers (shaker, tambourine, clap): master switch, level, one switch per instrument.
     @Published var percOn = true
     @Published var percVolume: Double = 1
+    /// The kit's level (`ParamAddress.drumsVolume`).
+    @Published var drumsVolume: Double = 1
     @Published var percInstruments = [Bool](repeating: true, count: PercussionInstrument.count)
     /// Auto Percussion: beats without percussion of their own play generated layers (default off).
     @Published var percAuto = false
@@ -208,6 +210,7 @@ final class PedalViewModel: ObservableObject {
         bass.pull(from: engine)
         percOn = engine.parameter(.percOn) >= 0.5
         percVolume = Double(engine.parameter(.percVolume))
+        drumsVolume = Double(engine.parameter(.drumsVolume))
         percInstruments = PercussionInstrument.allCases.map { engine.parameter($0.parameter) >= 0.5 }
         percAuto = engine.parameter(.percAuto) >= 0.5
         percKit = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
@@ -361,6 +364,11 @@ final class PedalViewModel: ObservableObject {
     func setPercussionOn(_ on: Bool) {
         percOn = on
         set(.percOn, on ? 1 : 0)
+    }
+
+    func setDrumsVolume(_ v: Double) {
+        drumsVolume = min(max(v, 0), 1.5)
+        set(.drumsVolume, drumsVolume)
     }
 
     func setPercussionVolume(_ v: Double) {

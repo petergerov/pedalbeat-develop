@@ -313,7 +313,7 @@ struct BeatsTab: View {
                                     .contextMenu {
                                         AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
-                                        Button("Mix Song…") { model.mixSong(song) }
+                                        Button("Sounds…") { model.mixSong(song) }
                                         if model.isEditedFactorySong(song) {
                                             Button("Revert to Factory Version", role: .destructive) { model.revertToFactory(song) }
                                         } else if song.isUser {
@@ -852,6 +852,16 @@ struct SetupTopBar: View {
             Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
                 .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
+            if model.hostHasMixer {
+                // The app's mixer: the guitar and vocal inputs, plugins and sends of the whole rig.
+                Button { model.openAudioMixer() } label: {
+                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
+                        .fixedSize()
+                }
+                .buttonStyle(PanelButtonStyle(large: true, emphasis: true))
+                .help("The app's audio mixer: plugins, sends, inputs for guitar and vocals")
+                .accessibilityLabel("Audio Mixer")
+            }
             Spacer()
             MasterVolume(model: model)
             SettingsButtons(model: model, showHelp: $showHelp)
@@ -937,9 +947,6 @@ struct KitMenu: View {
             }
             KitDownloadSection(model: model, bass: false)
             Divider()
-            if let s = model.currentSong {
-                Button { model.mixSong(s) } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
-            }
             Button { model.editKit() } label: { Label("Edit Kit…", systemImage: "slider.horizontal.2.square") }
                 .disabled(!model.canEditKit)
             Button { model.showImporter = true } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
@@ -1017,12 +1024,13 @@ struct SongMixerView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Back to PedalBeat")
-                Text("Mix Song").font(.title2.bold())
-                Text(mixer.name)
-                    .font(.title3)
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                CardHelpButton(topic: "Mix Song") { CardHelpText(help: help) }
+                Text("Sounds").font(.title2.bold())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(mixer.name).font(.title3).lineLimit(1)
+                    Text("kept with this song").font(.caption).foregroundStyle(Theme.dim)
+                }
+                .foregroundStyle(Theme.dim)
+                CardHelpButton(topic: "Sounds") { CardHelpText(help: help) }
                 Spacer()
                 Text(model.kitName)
                     .font(.caption.weight(.semibold))
@@ -1133,7 +1141,7 @@ struct SongMixerView: View {
             items.append(("Bass", model.bass.isOn ? "Level, mute, meter and its own output."
                                                   : "Bass is off in the Bass section: turn it on there to mix the bass."))
         }
-        return CardHelp(title: "Mix Song", items: items)
+        return CardHelp(title: "Sounds", items: items)
     }
 
     private func shortName(_ drum: Drum) -> String {
@@ -1411,7 +1419,7 @@ struct KitManagerView: View {
                 Text("Drum Kits").font(.title2.bold())
                 Spacer()
                 if let s = model.currentSong {
-                    Button { model.mixSong(s); dismiss() } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
+                    Button { model.mixSong(s); dismiss() } label: { Label("Sounds…", systemImage: "slider.vertical.3") }
                 }
                 Button { model.showImporter = true; dismiss() } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -1615,10 +1623,7 @@ private struct PercussionPartsRow: View {
     let here: [PercussionInstrument]
     var body: some View {
         HStack(spacing: 14) {
-            LabeledSlider(title: "Level", value: Binding(get: { model.percVolume }, set: { model.setPercussionVolume($0) }),
-                          range: 0...1.5, format: { "\(Int($0 * 100))%" })
-                .frame(maxWidth: 180)
-                .help("Level of the percussion layers (not the drums' own shaker, tambourine or clap)")
+            // The percussion's level is in the speaker's mini mixer at the top.
             // Only the parts the selected song has (its own layers, or with Auto the generated ones).
             ForEach(PercussionInstrument.allCases.filter(here.contains)) { inst in
                 PercussionToggle(model: model, instrument: inst)
@@ -1894,6 +1899,8 @@ struct PanelButtonStyle: ButtonStyle {
     var highlight = false
     /// The top rows of Setup and Live: a bigger target and text.
     var large = false
+    /// An important button beside a highlighted one (Audio Mixer by Live): accent outline and text, not filled.
+    var emphasis = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(large ? .system(size: 15, weight: .semibold) : .callout.weight(.medium))
@@ -1902,7 +1909,8 @@ struct PanelButtonStyle: ButtonStyle {
             .background((highlight ? Theme.accent.opacity(configuration.isPressed ? 0.6 : 0.85)
                          : Theme.panelHi.opacity(configuration.isPressed ? 0.6 : 1)),
                         in: RoundedRectangle(cornerRadius: 8))
-            .foregroundStyle(highlight ? Color.black : Color.white)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent, lineWidth: emphasis ? 2 : 0))
+            .foregroundStyle(highlight ? Color.black : emphasis ? Theme.accent : Color.white)
             .contentShape(Rectangle())
     }
 }

@@ -98,7 +98,10 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          midiClockIdle,
          /// Bass Follow's Chord Check (`ChordVerifier`): also listen for the chords the song's chart expects. Off
          /// by default: a second way to compare with the detector alone.
-         followChordCheck
+         followChordCheck,
+         /// The drums' level (the kit, not the percussion layers or the bass), beside `bassVolume` and `percVolume`:
+         /// the three of the speaker's mini mixer. The master `volume` still scales all of them.
+         drumsVolume
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -215,6 +218,7 @@ public final class DrumEngine: @unchecked Sendable {
     public let followKey = AtomicInt(0)
     public let followPredict = AtomicInt(1)
     public let followChordCheck = AtomicInt(0)
+    public let drumsVolume = AtomicFloat(1)
     /// The bass line choice (`BassLineChoice`), kept per song like the root.
     public let bassLine = AtomicInt(0)
     /// `ParamAddress.ownOutputs`: bit n = `MixBus` n plays only on its own output.
@@ -572,6 +576,7 @@ public final class DrumEngine: @unchecked Sendable {
             }
         case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
         case .followChordCheck: followChordCheck.value = value >= 0.5 ? 1 : 0
+        case .drumsVolume: drumsVolume.value = min(max(value, 0), 1.5)
         case .bassLine:
             bassLine.value = min(max(Int(value.rounded()), 0), BassLineChoice.allCases.count - 1)
             let s = songParam.value
@@ -630,6 +635,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .followKey: Float(followKey.value)
         case .followPredict: Float(followPredict.value)
         case .followChordCheck: Float(followChordCheck.value)
+        case .drumsVolume: drumsVolume.value
         case .bassLine: Float(bassLine.value)
         case .ownOutputs: Float(ownOutputs.value)
         case .midiDrumChannel: Float(midiDrumChannel.value)
@@ -908,6 +914,7 @@ public final class DrumEngine: @unchecked Sendable {
         sequencer.humanize = Double(humanize.value) / 100
         sequencer.drumsMuted = drumsMute.value == 1
         sequencer.percGain = percVolume.value
+        sequencer.drumGain = drumsVolume.value
         var bpm = Double(tempo.value)
         if hostSync.value == 1, let ht = hostTempo, ht > 0 { bpm = ht }
 

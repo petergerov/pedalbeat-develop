@@ -39,6 +39,7 @@ struct SetupPanel: View {
         let tab = tabs.contains(model.setupTab) ? model.setupTab : .drums
         VStack(spacing: 12) {
             SetupTopBar(model: model, showHelp: $showHelp, browserHidden: compact ? nil : $browserHidden)
+                .zIndex(1)   // its speaker's drop-down levels lie over the display below
             VStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
                     StatusDisplay(model: model, status: model.engine.status)
@@ -330,7 +331,13 @@ private struct DrumsTab: View {
     private var kit: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Kit").font(.caption).foregroundStyle(Theme.dim)
-            KitMenu(model: model).fixedSize()
+            HStack(spacing: 8) {
+                KitMenu(model: model).fixedSize()
+                Button { model.editKit() } label: { Label("Edit Kit", systemImage: "slider.horizontal.2.square").fixedSize() }
+                    .buttonStyle(PanelButtonStyle())
+                    .disabled(!model.canEditKit)
+                    .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
+            }
         }
     }
 
@@ -431,7 +438,7 @@ extension CardHelp {
     static let kit = CardHelp(title: "Kit", items: [
         ("Drum sound", "The kit the drums play. **Synthesized** kits are built in; **Sampled** kits come from .pbkit files (Import Kit…)."),
         ("Manage Kits", "Lists the imported kits and removes the ones you don't need."),
-        ("Single drums", "The level of each drum (kick, snare, hi-hat …) is set per song in **Mix Song**, in the song bar."),
+        ("Single drums", "The level of each sound (kick, snare, hi-hat … shaker, bass) is set per song under the speaker at the top: **Details…** opens **Sounds**."),
         ("Percussion", "Shaker, tambourine and clap layers have their own kit, in the Percussion tab."),
     ])
 
@@ -518,16 +525,6 @@ struct SongBar: View {
                 Button { model.editSong(s) } label: { TopLabel(short ? "Edit" : "Edit Song", "square.and.pencil", text: text) }
                     .help("Choose which file plays as intro, groove, fills, transition and ending")
                     .accessibilityLabel("Edit Song")
-                Button { model.mixSong(s) } label: { TopLabel(short ? "Mix" : "Mix Song", "slider.vertical.3", text: text) }
-                    .help("The mixer for this song: per-voice levels and own outputs, stored with the song")
-                    .accessibilityLabel("Mix Song")
-            }
-            if model.hostHasMixer {
-                Button { model.openAudioMixer() } label: {
-                    TopLabel(short ? "Audio" : "Audio Mixer", "slider.horizontal.below.square.and.square.filled", text: text)
-                }
-                .help("The app's audio mixer: plugins, sends, inputs for guitar and vocals")
-                .accessibilityLabel("Audio Mixer")
             }
         }
         .fixedSize()
@@ -634,14 +631,131 @@ struct TempoValue: View {
 }
 
 /// Master volume (drums, bass and percussion), in Setup's top bar.
+/// The levels behind a speaker: tapped, a small mixer drops down with Drums, Bass and Percussion, each a slider
+/// standing up. (The master `volume` stays as a parameter for hosts and MIDI.)
 struct MasterVolume: View {
     @ObservedObject var model: PedalViewModel
+    @State private var shown = false
 
     var body: some View {
-        LabeledSlider(title: "Volume",
-                      value: Binding(get: { model.volume }, set: { model.volume = $0; model.set(.volume, $0) }),
-                      range: 0...1.5, format: { "\(Int($0 * 100))%" })
-            .frame(width: 160)
-            .help("Master volume: drums, bass and percussion")
+        Button { shown.toggle() } label: {
+            Image(systemName: symbol).frame(width: 24)
+        }
+        .buttonStyle(PanelButtonStyle(large: true))
+        .help("Levels: drums, bass and percussion")
+        .accessibilityLabel("Levels")
+        .task {
+            // PEDALBEAT_SHOW=levels (environment, plug-in in the app's process): the mini mixer open, for screenshots.
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"]?.contains("levels") == true else { return }
+            try? await Task.sleep(for: .seconds(4))
+            shown = true
+        }
+        // A drop-down panel of PedalBeat's own, under the speaker (a popover from a plug-in's view is clipped to the
+        // plug-in's area and opened off screen). SetupTopBar sits above the views below it (zIndex).
+        .overlay(alignment: .topTrailing) {
+            if shown {
+                levels
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.panelHi, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
+                    .offset(y: max(42, Theme.touch) + 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: shown)
+    }
+
+    private var levels: some View {
+            VStack(spacing: 12) {
+                HStack(alignment: .bottom, spacing: 18) {
+                    LevelStrip(title: "Drums", value: Binding(get: { model.drumsVolume }, set: { model.setDrumsVolume($0) }))
+                    LevelStrip(title: "Bass", value: Binding(get: { model.bass.faderLevel }, set: { model.bass.setFaderLevel($0) }),
+                               off: !model.bass.isOn ? "Off" : nil)
+                    LevelStrip(title: "Percussion", value: Binding(get: { model.percVolume }, set: { model.setPercussionVolume($0) }),
+                               off: !model.percOn ? "Off" : nil)
+                }
+                // Every sound of the song (kick, snare … shaker, bass) and its output, kept with the song.
+                if let s = model.currentSong {
+                    Button {
+                        shown = false
+                        model.mixSong(s)
+                    } label: { Label("Details…", systemImage: "slider.vertical.3") }
+                    .buttonStyle(PanelButtonStyle())
+                    .help("Every sound of this song on its own: kick, snare, hi-hat … shaker, bass, and their outputs. Kept with the song.")
+                }
+            }
+            .padding(16)
+            .fixedSize()
+    }
+
+    /// The drums' level shows on the speaker (the bass and percussion are often off).
+    private var symbol: String {
+        switch model.drumsVolume * model.volume / 0.8 {
+        case ..<0.005: "speaker.slash.fill"
+        case ..<0.4: "speaker.wave.1.fill"
+        case ..<0.9: "speaker.wave.2.fill"
+        default: "speaker.wave.3.fill"
+        }
+    }
+}
+
+/// One channel of the mini mixer: its level on top, the slider, its name. "Off" when that part is switched off.
+private struct LevelStrip: View {
+    let title: String
+    @Binding var value: Double
+    var off: String? = nil
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(off ?? "\(Int(value * 100))%")
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(off == nil ? Theme.lcdText : Theme.dim)
+            VerticalVolumeSlider(value: $value, range: 0...1.5, label: title)
+                .opacity(off == nil ? 1 : 0.4)
+                .disabled(off != nil)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim)
+        }
+        .frame(width: 76)
+    }
+}
+
+/// A slider standing up: drag up for louder. A mark at 100 % (above it the level is boosted).
+private struct VerticalVolumeSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var label = "Level"
+
+    var body: some View {
+        GeometryReader { g in
+            let h = g.size.height
+            let span = range.upperBound - range.lowerBound
+            let fraction = (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / span
+            let unity = (1 - range.lowerBound) / span
+            ZStack(alignment: .bottom) {
+                Capsule().fill(Theme.panelHi)
+                Capsule().fill(Theme.accent).frame(height: max(6, h * fraction))
+                Rectangle().fill(Theme.lcdText.opacity(0.6)).frame(width: 30, height: 1.5)
+                    .offset(y: -h * unity)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                let f = 1 - min(max(v.location.y / h, 0), 1)
+                // Snap to 100 % near it.
+                var new = range.lowerBound + f * span
+                if abs(new - 1) < 0.03 { new = 1 }
+                value = new
+            })
+        }
+        .frame(width: 44, height: 200)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int(value * 100)) percent")
+        .accessibilityAdjustableAction { dir in
+            switch dir {
+            case .increment: value = min(range.upperBound, value + 0.05)
+            case .decrement: value = max(range.lowerBound, value - 0.05)
+            @unknown default: break
+            }
+        }
     }
 }
