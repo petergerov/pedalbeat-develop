@@ -48,3 +48,24 @@ on the real project with a local copy only (not in the repo).
 
 More .cwp files of other versions and with several clips per track, to find the clip records and the time
 signature.
+
+## Percussion on other channels (December 2026)
+
+A project often plays drums and percussion through drum plugins on any channel, with drum maps PedalBeat does not
+read. Read as notes, such tracks made chords out of drum hits: Tom Petty's Learning to Fly showed "Am / Abm" (C#m / Cm
+in the written key) instead of F C Am G — tambourine, congas and cowbell on channel 11, a crash and a tom on channel 1.
+`CWP2MIDI.percussionTracks` leaves these tracks out of the converted MIDI:
+
+1. one or two notes over and over, not a fourth, fifth or octave apart (a crash and a tom, a kick and a side stick);
+2. nearly all notes (80 %) on GM percussion numbers, at most 16 different, and under 25 % on the pitch classes of the
+   lowest melodic track (most often the bass) — percussion numbers lie where guitars and keyboards play, so a track
+   also has to sound apart from the bass.
+
+They are left out, not moved to channel 10: the drums would then play them, and a melody taken for percussion would
+sound as cymbals. Of the 57 projects, 25 lose such tracks (kits and percussion on other channels, two-note drum
+tracks); three are unsure (Josh Thompson, Mike + The Mechanics, Vince Gill's Lisa Jane) and lose at most a part of
+their harmony. Learning to Fly now reads F C | Am G throughout.
+
+**A MIDI export wins.** Where a song's project reads wrong, export it from Cakewalk as a MIDI file (drums and
+percussion on channel 10) into the same folder: own songs take a .mid before a .cwp of the same song.
+

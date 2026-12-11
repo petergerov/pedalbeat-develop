@@ -133,7 +133,12 @@ var ownData: [String: Data] = [:]
 var ownSongs: [[String: Any]] = []
 for dir in positional.dropFirst(2) {
     let url = URL(fileURLWithPath: dir)
-    let names = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted()
+    // MIDI files before Cakewalk projects: a song exported from Cakewalk as MIDI (drums and percussion on channel 10,
+    // as the player set it up) wins over its project, which PedalBeat reads without its drum maps.
+    let names = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted { a, b in
+        let ca = (a as NSString).pathExtension.lowercased() == "cwp", cb = (b as NSString).pathExtension.lowercased() == "cwp"
+        return ca != cb ? !ca : a < b
+    }
     for name in names {
         let ext = (name as NSString).pathExtension.lowercased()
         guard ["cwp", "mid", "midi"].contains(ext) else {
@@ -170,7 +175,7 @@ for s in songs {
     let folder = clean(artist) + "/" + clean(title)
     let pack = isOwn ? SongIndex.ownSongsPack : SongIndex.songDrumsPack
     let drumFolder = isOwn ? "own_songs" : "drum_songs"
-    // One MIDI per song and version (the first own file of a song wins, e.g. a .cwp over its .mid export).
+    // One MIDI per song and version (the first own file of a song wins: a .mid export over its .cwp project).
     guard seen.insert(drumFolder + "/" + SongIndex.songKey(artist: artist, title: title)).inserted else { continue }
     guard let data = ownData[rel] ?? (try? Data(contentsOf: src.appendingPathComponent(rel))),
           let r = MIDISongSplitter.split(data, name: "\(artist) - \(title).mid") else { skipped.append("\(artist) - \(title)"); continue }
