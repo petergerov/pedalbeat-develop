@@ -11,7 +11,12 @@ import Foundation
 /// - The tempo is BPM × 100 in the song header: `03 00 00 00 [u32 v] 00 00 00 00 [u32 v]`.
 ///
 /// Not read (yet): audio tracks (no MIDI), clip positions (events of a later clip of the same track would sit
-/// at their clip-relative time), tempo changes, the time signature (4/4), track names and programs.
+/// at their clip-relative time), tempo changes, the time signature (4/4), track names and programs, drum maps.
+///
+/// Percussion on other channels: a project often plays drums and percussion through drum plugins on any channel
+/// (Learning to Fly: tambourine, congas and cowbell on 11, crash and tom on 1). Read as notes they made chords out of
+/// drum hits; such tracks are left out (`percussionTracks`). Not moved to channel 10: the drums would then play them,
+/// and a melody taken for percussion would sound as cymbals. Left out, the sound stays as it was.
 public enum CWP2MIDI {
     public static let ppq = 960
 
@@ -95,6 +100,8 @@ public enum CWP2MIDI {
         }
         flush()
         guard !tracks.isEmpty else { return nil }
+        for t in percussionTracks(tracks).reversed() { tracks.remove(at: t) }
+        guard !tracks.isEmpty else { return nil }
 
         // The tempo, BPM × 100, stored twice in its record.
         var tempo = 120.0
@@ -108,6 +115,53 @@ public enum CWP2MIDI {
         }
         return Project(tempo: tempo, tracks: tracks)
     }
+
+    /// GM percussion numbers a drum plugin's percussion track plays: clap, hats, cymbals, tambourine, cowbell,
+    /// vibraslap, bongos, congas, timbales, agogo, cabasa, maracas, claves, wood blocks.
+    static let percussionNotes: Set<Int> = [39, 42, 44, 46, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
+                                            65, 66, 67, 68, 69, 70, 75, 76, 77]
+
+    /// The tracks (not on channel 10) that play drums or percussion: (1) one or two notes over and over, not a fourth,
+    /// fifth or octave apart (a crash and a tom); (2) nearly all on percussion numbers, at most 16 of them, and hardly
+    /// on the pitch classes of the lowest melodic track (the bass): a tambourine, congas, a cowbell. Percussion numbers
+    /// lie where guitars and keyboards play too, so a track also needs to sound apart from the bass.
+    static func percussionTracks(_ tracks: [Track]) -> [Int] {
+        struct Stats { var notes: [Int]; var bars: Int }
+        var stats: [Int: Stats] = [:]
+        for (i, t) in tracks.enumerated() where t.channel != 9 {
+            let notes = t.events.filter { $0.status >> 4 == 9 && $0.data2 > 0 }
+            guard !notes.isEmpty else { continue }
+            let first = notes.map(\.tick).min()!, last = notes.map(\.tick).max()!
+            stats[i] = Stats(notes: notes.map { Int($0.data1) }, bars: max(1, (last - first) / (4 * ppq) + 1))
+        }
+        func onPercussion(_ s: Stats) -> Double {
+            Double(s.notes.filter { percussionNotes.contains($0) }.count) / Double(s.notes.count)
+        }
+        var drums = Set<Int>()
+        for (i, s) in stats {
+            // One or two notes over and over — not two a fourth, fifth or octave apart (a bass on root and fifth).
+            let pitches = Set(s.notes).sorted()
+            let musical = pitches.count == 2 && [5, 7, 12].contains(pitches[1] - pitches[0])
+            if pitches.count <= 2, !musical, s.notes.count >= 32, s.notes.allSatisfy({ (35...81).contains($0) }) {
+                drums.insert(i)
+            }
+        }
+        // Against the lowest remaining track with three notes or more (most often the bass).
+        let rest = stats.filter { !drums.contains($0.key) && Set($0.value.notes).count >= 3 }
+        guard let bassTrack = rest.min(by: { median($0.value.notes) < median($1.value.notes) }) else { return drums.sorted() }
+        // The pitch classes the bass plays (each on 5 % of its notes or more): a keyboard or guitar track shares most of
+        // its notes' pitch classes with them (roots, fifths), a percussion track hardly any.
+        var count = [Int](repeating: 0, count: 12)
+        for n in bassTrack.value.notes { count[n % 12] += 1 }
+        let bassClasses = Set((0..<12).filter { Double(count[$0]) >= 0.05 * Double(bassTrack.value.notes.count) })
+        for (i, s) in rest where i != bassTrack.key && onPercussion(s) >= 0.8 && Set(s.notes).count <= 16 {
+            let shared = Double(s.notes.filter { bassClasses.contains($0 % 12) }.count) / Double(s.notes.count)
+            if shared < 0.25 { drums.insert(i) }
+        }
+        return drums.sorted()
+    }
+
+    private static func median(_ v: [Int]) -> Int { v.sorted()[v.count / 2] }
 
     /// The project as a Standard MIDI File (type 1, 960 PPQ: a tempo track, then one track per MIDI track);
     /// nil if it isn't a Cakewalk project or holds no notes.
