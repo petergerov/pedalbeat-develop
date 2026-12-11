@@ -270,7 +270,7 @@ def _analysis(path: str):
 
 
 SECTION_NAMES = {"intro": "Intro", "verse": "Verse", "chorus": "Chorus", "bridge": "Bridge", "outro": "Outro",
-                 "solo": "Solo", "part": "Part"}
+                 "solo": "Instrumental", "instrumental": "Instrumental", "part": "Part"}
 
 
 PHRASE_LENGTHS = (8, 16, 12, 4)   # chord phrase lengths in bars, in order of preference (most verses: 8)
@@ -375,7 +375,7 @@ def song_form(st, h, part_of_bar, units_per_beat: int, beats_per_bar: int) -> li
         bridge_used = False
         for k in range(n_kinds):
             if k not in names:
-                names[k] = "part" if bridge_used else "bridge"
+                names[k] = "instrumental" if bridge_used else "bridge"
                 bridge_used = True
         for c in chunks:
             if c[2] is not None:

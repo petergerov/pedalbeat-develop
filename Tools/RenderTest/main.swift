@@ -1790,6 +1790,10 @@ do {
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     check(lineA.map { f.followed($0, chord: overA) } == [42, 45, 49],
           "a line played over A, F#m live: F# A C# \(lineA.map { f.followed($0, chord: overA) })")
+    // Bass Ahead approach: root notes walk chromatically into the next chord; non-roots stay.
+    check(BassFollow.approach(45, from: 9, toward: 2) == 49, "A root → approach C# under D (from below)")
+    check(BassFollow.approach(49, from: 9, toward: 2) == 49, "non-root C# over A: no approach")
+    check(BassFollow.approach(45, from: 9, toward: 9) == 45, "same chord: no approach")
     f.setLiveChord(LiveChord(root: 9, confidence: 0.9), inSong: true)
     f.applyQuantized(beatInBar: 0, beatsPerBar: 4)
     f.commitGrid = .bar
@@ -3172,6 +3176,43 @@ do {
             }
         } else { check(false, "a draft composes") }
     } else { print("Kit editor: no Studio Acoustic / Jazz Kit here, skipped") }
+}
+
+// MARK: Bass Follow autopilot: locked through silence, the part played again, the pedal's part
+do {
+    // Verse · Verse (part 0) · Chorus (part 1) · Verse (part 0), 4/4.
+    let form: [(chords: String, part: Int)] = [("C:4 F:4 G:8", 0), ("C:4 F:4 G:8", 0), ("Am:4 F:4 C:4 G:4", 1), ("C:4 F:4 G:8", 0)]
+    let parsed = form.map { (steps: ChordStep.parse($0.chords), part: $0.part) }
+    let bufs = parsed.map { s -> UnsafeMutableBufferPointer<ChordStep> in
+        let b = UnsafeMutableBufferPointer<ChordStep>.allocate(capacity: s.steps.count)
+        _ = b.initialize(from: s.steps)
+        return b
+    }
+    defer { bufs.forEach { $0.deallocate() } }
+    var chart: [LiveChord] = []
+    for s in parsed { for st in s.steps { for _ in 0..<Int(st.beats) { chart.append(LiveChord(root: Int(st.root), minor: st.quality == .minor)) } } }
+    let p = ChordPredictor()
+    p.loadForm(sections: form.count, beatsPerBar: 4) { i in (UnsafeBufferPointer(bufs[i]), parsed[i].part) }
+    p.partStarted(0, at: 0)   // the player steers the parts with the pedal
+    func run(_ from: Int, _ to: Int, heard: (Int) -> LiveChord?) -> [String] {
+        (from..<to).compactMap { b in p.beat(b, heard: heard(b)).map { "\(b):\($0.name)" } }
+    }
+    // The player plays the first three bars (the detector hears each chord through the beat before).
+    _ = run(0, 12) { $0 > 0 ? chart[$0 - 1] : nil }
+    check(p.locked && p.confident, "autopilot: locked once the chart's changes came true")
+    // Then stops: the bass plays the verse block on (Verse 2), and at its end the verse again (the drums stay in
+    // the verse's part), not on into the chorus.
+    let silent = run(12, 40) { _ in nil }
+    check(silent == ["16:C", "20:F", "24:G", "32:C", "36:F"], "autopilot: verse on, then the verse again \(silent)")
+    check(p.isSilent && p.locked, "autopilot: still locked while silent")
+    // The pedal starts the chorus's part: the bass jumps to the chorus at once, and plays it again at its end.
+    p.partStarted(1, at: 40)
+    check(p.beat(40, heard: nil)?.name == "Am", "autopilot: the pedal's part, its section's chord at once")
+    let chorus = run(41, 60) { _ in nil }
+    check(chorus == ["44:F", "48:C", "52:G", "56:Am"], "autopilot: the chorus, then the chorus again \(chorus)")
+    // Another chord heard for two beats: unlocked, the detector leads again.
+    _ = p.beat(60, heard: LiveChord(root: 2)); _ = p.beat(61, heard: LiveChord(root: 2))
+    check(!p.locked, "autopilot: another chord heard unlocks it")
 }
 
 // MARK: Chord Check (ChordVerifier): an expected chord sounds, or not

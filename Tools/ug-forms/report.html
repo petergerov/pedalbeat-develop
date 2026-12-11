@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Section Names Check</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --text: #1d1c19; --dim: #6c6960; --line: #e3e0d8;
+    --accent: #c8772a; --good: #2f8a4f; --mid: #b88a1d; --bad: #b8462f;
+    --verse: #3c6fb0; --chorus: #c8772a; --other: #8a867b; --intro: #b0aca2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16171a; --panel: #1f2125; --text: #ecebe6; --dim: #9a978f; --line: #30333a;
+      --accent: #e3994f; --good: #59b877; --mid: #d9b04a; --bad: #e07058;
+      --verse: #6d9be0; --chorus: #e3994f; --other: #8f8c84; --intro: #5f5d58;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 20px; max-width: 820px; }
+  .bands { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .band { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .band.on { outline: 2px solid var(--accent); }
+  .band b { font-size: 22px; display: block; font-variant-numeric: tabular-nums; }
+  .band span { color: var(--dim); font-size: 12px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  input[type=search] { flex: 1 1 260px; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+                       background: var(--panel); color: var(--text); font: inherit; }
+  select { padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .song { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .name { font-weight: 600; flex: 1 1 260px; min-width: 0; }
+  .name small { color: var(--dim); font-weight: 400; }
+  .score { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .score.g { color: var(--good); } .score.m { color: var(--mid); } .score.b { color: var(--bad); }
+  .rule { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; margin-top: 6px; align-items: start; }
+  .row > span:first-child { color: var(--dim); font-size: 12px; padding-top: 3px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { font-size: 12px; padding: 2px 7px; border-radius: 5px; color: #fff; white-space: nowrap; }
+  .chip.V { background: var(--verse); } .chip.C { background: var(--chorus); }
+  .chip.O { background: var(--other); } .chip.I { background: var(--intro); color: var(--text); }
+  .chip i { font-style: normal; opacity: 0.8; margin-left: 4px; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--dim); font-size: 12px; margin-bottom: 14px; }
+  .more { display: block; margin: 14px auto; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line);
+          background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Section names, song by song</h1>
+  <p class="sub">How PedalBeat names a song's sections (Verse, Chorus, other) against the most voted Ultimate Guitar chord sheet.
+    The score is the share of bars named as the sheet. Every song is judged by a model that did not train on it (5-fold by song).
+    Our sections start at the song's first groove bar; numbers are bars. Developer data — the sheets are not shipped.</p>
+  <div class="bands" id="bands"></div>
+  <div class="legend">
+    <span><span class="chip V">Verse</span></span><span><span class="chip C">Chorus</span></span>
+    <span><span class="chip O">Other</span> bridge, solo, instrumental, pre-chorus</span><span><span class="chip I">Intro / Outro</span></span>
+  </div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search artist or title">
+    <select id="sort">
+      <option value="model-asc">Model score, worst first</option>
+      <option value="model-desc">Model score, best first</option>
+      <option value="gain-desc">Model vs rules, biggest gain</option>
+      <option value="gain-asc">Model vs rules, biggest loss</option>
+      <option value="title">Artist</option>
+    </select>
+    <span class="count" id="count"></span>
+  </div>
+  <div id="list"></div>
+  <button class="more" id="more" hidden>Show more</button>
+</main>
+<script>
+const DATA = /*DATA*/[];
+const kindOf = n => {
+  const s = n.toLowerCase();
+  if (/^pre|pre-?chorus/.test(s)) return "O";
+  if (/chorus|refrain|hook/.test(s)) return "C";
+  if (/verse/.test(s)) return "V";
+  if (/^(intro|outro|coda|ending)/.test(s)) return "I";
+  return "O";
+};
+const bandsDef = [["≥ 80 %", 0.8, 2], ["50–80 %", 0.5, 0.8], ["20–50 %", 0.2, 0.5], ["below 20 %", 0, 0.2]];
+let band = null, shown = 60;
+const pct = x => Math.round(x * 100) + " %";
+const cls = x => x >= 0.8 ? "g" : x >= 0.5 ? "m" : "b";
+function chips(list, withBars) {
+  return list.map(x => {
+    const name = withBars ? x[0] : x, k = kindOf(name);
+    return `<span class="chip ${k}">${esc(name)}${withBars ? `<i>${x[1]}</i>` : ""}</span>`;
+  }).join("");
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function renderBands() {
+  const el = document.getElementById("bands");
+  el.innerHTML = bandsDef.map(([label, lo, hi], i) => {
+    const m = DATA.filter(d => d.model >= lo && d.model < hi).length;
+    const r = DATA.filter(d => d.rules >= lo && d.rules < hi).length;
+    return `<div class="band ${band === i ? "on" : ""}" data-i="${i}"><b>${m}</b><span>songs ${label} · rules: ${r}</span></div>`;
+  }).join("") + `<div class="band" data-i="all"><b>${DATA.length}</b><span>songs · mean ${pct(DATA.reduce((a, d) => a + d.model, 0) / Math.max(DATA.length, 1))} (rules ${pct(DATA.reduce((a, d) => a + d.rules, 0) / Math.max(DATA.length, 1))})</span></div>`;
+  el.querySelectorAll(".band").forEach(b => b.onclick = () => {
+    band = b.dataset.i === "all" || band === +b.dataset.i ? null : +b.dataset.i; shown = 60; renderBands(); render();
+  });
+}
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const sort = document.getElementById("sort").value;
+  let rows = DATA.filter(d => (!q || (d.artist + " " + d.title).toLowerCase().includes(q)) &&
+    (band === null || (d.model >= bandsDef[band][1] && d.model < bandsDef[band][2])));
+  const by = {
+    "model-asc": (a, b) => a.model - b.model, "model-desc": (a, b) => b.model - a.model,
+    "gain-desc": (a, b) => (b.model - b.rules) - (a.model - a.rules), "gain-asc": (a, b) => (a.model - a.rules) - (b.model - b.rules),
+    "title": (a, b) => (a.artist + a.title).localeCompare(b.artist + b.title),
+  }[sort];
+  rows.sort(by);
+  document.getElementById("count").textContent = `${rows.length} songs`;
+  document.getElementById("list").innerHTML = rows.slice(0, shown).map(d => `
+    <div class="song">
+      <div class="head"><span class="name">${esc(d.title)} <small>${esc(d.artist)}</small></span>
+        <span class="score ${cls(d.model)}">${pct(d.model)}</span><span class="rule">rules ${pct(d.rules)} · judged by ${d.labels === "words" ? "the sung words" : "the chords (less sure)"}</span></div>
+      <div class="row"><span>Sheet</span><div class="chips">${chips(d.sheet, false)}</div></div>
+      <div class="row"><span>Model</span><div class="chips">${chips(d.ours, true)}</div></div>
+      <div class="row"><span>Rules</span><div class="chips">${chips(d.oursRules, true)}</div></div>
+    </div>`).join("");
+  const more = document.getElementById("more");
+  more.hidden = rows.length <= shown;
+  more.onclick = () => { shown += 120; render(); };
+}
+document.getElementById("q").oninput = () => { shown = 60; render(); };
+document.getElementById("sort").onchange = () => { shown = 60; render(); };
+renderBands(); render();
+</script>
+</body>
+</html>

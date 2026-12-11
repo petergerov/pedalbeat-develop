@@ -31,12 +31,14 @@ struct SetupPanel: View {
     @Binding var showHelp: Bool
     let compact: Bool
     var onImport: () -> Void
+    /// The beats and songs column beside Setup folded away (MainView reads the same setting).
+    @AppStorage("songBrowserHidden") private var browserHidden = false
 
     var body: some View {
         let tabs = SetupTab.shown(compact: compact)
         let tab = tabs.contains(model.setupTab) ? model.setupTab : .drums
         VStack(spacing: 12) {
-            SetupTopBar(model: model, showHelp: $showHelp)
+            SetupTopBar(model: model, showHelp: $showHelp, browserHidden: compact ? nil : $browserHidden)
             VStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
                     StatusDisplay(model: model, status: model.engine.status)

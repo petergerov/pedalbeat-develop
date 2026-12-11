@@ -153,6 +153,10 @@ public struct EngineStatus: Sendable {
     /// Bass Follow on/off and the live chord name (e.g. "Am"), or "—" when none.
     public var bassFollow = false
     public var followChord: String = "—"
+    /// Bass Ahead: prediction is sure of the chart ("Locked"); false = still "Listening".
+    public var followLocked = false
+    /// Locked while the guitar is silent: the bass plays the song on by itself ("Plays on").
+    public var followPlaysOn = false
     /// Guitar input level 0…1 (AU sidechain / Guitar bus).
     public var guitarLevel: Float = 0
 }
@@ -723,6 +727,7 @@ public final class DrumEngine: @unchecked Sendable {
                             level: sLevel.value, fillNumber: sFill.value, fillCount: sFillCount.value,
                             previewing: sPreview.value != 0, previewProgress: Double(sPreviewProgress.value),
                             bassFollow: bassFollow.isOn, followChord: bassFollow.chordName,
+                            followLocked: bassFollow.isPredictionSure, followPlaysOn: bassFollow.isPlayingOn,
                             guitarLevel: bassFollow.inputLevel)
     }
 

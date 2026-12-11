@@ -76,6 +76,8 @@ struct MainView: View {
     @State private var pendingURLs: [URL] = []
     @State private var askImportMode = false
     @State private var showHelp = false
+    /// The beats and songs column folded away (the top bar's sidebar button), kept between sessions.
+    @AppStorage("songBrowserHidden") private var browserHidden = false
 
     var body: some View {
         GeometryReader { geo in
@@ -99,10 +101,14 @@ struct MainView: View {
                     SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true })
                 } else {
                     HStack(spacing: 12) {
-                        SongBrowser(model: model, onImport: { model.showImporter = true })
-                            .frame(width: min(320, geo.size.width * 0.34))
+                        if !browserHidden {
+                            SongBrowser(model: model, onImport: { model.showImporter = true })
+                                .frame(width: min(320, geo.size.width * 0.34))
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
                         SetupPanel(model: model, showHelp: $showHelp, compact: false, onImport: { model.showImporter = true })
                     }
+                    .animation(.easeInOut(duration: 0.2), value: browserHidden)
                 }
             }
             .padding(12)
@@ -151,6 +157,11 @@ struct MainView: View {
             // a running beat after launch, for screenshots.
             guard let show = ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"] else { return }
             try? await Task.sleep(for: .seconds(3))
+            // PEDALBEAT_SONG=<title>: that song first (e.g. one of the song pack, with its form).
+            if let title = ProcessInfo.processInfo.environment["PEDALBEAT_SONG"],
+               let song = model.au.library.songs.first(where: { $0.name == title }) {
+                model.select(song)
+            }
             if show.contains("live") { model.liveView = true }
             if show.contains("bass") { model.set(.bassOn, 1); model.set(.bassFollow, 1); model.pullParameters(); model.setupTab = .bass }
             if show.contains("play") { model.engine.send(.start) }
@@ -733,6 +744,8 @@ struct StatusDisplay: View {
                 LevelMeter(level: status.level, label: "Output level").frame(width: 60, height: 8)
             }
             PartSelector(model: model, status: status)
+            // Under the parts: the section playing, the song's timeline, the section's chords in order.
+            SongPositionView(model: model, status: status)
         }
         .foregroundStyle(Theme.lcdText)
         .padding(14)
@@ -825,9 +838,17 @@ struct PartSelector: View {
 struct SetupTopBar: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
+    /// The beats and songs column beside Setup is hidden (nil: no column beside it, the narrow layout).
+    var browserHidden: Binding<Bool>? = nil
 
     var body: some View {
         HStack(spacing: 8) {
+            if let browserHidden {
+                Button { browserHidden.wrappedValue.toggle() } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(PanelButtonStyle(large: true))
+                    .help(browserHidden.wrappedValue ? "Show the beats and songs" : "Hide the beats and songs")
+                    .accessibilityLabel(browserHidden.wrappedValue ? "Show the beats and songs" : "Hide the beats and songs")
+            }
             Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
                 .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")

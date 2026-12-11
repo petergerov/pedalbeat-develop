@@ -111,8 +111,17 @@ func indexEntry(forFile name: String) -> SongIndex.Entry? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { print("usage: songpacksplit <midi-songs dir> <out dir> [<folder of own songs>…]"); exit(2) }
-let src = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[2])
+func option(_ name: String) -> String? {
+    args.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
+}
+let positional = args.dropFirst().filter { !$0.hasPrefix("--") }
+guard positional.count >= 2 else {
+    print("usage: songpacksplit <midi-songs dir> <out dir> [<folder of own songs>…] [--names=Title,Title]")
+    exit(2)
+}
+let src = URL(fileURLWithPath: positional[0]), out = URL(fileURLWithPath: positional[1])
+/// Bass Ahead: re-parse only these titles (comma-separated, case-insensitive).
+let nameFilter = option("names").map { Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }) }
 guard let listData = try? Data(contentsOf: src.appendingPathComponent("midi_songs_available.json")),
       let json = try? JSONSerialization.jsonObject(with: listData) as? [String: Any],
       var songs = json["songs"] as? [[String: Any]] else {
@@ -122,7 +131,7 @@ guard let listData = try? Data(contentsOf: src.appendingPathComponent("midi_song
 var ownNotes: [String] = []
 var ownData: [String: Data] = [:]
 var ownSongs: [[String: Any]] = []
-for dir in args.dropFirst(3) {
+for dir in positional.dropFirst(2) {
     let url = URL(fileURLWithPath: dir)
     let names = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted()
     for name in names {
@@ -156,6 +165,7 @@ var parts: [Int: Int] = [:], fills = 0, intro = 0, ending = 0, transition = 0, b
 var layers: [String: Int] = [:]
 for s in songs {
     guard let title = s["title"] as? String, let artist = s["artist"] as? String, let rel = s["midi_file"] as? String else { continue }
+    if let nameFilter, !nameFilter.contains(title.lowercased()) { continue }
     let isOwn = s["own"] as? Bool ?? false
     let folder = clean(artist) + "/" + clean(title)
     let pack = isOwn ? SongIndex.ownSongsPack : SongIndex.songDrumsPack
@@ -167,6 +177,9 @@ for s in songs {
     do {
         try write(r.files, name: title, genre: "\(pack) › \(artist)", layout: r.layout,
                   to: out.appendingPathComponent("\(drumFolder)/\(folder)"))
+        if let form = r.layout.form {
+            print("form \(artist) - \(title): " + form.map(\.name).joined(separator: " · "))
+        }
         for inst in r.percussion {
             // The files with this instrument's notes (shaker: also maracas, as PercussionData reads them).
             let voices: Set<UInt8> = inst == .shaker ? [UInt8(Drum.shaker.rawValue), UInt8(Drum.maracas.rawValue)]

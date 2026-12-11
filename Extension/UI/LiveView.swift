@@ -190,6 +190,7 @@ private struct LiveDisplay: View {
                 }
             }
             LiveParts(model: model, status: status, compact: compact)
+            SongPositionView(model: model, status: status, large: !compact)
         }
         .foregroundStyle(Theme.lcdText)
         .padding(compact ? 12 : 16)
