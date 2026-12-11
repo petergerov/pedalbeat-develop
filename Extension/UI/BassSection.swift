@@ -123,6 +123,8 @@ struct BassSection: View {
     let bass: BassControls
     @ObservedObject var model: PedalViewModel
     @AppStorage("bassSectionExpanded") private var expanded = true
+    /// The finer controls (bass line, Predict, Chord Check, root, the full input check), folded by default.
+    @AppStorage("bassAdvancedShown") private var advanced = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -134,13 +136,29 @@ struct BassSection: View {
                             active: bass.isOn && model.currentSong?.hasBass != false)
             }
             if bass.isOn && expanded {
+                // At a glance: how loud, which bass, and whether it follows the guitar. The rest under Advanced.
                 BassLevelRow(bass: bass, model: model)
                 BassFollowRow(bass: bass)
                 if bass.follow {
-                    FollowCheckView(model: model)
-                    // Where the song is (section, its chords in order, the lock state) is in the display above,
-                    // under the parts (`SongPositionView`).
-                    FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
+                    // The input check only when something is missing; once the guitar is heard, one line.
+                    FollowStatusLine(model: model)
+                }
+                AdvancedDisclosure(shown: $advanced)
+                if advanced {
+                    VStack(alignment: .leading, spacing: 8) {
+                        BassLineRow(bass: bass, engine: model.engine)
+                        if bass.follow {
+                            FollowOptionsRow(bass: bass)
+                            // Where the song is (section, its chords in order, the lock state) is in the display
+                            // above, under the parts (`SongPositionView`).
+                            FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
+                            // The full input check (once the guitar is heard; until then it shows above).
+                            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                                if model.followCheck().ready { FollowCheckView(model: model) }
+                            }
+                        }
+                    }
+                    .transition(.opacity)
                 }
             }
         }
@@ -212,13 +230,13 @@ private struct BassLevelRow: View {
             .frame(maxWidth: 260)
             .help("Level of the bass line in songs that have one")
             BassKitMenu(bass: bass, model: model)
-            BassLineMenu(bass: bass, engine: engine)
             Spacer(minLength: 0)
         }
     }
 }
 
-/// Bass Follow: an experimental extra, so it sits in its own row with a Beta mark.
+/// Bass Follow: an experimental extra, so it sits in its own row with a Beta mark. Just the switch: Predict and Chord
+/// Check are under Advanced (`FollowOptionsRow`).
 private struct BassFollowRow: View {
     let bass: BassControls
 
@@ -226,26 +244,87 @@ private struct BassFollowRow: View {
         HStack(spacing: 10) {
             Toggle(isOn: Binding(get: { bass.follow }, set: { bass.setFollow($0) })) {
                 HStack(spacing: 6) {
-                    Text("Bass Follow")
+                    Text("Follows my guitar")
                     BetaBadge()
                 }
             }
             .fixedSize()
-            .help("Beta. Transposes the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. Keyboard chords by MIDI also work (Settings › Keyboard Chords).")
-            .accessibilityLabel("Bass Follow, beta")
+            .help("Bass Follow (beta): the bass moves to the chords you play, and plays on when you stop. Guitar audio: PedalBeat Drums FX on the guitar channel, or Side Chain to your guitar track. Keyboard chords by MIDI also work (Settings › Keyboard Chords).")
+            .accessibilityLabel("Bass follows my guitar, beta")
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Advanced: Predict and Chord Check.
+private struct FollowOptionsRow: View {
+    let bass: BassControls
+
+    var body: some View {
+        HStack(spacing: 10) {
             Toggle("Predict", isOn: Binding(get: { bass.predict }, set: { bass.setPredict($0) }))
                 .accessibilityLabel("Predict chords")
                 .fixedSize()
-                .opacity(bass.follow ? 1 : 0.45)
-                .disabled(!bass.follow)
                 .help("Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat itself, without waiting to hear the new chord. A wrong guess is corrected at once. Stop playing and the bass plays on: the part to its end, then again while the drums stay in it; Next Part on the pedal takes it to that part.")
             Toggle("Chord Check", isOn: Binding(get: { bass.chordCheck }, set: { bass.setChordCheck($0) }))
                 .accessibilityLabel("Chord Check")
                 .fixedSize()
-                .opacity(bass.follow ? 1 : 0.45)
-                .disabled(!bass.follow)
                 .help("A second way to listen (to compare): besides recognising any chord, it checks whether the chord the song's chart expects now, or next, sounds, by its tones and their overtones. A next chord heard clearly changes the bass sooner; while the current chord sounds, a misheard one is ignored. Needs a song with chords. After guitarist.tools (MIT).")
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Advanced: Simple or the song's bass line.
+private struct BassLineRow: View {
+    let bass: BassControls
+    let engine: DrumEngine
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Bass line").foregroundStyle(Theme.dim)
+            BassLineMenu(bass: bass, engine: engine)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// "Advanced ›": shows or folds the finer bass controls.
+private struct AdvancedDisclosure: View {
+    @Binding var shown: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { shown.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(shown ? 90 : 0))
+                Text("Advanced")
+            }
+            .foregroundStyle(Theme.dim)
+            .contentShape(Rectangle())
+            .touchTarget()
+        }
+        .buttonStyle(.plain)
+        .help(shown ? "Hide the finer bass controls" : "Bass line, Predict, Chord Check, the song's key, the input check")
+        .accessibilityLabel(shown ? "Hide advanced bass controls" : "Show advanced bass controls")
+    }
+}
+
+/// Bass Follow on: one line while the guitar is heard; the input check (what is missing, How to Connect) when not.
+private struct FollowStatusLine: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            if model.followCheck().ready {
+                Label("Hears your guitar", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.lcdText)
+                    .font(.caption)
+            } else {
+                FollowCheckView(model: model)
+            }
         }
     }
 }
