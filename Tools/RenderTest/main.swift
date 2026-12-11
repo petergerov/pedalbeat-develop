@@ -465,6 +465,28 @@ do {
         check(rs.name == "Straight Edit" && lib2.importRecord(forKey: e.key)?.layout == library.importRecord(forKey: e.key)?.layout,
               "edited layout restored")
     } else { check(false, "edited song not restored") }
+    // A PedalBeat export (.pedalbeat): the archive round trip, and a song brought back under the key it had.
+    do {
+        let big = Data((0..<100_000).map { UInt8($0 % 7) })
+        let raw = ExportArchive.write([("manifest.json", Data("{}".utf8)), ("songs/0/a.mid", big), ("kits/x.pbkit", Data([1, 2, 3]))])
+        let back = try ExportArchive.read(raw)
+        check(back.map(\.path) == ["manifest.json", "songs/0/a.mid", "kits/x.pbkit"] && back[1].data == big && back[2].data == Data([1, 2, 3]),
+              "export archive round trip")
+        check(raw.count < big.count / 4, "export archive compresses")
+        check((try? ExportArchive.read(Data("nope, not an export".utf8))) == nil, "non-export rejected")
+        check((try? ExportArchive.read(ExportArchive.write([("../evil", Data([1]))]))) == nil, "export path outside rejected")
+        if let e = library.song(at: editedID) {
+            let files = try library.exportFiles(e)
+            let lib3 = SongLibrary(store: SongStore())
+            let s = try lib3.importExported(key: e.key, files: files)
+            check(s?.key == e.key && s?.name == e.name && s?.genre == e.genre, "exported song keeps key, name, group")
+            check(lib3.importRecord(forKey: e.key)?.layout?.parts.count == library.importRecord(forKey: e.key)?.layout?.parts.count,
+                  "exported song keeps its parts")
+            let twice = try lib3.importExported(key: e.key, files: files)
+            check(twice?.id == s?.id && lib3.songs.filter { $0.key == e.key }.count == 1, "exported song imported twice stays one")
+        } else { check(false, "edited song for export") }
+    } catch { check(false, "export threw \(error)") }
+
     // Removing a whole group.
     library.hide(genre: "Test Pack › Big")
     check(!library.visibleSongs.contains { $0.genre == "Test Pack › Big" }, "group removed")

@@ -662,6 +662,29 @@ public final class SongLibrary: @unchecked Sendable {
         try json.write(to: folder.appendingPathComponent(SongLibrary.songFileName), options: .atomic)
     }
 
+    /// A song's files as `exportSong` writes them (its MIDI files and `song.json`), for a PedalBeat export
+    /// (`ExportArchive`): file name → bytes.
+    public func exportFiles(_ song: SongInfo) throws -> [(name: String, data: Data)] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pedalbeat-export-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try exportSong(song, to: folder)
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        return try names.map { ($0, try Data(contentsOf: folder.appendingPathComponent($0))) }
+    }
+
+    /// A song from a PedalBeat export: its files and `song.json`, under the key it had where it was exported (a
+    /// setlist of the same export finds it by that key). A song already here under that key stays as it is.
+    @discardableResult
+    public func importExported(key: String, files: [(name: String, data: Data)]) throws -> SongInfo? {
+        guard let json = files.first(where: { $0.name == SongLibrary.songFileName })?.data else { throw EditError.notFound }
+        let file = try JSONDecoder().decode(SongFile.self, from: json)
+        let midi = files.filter { $0.name != SongLibrary.songFileName }.map { ImportedFile(name: $0.name, data: $0.data) }
+        let info = try addImport(name: file.name, genre: file.genre, files: midi, layout: file.layout, key: key)
+        save()
+        onChange?()
+        return info
+    }
+
     /// Exports songs into `root/<Genre>/<NN Title>/`. Returns the number written.
     @discardableResult
     public func exportSongs(_ songs: [SongInfo], to root: URL) throws -> Int {

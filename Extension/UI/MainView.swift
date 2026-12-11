@@ -127,11 +127,19 @@ struct MainView: View {
         }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .folder],
+        .fileImporter(isPresented: $model.showImporter,
+                      allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .pedalBeatExport, .folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 model.importAny(urls) { pendingURLs = $0; askImportMode = true }
             }
+        }
+        // An export (setlist, song, kit, everything): the user picks where the .pedalbeat file goes.
+        .fileExporter(isPresented: Binding(get: { model.pendingExport != nil }, set: { if !$0 { model.pendingExport = nil } }),
+                      document: model.pendingExport?.file, contentType: .pedalBeatExport,
+                      defaultFilename: model.pendingExport?.name) { result in
+            if case .failure(let error) = result { model.importMessage = "Export failed: \(error.localizedDescription)" }
+            model.pendingExport = nil
         }
         .confirmationDialog("Import \(pendingURLs.count) MIDI files", isPresented: $askImportMode) {
             Button("One song (intro / main / fill / outro by file name)") { model.importFiles(pendingURLs, asOneSong: true) }
@@ -195,7 +203,7 @@ struct MainView: View {
         for p in providers {
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
-                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp"].contains(url.pathExtension.lowercased())
+                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp", "pedalbeat"].contains(url.pathExtension.lowercased())
                     || PedalViewModel.isDirectory(url) {
                     lock.lock(); urls.append(url); lock.unlock()
                 }
@@ -232,17 +240,25 @@ struct SongBrowser: View {
             case .setlist: SetlistTab(model: model)
             }
 
-            Button(action: onImport) {
-                HStack(spacing: 6) {
-                    if model.importing { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "square.and.arrow.down") }
-                    Text(model.importing ? "Importing…" : "Import MIDI, Folder or Kit…")
+            HStack(spacing: 6) {
+                Button(action: onImport) {
+                    HStack(spacing: 6) {
+                        if model.importing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "square.and.arrow.down") }
+                        Text(model.importing ? "Importing…" : "Import MIDI, Folder or Kit…")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(PanelButtonStyle())
+                .disabled(model.importing)
+                .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder, a .pbkit kit, a .pbcp song pack or a .pedalbeat export. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
+                // Everything of the user's own in one file: setlists, own songs, own kits.
+                Button { model.exportAll() } label: { Image(systemName: "square.and.arrow.up") }
+                    .buttonStyle(PanelButtonStyle())
+                    .disabled(model.importing || !model.hasOwnContent)
+                    .help("Export everything of your own in one file: all setlists, your songs and your kits. A backup, or to move to another device: import it there.")
+                    .accessibilityLabel("Export all setlists, songs and kits")
             }
-            .buttonStyle(PanelButtonStyle())
-            .disabled(model.importing)
-            .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder, a .pbkit kit or a .pbcp song pack. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
         }
         .padding(10)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
@@ -314,6 +330,9 @@ struct BeatsTab: View {
                                         AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
                                         Button("Sounds…") { model.mixSong(song) }
+                                        if song.isUser {
+                                            Button { model.exportSong(song) } label: { Label("Export…", systemImage: "square.and.arrow.up") }
+                                        }
                                         if model.isEditedFactorySong(song) {
                                             Button("Revert to Factory Version", role: .destructive) { model.revertToFactory(song) }
                                         } else if song.isUser {
@@ -1441,6 +1460,12 @@ struct KitManagerView: View {
                                     .background(Theme.panelHi, in: Capsule())
                                 if model.currentKit?.id == m.id { Text("In use").font(.caption).foregroundStyle(Theme.accent) }
                                 Spacer()
+                                if k.isOwnKit {
+                                    Button { model.exportKit(k) } label: { Image(systemName: "square.and.arrow.up") }
+                                        .accessibilityLabel("Export \(k.name)")
+                                        .buttonStyle(.borderless)
+                                        .help("Export this kit as a file (to keep, or for another device)")
+                                }
                                 if k.removable {
                                     Button(role: .destructive) { model.removeKit(k) } label: { Image(systemName: "trash") }
                                         .accessibilityLabel("Remove \(k.name)")
