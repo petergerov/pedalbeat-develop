@@ -39,6 +39,7 @@ struct SetupPanel: View {
         let tab = tabs.contains(model.setupTab) ? model.setupTab : .drums
         VStack(spacing: 12) {
             SetupTopBar(model: model, showHelp: $showHelp, browserHidden: compact ? nil : $browserHidden)
+                .zIndex(1)   // its speaker's drop-down levels lie over the display below
             VStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
                     StatusDisplay(model: model, status: model.engine.status)
@@ -330,7 +331,13 @@ private struct DrumsTab: View {
     private var kit: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Kit").font(.caption).foregroundStyle(Theme.dim)
-            KitMenu(model: model).fixedSize()
+            HStack(spacing: 8) {
+                KitMenu(model: model).fixedSize()
+                Button { model.editKit() } label: { Label("Edit Kit", systemImage: "slider.horizontal.2.square").fixedSize() }
+                    .buttonStyle(PanelButtonStyle())
+                    .disabled(!model.canEditKit)
+                    .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
+            }
         }
     }
 
@@ -431,7 +438,7 @@ extension CardHelp {
     static let kit = CardHelp(title: "Kit", items: [
         ("Drum sound", "The kit the drums play. **Synthesized** kits are built in; **Sampled** kits come from .pbkit files (Import Kit…)."),
         ("Manage Kits", "Lists the imported kits and removes the ones you don't need."),
-        ("Single drums", "The level of each drum (kick, snare, hi-hat …) is set per song in **Mix Song**, in the song bar."),
+        ("Single drums", "The level of each sound (kick, snare, hi-hat … shaker, bass) is set per song under the speaker at the top: **Details…** opens **Sounds**."),
         ("Percussion", "Shaker, tambourine and clap layers have their own kit, in the Percussion tab."),
     ])
 
@@ -518,9 +525,6 @@ struct SongBar: View {
                 Button { model.editSong(s) } label: { TopLabel(short ? "Edit" : "Edit Song", "square.and.pencil", text: text) }
                     .help("Choose which file plays as intro, groove, fills, transition and ending")
                     .accessibilityLabel("Edit Song")
-                Button { model.mixSong(s) } label: { TopLabel(short ? "Mix" : "Mix Song", "slider.vertical.3", text: text) }
-                    .help("The mixer for this song: per-voice levels and own outputs, stored with the song")
-                    .accessibilityLabel("Mix Song")
             }
         }
         .fixedSize()
@@ -646,17 +650,42 @@ struct MasterVolume: View {
             try? await Task.sleep(for: .seconds(4))
             shown = true
         }
-        .popover(isPresented: $shown, arrowEdge: .bottom) {
-            HStack(alignment: .bottom, spacing: 18) {
-                LevelStrip(title: "Drums", value: Binding(get: { model.drumsVolume }, set: { model.setDrumsVolume($0) }))
-                LevelStrip(title: "Bass", value: Binding(get: { model.bass.faderLevel }, set: { model.bass.setFaderLevel($0) }),
-                           off: !model.bass.isOn ? "Off" : nil)
-                LevelStrip(title: "Percussion", value: Binding(get: { model.percVolume }, set: { model.setPercussionVolume($0) }),
-                           off: !model.percOn ? "Off" : nil)
+        // A drop-down panel of PedalBeat's own, under the speaker (a popover from a plug-in's view is clipped to the
+        // plug-in's area and opened off screen). SetupTopBar sits above the views below it (zIndex).
+        .overlay(alignment: .topTrailing) {
+            if shown {
+                levels
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.panelHi, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
+                    .offset(y: max(42, Theme.touch) + 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: shown)
+    }
+
+    private var levels: some View {
+            VStack(spacing: 12) {
+                HStack(alignment: .bottom, spacing: 18) {
+                    LevelStrip(title: "Drums", value: Binding(get: { model.drumsVolume }, set: { model.setDrumsVolume($0) }))
+                    LevelStrip(title: "Bass", value: Binding(get: { model.bass.faderLevel }, set: { model.bass.setFaderLevel($0) }),
+                               off: !model.bass.isOn ? "Off" : nil)
+                    LevelStrip(title: "Percussion", value: Binding(get: { model.percVolume }, set: { model.setPercussionVolume($0) }),
+                               off: !model.percOn ? "Off" : nil)
+                }
+                // Every sound of the song (kick, snare … shaker, bass) and its output, kept with the song.
+                if let s = model.currentSong {
+                    Button {
+                        shown = false
+                        model.mixSong(s)
+                    } label: { Label("Details…", systemImage: "slider.vertical.3") }
+                    .buttonStyle(PanelButtonStyle())
+                    .help("Every sound of this song on its own: kick, snare, hi-hat … shaker, bass, and their outputs. Kept with the song.")
+                }
             }
             .padding(16)
-            .presentationCompactAdaptation(.popover)
-        }
+            .fixedSize()
     }
 
     /// The drums' level shows on the speaker (the bass and percussion are often off).

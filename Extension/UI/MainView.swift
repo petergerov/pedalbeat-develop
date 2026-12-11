@@ -313,7 +313,7 @@ struct BeatsTab: View {
                                     .contextMenu {
                                         AddToSetlistMenuItem(model: model, entry: model.setlistEntry(for: song))
                                         Button("Edit Song…") { model.editSong(song) }
-                                        Button("Mix Song…") { model.mixSong(song) }
+                                        Button("Sounds…") { model.mixSong(song) }
                                         if model.isEditedFactorySong(song) {
                                             Button("Revert to Factory Version", role: .destructive) { model.revertToFactory(song) }
                                         } else if song.isUser {
@@ -947,9 +947,6 @@ struct KitMenu: View {
             }
             KitDownloadSection(model: model, bass: false)
             Divider()
-            if let s = model.currentSong {
-                Button { model.mixSong(s) } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
-            }
             Button { model.editKit() } label: { Label("Edit Kit…", systemImage: "slider.horizontal.2.square") }
                 .disabled(!model.canEditKit)
             Button { model.showImporter = true } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
@@ -1027,12 +1024,13 @@ struct SongMixerView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Back to PedalBeat")
-                Text("Mix Song").font(.title2.bold())
-                Text(mixer.name)
-                    .font(.title3)
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                CardHelpButton(topic: "Mix Song") { CardHelpText(help: help) }
+                Text("Sounds").font(.title2.bold())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(mixer.name).font(.title3).lineLimit(1)
+                    Text("kept with this song").font(.caption).foregroundStyle(Theme.dim)
+                }
+                .foregroundStyle(Theme.dim)
+                CardHelpButton(topic: "Sounds") { CardHelpText(help: help) }
                 Spacer()
                 Text(model.kitName)
                     .font(.caption.weight(.semibold))
@@ -1143,7 +1141,7 @@ struct SongMixerView: View {
             items.append(("Bass", model.bass.isOn ? "Level, mute, meter and its own output."
                                                   : "Bass is off in the Bass section: turn it on there to mix the bass."))
         }
-        return CardHelp(title: "Mix Song", items: items)
+        return CardHelp(title: "Sounds", items: items)
     }
 
     private func shortName(_ drum: Drum) -> String {
@@ -1421,7 +1419,7 @@ struct KitManagerView: View {
                 Text("Drum Kits").font(.title2.bold())
                 Spacer()
                 if let s = model.currentSong {
-                    Button { model.mixSong(s); dismiss() } label: { Label("Mix Song…", systemImage: "slider.vertical.3") }
+                    Button { model.mixSong(s); dismiss() } label: { Label("Sounds…", systemImage: "slider.vertical.3") }
                 }
                 Button { model.showImporter = true; dismiss() } label: { Label("Import Kit…", systemImage: "square.and.arrow.down") }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
