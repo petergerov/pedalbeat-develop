@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PedalBeat — Drums and bass for guitarists, led by a foot pedal</title>
-  <meta name="description" content="A drum machine and bass player for guitarists on Mac and iPad, led by a foot pedal. App and AUv3, with sampled kits and Bass Follow." />
+  <meta name="description" content="A drum machine and bass player for guitarists on iPhone, iPad and Mac, led by a foot pedal. App and AUv3, with sampled kits and Bass Follow. Free to play." />
   <meta name="keywords" content="drum machine, drum pedal, guitar, looper, AUv3, Audio Unit, iPad, Mac, bass follow, Loopy Pro, AUM, Logic Pro, MainStage" />
   <link rel="icon" type="image/png" sizes="32x32" href="images/web/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="64x64" href="images/web/favicon-64.png" />
@@ -15,14 +15,14 @@
   <meta property="og:site_name" content="PedalBeat" />
   <meta property="og:url" content="https://petergerov.github.io/pedalbeat/" />
   <meta property="og:title" content="PedalBeat — Drums and bass for guitarists, led by a foot pedal" />
-  <meta property="og:description" content="A drummer and bass player for guitarists, led by a foot pedal. Mac and iPad, app and AUv3." />
+  <meta property="og:description" content="A drummer and bass player for guitarists, led by a foot pedal. iPhone, iPad and Mac, app and AUv3." />
   <meta property="og:image" content="https://petergerov.github.io/pedalbeat/images/web/og.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="PedalBeat on an iPad: the Live view playing Straight Eights, with a big pedal button — Drums and bass. At your feet." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="PedalBeat — Drums and bass for guitarists, led by a foot pedal" />
-  <meta name="twitter:description" content="A drummer and bass player for guitarists, led by a foot pedal. Mac and iPad, app and AUv3." />
+  <meta name="twitter:description" content="A drummer and bass player for guitarists, led by a foot pedal. iPhone, iPad and Mac, app and AUv3." />
   <meta name="twitter:image" content="https://petergerov.github.io/pedalbeat/images/web/og.jpg" />
   <script type="application/ld+json">
 {
@@ -39,8 +39,8 @@
       "@type": "SoftwareApplication",
       "name": "PedalBeat",
       "applicationCategory": "MusicApplication",
-      "operatingSystem": "macOS 15 or later, iPadOS 18 or later",
-      "description": "A drum machine and bass player led by a foot pedal, for guitarists. App and AUv3 Audio Unit for Mac and iPad.",
+      "operatingSystem": "iOS 18 or later, iPadOS 18 or later, macOS 15 or later",
+      "description": "A drum machine and bass player led by a foot pedal, for guitarists. App and AUv3 Audio Unit for iPhone, iPad and Mac. Free to play; PedalBeat Pro is a one-time purchase.",
       "featureList": [
         "Intro, up to 8 parts with up to 8 fills each, transition fill, ending, accent",
         "One pedal: tap for a fill, hold for the next part, double-tap for the ending",
@@ -247,6 +247,15 @@
     .cta { text-align: center; }
     .cta .lead { margin: 0 auto; }
     .cta img { width: 112px; height: 112px; border-radius: 26px; margin: 0 auto 26px; box-shadow: 0 20px 60px rgba(255,140,30,0.18); }
+    .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 40px auto 0; max-width: 820px; text-align: left; }
+    .plans > * { min-width: 0; }
+    .plan { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 26px 24px; }
+    .plan.pro { border-color: rgba(255,170,60,0.45); }
+    .plan .tag { font-family: var(--mono); font-size: 0.8rem; color: var(--amber); letter-spacing: 0.1em; text-transform: uppercase; }
+    .plan .price { font-size: 1.6rem; font-weight: 750; margin: 6px 0 4px; }
+    .plan .note { color: var(--muted); font-size: 0.86rem; margin-bottom: 4px; }
+    .plan .ticks { margin-top: 14px; }
+    .mac-note { margin: 22px auto 0; max-width: 640px; color: var(--secondary); font-size: 0.95rem; }
     .reqs { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
 
     footer { border-top: 1px solid var(--border); padding: 44px 0 56px; color: var(--muted); font-size: 0.86rem; }
@@ -266,7 +275,7 @@
       .hero-grid, .row { grid-template-columns: 1fr; gap: 40px; }
       .row.flip .copy { order: 0; }
       .hero .device, .row .device, .row.flip .device { margin: 0 auto; transform: none; max-width: 400px; }
-      .gestures, .grid, .steps { grid-template-columns: 1fr; }
+      .gestures, .grid, .steps, .plans { grid-template-columns: 1fr; }
       .demo .device { margin: 0 auto; max-width: 400px; }
       .stats { grid-template-columns: repeat(2, 1fr); }
     }
@@ -288,7 +297,7 @@
     <a href="#stage">On stage</a>
     <a href="faq.html">FAQ</a>
   </div>
-  <a class="pill pill-amber" href="#get">Coming soon</a>
+  <a class="pill pill-amber" href="#get">Free to play</a>
 </nav>
 
 <main id="top">
@@ -301,7 +310,7 @@
       <p class="lead">PedalBeat plays the drums and the bass for your guitar: intro, grooves, fills and the ending. You lead it with one foot, as you play.</p>
       <div class="hero-actions">
         <a class="pill pill-amber" href="#pedal">See how it plays</a>
-        <a class="pill pill-ghost" href="#get">Mac and iPad</a>
+        <a class="pill pill-ghost" href="#get">iPhone, iPad and Mac</a>
       </div>
       <p class="hero-note">An app, and an Audio Unit for Logic, GarageBand, MainStage, AUM and Loopy Pro.</p>
     </div>
@@ -348,6 +357,7 @@
         <li><strong>Your own MIDI:</strong> drop in grooves and fills, or a whole song in one MIDI file. PedalBeat cuts it into intro, parts, fills, transition and ending, with its bass line, and finds its verses and choruses, right on your device.</li>
         <li><strong>Edit any song:</strong> pick which file plays where, reorder parts, listen to each one.</li>
         <li><strong>Levels at a tap:</strong> drums, bass and percussion under the speaker; every single sound of a song in Sounds, kept with the song.</li>
+        <li><strong>Remember for this song:</strong> pin a song and it keeps its own drum kit, bass, levels and feel, back whenever you pick it, from the pedal or a setlist too.</li>
       </ul>
     </div>
     <div class="device"><img src="images/web/setup.jpg" alt="PedalBeat's Setup on an iPad: the song list by genre, Live and Audio Mixer at the top, the levels of Drums, Bass and Percussion dropped down from the speaker, and Kit &amp; Fills with Edit Kit" width="764" height="1100" loading="lazy" /></div>
@@ -505,12 +515,38 @@
 <section id="get" class="cta">
   <div class="container">
     <img src="images/web/icon-512.jpg" alt="PedalBeat app icon" width="112" height="112" />
-    <span class="eyebrow">Coming soon</span>
-    <h2>PedalBeat is almost ready to play.</h2>
-    <p class="lead">For Mac and iPad. Questions about pedals, hosts or Bass Follow? The FAQ has the answers.</p>
+    <span class="eyebrow">Coming to the App Store</span>
+    <h2>Free to play. Pro when you want more.</h2>
+    <p class="lead">For iPhone and iPad, and on Macs with Apple silicon from the same App Store page. One purchase for Pro, no subscription.</p>
+    <div class="plans">
+      <div class="plan">
+        <div class="tag">Free</div>
+        <div class="price">0 €</div>
+        <div class="note">For good, in the app and as a plug-in.</div>
+        <ul class="ticks">
+          <li>All built-in songs, with the pedal, fills, parts and the ending</li>
+          <li>The sampled drum, percussion and bass kits</li>
+          <li>The Audio Unit in GarageBand, Logic, AUM, Loopy Pro and more</li>
+          <li>Bass Follow, while it is in beta</li>
+        </ul>
+      </div>
+      <div class="plan pro">
+        <div class="tag">PedalBeat Pro</div>
+        <div class="price">9,99 € <span class="note">at launch</span></div>
+        <div class="note">One purchase. Try it free for 7 days.</div>
+        <ul class="ticks">
+          <li>Your own MIDI songs, made into full PedalBeat songs</li>
+          <li>Setlists for your gigs</li>
+          <li>The Kit Editor for kits of your own</li>
+          <li>Export and import setlists, songs and kits</li>
+          <li>Remember for this song</li>
+        </ul>
+      </div>
+    </div>
+    <p class="mac-note">On a Mac today: the <a href="https://github.com/petergerov/pedalbeat/releases">test release for macOS</a>, the app with its Audio Unit for Logic and MainStage, every feature included. It isn't notarized yet: open the installer with right-click › Open.</p>
     <div class="reqs">
+      <span class="pill pill-ghost">iOS and iPadOS 18 or later</span>
       <span class="pill pill-ghost">macOS 15 or later</span>
-      <span class="pill pill-ghost">iPadOS 18 or later</span>
       <a class="pill pill-amber" href="faq.html">Read the FAQ</a>
     </div>
   </div>
@@ -528,7 +564,7 @@
         <a href="https://github.com/petergerov/pedalbeat-resources/releases">Kit downloads</a>
       </div>
     </div>
-    <p class="credits">Sampled kits from open-licensed libraries: Karoryfer Samples and Versilian Studios (CC0), FreePats (CC0), and Studio Acoustic from Naked Drums © Wilkinson Audio 2016 (CC BY 4.0, modified). Chord recognition with Basic Pitch by Spotify (Apache 2.0) and ONNX Runtime by Microsoft (MIT). Logic Pro, GarageBand, MainStage, Mac and iPad are trademarks of Apple Inc. AUM and Loopy Pro are the trademarks of their owners.</p>
+    <p class="credits">Sampled kits from open-licensed libraries: Karoryfer Samples and Versilian Studios (CC0), FreePats (CC0), and Studio Acoustic from Naked Drums © Wilkinson Audio 2016 (CC BY 4.0, modified). Chord recognition with Basic Pitch by Spotify (Apache 2.0) and ONNX Runtime by Microsoft (MIT). Logic Pro, GarageBand, MainStage, iPhone, iPad, Mac and App Store are trademarks of Apple Inc. AUM and Loopy Pro are the trademarks of their owners.</p>
     <p class="credits" style="margin-top:10px">© 2026 PedalBeat</p>
   </div>
 </footer>

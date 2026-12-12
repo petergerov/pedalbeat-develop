@@ -10,7 +10,7 @@ import Foundation
 public final class ProAccess: @unchecked Sendable {
     public static let appGroup = "group.com.pedalbeat.app"
     public static let productID = "com.pedalbeat.app.pro"
-    public static let trialDays = 14
+    public static let trialDays = 7
 
     public static let shared = ProAccess()
 

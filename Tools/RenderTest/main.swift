@@ -517,8 +517,8 @@ do {
         let pro = ProAccess(defaults: d)
         let start = pro.firstUse
         check(pro.trialDaysLeft(now: start) == ProAccess.trialDays && pro.inTrial(now: start), "trial starts at \(ProAccess.trialDays) days")
-        check(pro.trialDaysLeft(now: start.addingTimeInterval(13.5 * 86_400)) == 1, "last trial day")
-        let after = start.addingTimeInterval(14.01 * 86_400)
+        check(pro.trialDaysLeft(now: start.addingTimeInterval(6.5 * 86_400)) == 1, "last trial day")
+        let after = start.addingTimeInterval(7.01 * 86_400)
         check(!pro.inTrial(now: after) && pro.isPro(now: after) == ProAccess.alwaysPro, "trial over: Pro only when bought")
         pro.purchased = true
         check(pro.isPro(now: after), "bought: Pro for good")
