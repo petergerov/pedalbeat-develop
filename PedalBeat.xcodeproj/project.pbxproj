@@ -830,6 +830,8 @@
 			inputPaths = (
 				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
 				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
+				"$(SRCROOT)/ThirdParty/onnxruntime/LICENSE",
+				"$(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt",
 			);
 			name = "Embed Basic Pitch Model";
 			outputFileListPaths = (
@@ -837,10 +839,12 @@
 			outputPaths = (
 				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
 				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n# ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.\nORT=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime\"\nmkdir -p \"${ORT}\"\ncp -f \"${SRCROOT}/ThirdParty/onnxruntime/LICENSE\" \"${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt\" \"${ORT}/\"\n";
 		};
 		C73499132254C72FE92B8C16 /* Embed Basic Pitch Model */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -853,6 +857,8 @@
 			inputPaths = (
 				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
 				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
+				"$(SRCROOT)/ThirdParty/onnxruntime/LICENSE",
+				"$(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt",
 			);
 			name = "Embed Basic Pitch Model";
 			outputFileListPaths = (
@@ -860,10 +866,12 @@
 			outputPaths = (
 				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
 				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE",
+				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n# ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.\nORT=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime\"\nmkdir -p \"${ORT}\"\ncp -f \"${SRCROOT}/ThirdParty/onnxruntime/LICENSE\" \"${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt\" \"${ORT}/\"\n";
 		};
 		C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */ = {
 			isa = PBXShellScriptBuildPhase;

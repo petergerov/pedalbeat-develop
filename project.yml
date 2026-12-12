@@ -36,6 +36,8 @@ targetTemplates:
     info:
       path: Extension/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: PedalBeat
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.pedalbeat.kit
@@ -146,6 +148,8 @@ targets:
     info:
       path: App/Info-macOS.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: PedalBeat
         LSApplicationCategoryType: public.app-category.music
         UTExportedTypeDeclarations:
@@ -225,15 +229,23 @@ targets:
         inputFiles:
           - $(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx
           - $(SRCROOT)/Extension/Resources/BasicPitch/LICENSE
+          - $(SRCROOT)/ThirdParty/onnxruntime/LICENSE
+          - $(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt
         outputFiles:
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx
           - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE
+          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE
+          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt
         script: |
           set -euo pipefail
           SRC="${SRCROOT}/Extension/Resources/BasicPitch"
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch"
           mkdir -p "${DEST}"
           cp -f "${SRC}/nmp.onnx" "${SRC}/LICENSE" "${DEST}/"
+          # ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.
+          ORT="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime"
+          mkdir -p "${ORT}"
+          cp -f "${SRCROOT}/ThirdParty/onnxruntime/LICENSE" "${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt" "${ORT}/"
       - &embedPercKits
         name: Embed Percussion Layer Kits
         basedOnDependencyAnalysis: false
@@ -342,6 +354,8 @@ targets:
     info:
       path: App/Info-iOS.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: PedalBeat
         UILaunchScreen: {}
         UTExportedTypeDeclarations:

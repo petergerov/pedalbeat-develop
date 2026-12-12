@@ -16,7 +16,7 @@ Status: 30.11.2026. This is a technical inventory with a risk assessment, **not 
 | Shaker "Virtuosity (Strokes)" | plug-in (`PercKits/`) | Virtuosity Drums | CC0 1.0 | **OK** |
 | Basic Pitch model | plug-in | Spotify | Apache 2.0 | **OK**, license file is shipped |
 | Solitito model | plug-in | greblus/solitito-ai | MIT | **OK**, license file is shipped |
-| ONNX Runtime | app and plug-in | Microsoft | MIT (+ third-party notices) | **OK, but** `ThirdPartyNotices.txt` is not shipped yet |
+| ONNX Runtime | app and plug-in | Microsoft | MIT (+ third-party notices) | **OK**: `LICENSE` and `ThirdPartyNotices.txt` in the plug-in (`ONNXRuntime/`, since 1.1); no Acknowledgements page yet |
 | **bb Songs** (240 bb beats, 851 bb versions) | bb Songs installer; iOS: in the plug-in | BeatBuddy default content | © Singular Sound | **Do not ship** |
 | **bb Kits** (12 kits) | bb Kits installer | decoded BeatBuddy default drumsets | © Singular Sound | **Do not ship** |
 | **Hand Percussion, Cajón 3 WP, Layer World, Shaker "World Plus"** | Kits installer; Layer World and World Plus **in the plug-in** | BeatBuddy drumsets "World Percussion" / "World Percussion Plus" (`Tools/BBKitBuilder/build-cajon3-kits.py`) | © Singular Sound / GoranGrooves | **Do not ship** |
@@ -175,7 +175,7 @@ of the own selection, or PedalBeat's MIDI files.
 
 The kits are sorted by the license in each kit's manifest (`Tools/kit-license.py`), and the script stops if
 the free app holds a kit under another license. `EDITIONS=free ./Tools/package-macos.sh` builds only one.
-Still in the free app: the song index (see above) and ONNX Runtime without its notices.
+Still in the free app: the song index (see above). ONNX Runtime's license and notices ship since 1.1 (12.12.2026).
 
 ## Before a release
 
@@ -187,7 +187,7 @@ Still in the free app: the song index (see above) and ONNX Runtime without its n
    installer copies every `.pbkit` in `pedalbeat-data/kits`, so delete or move them there).
 4. Decide on the MIDI Songs after legal advice. At the least, take the bass lines out.
 5. Replace the song index with an own one.
-6. Ship ONNX Runtime's license and third-party notices, and add an Acknowledgements page.
+6. ~~Ship ONNX Runtime's license and third-party notices~~ (done in 1.1); add an Acknowledgements page.
 7. Then rename or remove the "bb" labels.
 
 ## Sources
