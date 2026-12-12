@@ -207,6 +207,46 @@ struct MainView: View {
             }
         }
         .task {
+            // PEDALBEAT_TEST_PIN=1 (environment, plug-in in the app's process): checks "Remember for this song" and
+            // prints PINTEST lines (song picked here, and changed inside the engine as the pedal does).
+            guard ProcessInfo.processInfo.environment["PEDALBEAT_TEST_PIN"] != nil else { return }
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            await wait(4)
+            let songs = Array(model.au.library.visibleSongs.prefix(2))
+            guard songs.count == 2 else { print("PINTEST FAIL no songs"); return }
+            let (a, b) = (songs[0], songs[1])
+            var fails = 0
+            // Two sampled basses (indices from BassKit.count): A's and B's.
+            let bassA = Double(BassKit.count), bassB = Double(BassKit.count + 1)
+            @MainActor func check(_ what: String, swing: Double, level: Double) {
+                let s = Double(model.engine.parameter(.swing)), l = Double(model.engine.parameter(.drumsVolume))
+                let bk = Double(model.engine.parameter(.bassKit))
+                let wantBass = abs(level - 0.5) < 0.01 ? bassB : bassA
+                let ok = abs(s - swing) < 0.01 && abs(l - level) < 0.01 && bk == wantBass
+                if !ok { fails += 1 }
+                print("PINTEST \(ok ? "ok" : "FAIL") \(what): swing \(s) level \(l) bass kit \(bk) (want \(swing) \(level) \(wantBass)) pinned \(model.au.currentSongPinned)")
+            }
+            model.select(a); await wait(0.4)
+            if model.au.currentSongPinned { model.pinSong(false) }
+            model.set(.swing, 10); model.set(.drumsVolume, 1); model.set(.bassKit, bassA); await wait(0.4)
+            model.select(b); await wait(0.4)
+            if model.au.currentSongPinned { model.pinSong(false) }
+            model.set(.swing, 40); model.set(.drumsVolume, 0.5); model.set(.bassKit, bassB); await wait(0.4)
+            model.pinSong(true); await wait(0.4)
+            model.select(a); await wait(0.4); check("A after pinned B (general back)", swing: 10, level: 1)
+            model.select(b); await wait(0.4); check("B pinned", swing: 40, level: 0.5)
+            model.set(.swing, 55); await wait(0.4)
+            model.select(a); await wait(0.4); check("A again", swing: 10, level: 1)
+            model.engine.setParameter(.song, Float(b.id)); await wait(0.5); check("B by the engine (pedal)", swing: 55, level: 0.5)
+            model.engine.setParameter(.song, Float(a.id)); await wait(0.5); check("A by the engine (pedal)", swing: 10, level: 1)
+            model.set(.swing, 20); await wait(0.4)
+            model.engine.setParameter(.song, Float(b.id)); await wait(0.5); check("B keeps its own", swing: 55, level: 0.5)
+            model.engine.setParameter(.song, Float(a.id)); await wait(0.5); check("general follows changes on A", swing: 20, level: 1)
+            model.select(b); await wait(0.4)
+            model.pinSong(false); await wait(0.4); check("B unpinned: general", swing: 20, level: 1)
+            print("PINTEST done, \(fails) failures")
+        }
+        .task {
             // PEDALBEAT_OPEN_KIT_EDITOR=1 (environment, plug-in in the app's process) opens the Kit Editor, for tests.
             guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_KIT_EDITOR"] != nil else { return }
             try? await Task.sleep(for: .seconds(4))
@@ -732,6 +772,34 @@ struct SongRow: View {
 
 // MARK: - Pedal panel
 
+/// "Remember for this song": pinned, the song brings back its kits, levels and feel whenever it is selected (also
+/// by the pedal, MIDI or a setlist); changes made while it is selected are kept for it. Unpinned songs share the
+/// general settings.
+struct SongPinButton: View {
+    @ObservedObject var model: PedalViewModel
+    let song: SongInfo
+
+    var body: some View {
+        // The shown song's own pin (the view redraws whenever the model changes, e.g. `songPinned`).
+        let on = model.au.songSettings.isPinned(song.key)
+        Button { model.pinSong(!on) } label: {
+            Image(systemName: on ? "pin.fill" : "pin")
+                .font(.system(size: 15, weight: .semibold))
+                .rotationEffect(.degrees(on ? 0 : 45))
+                .foregroundStyle(on ? Theme.accent : Theme.lcdText.opacity(0.45))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+                .touchTarget()
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Remembered for this song: its drum kit, bass, percussion, levels and feel come back whenever it is selected. Click to use the general settings again."
+                 : "Remember for this song: keep the drum kit, bass, percussion, levels and feel set now, and bring them back whenever this song is selected.")
+        .accessibilityLabel("Remember settings for this song")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct StatusDisplay: View {
     @ObservedObject var model: PedalViewModel
     let status: EngineStatus
@@ -745,6 +813,8 @@ struct StatusDisplay: View {
                 Text(shown?.name.components(separatedBy: " · ").last ?? "—")
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
+                // The pin is the selected song's (not shown while another song still plays out).
+                if let song, shown?.id == song.id { SongPinButton(model: model, song: song) }
                 Spacer()
                 StateBadge(status: status)
             }

@@ -24,6 +24,10 @@ public enum ExportArchive {
         public var songs: [Song] = []
         /// The kits' file names under `kits/`.
         public var kits: [String] = []
+        /// The songs' own settings ("Remember for this song", by song key) and Sounds; nil in exports before
+        /// 12.12.2026.
+        public var songSettings: [String: SongSettings]?
+        public var sounds: [String: [Double]]?
 
         public struct Song: Codable, Sendable {
             public var key: String

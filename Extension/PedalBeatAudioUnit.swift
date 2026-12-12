@@ -94,6 +94,21 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     public let setlists = SetlistStore(url: PedalBeatAudioUnit.libraryFolder.appendingPathComponent("setlists.json"))
     /// The setlists in iCloud too, the same on every device (`SetlistCloud`).
     private lazy var setlistCloud = SetlistCloud(store: setlists)
+    /// What songs keep for themselves: "Remember for this song" (kits, levels, feel) and their Sounds
+    /// (`SongSettingsStore`), next to the user library.
+    public let songSettings = SongSettingsStore(url: PedalBeatAudioUnit.libraryFolder.appendingPathComponent("song-settings.json"))
+    /// The song the settings were last applied for (store index, -1 = none yet) and its key.
+    private var settingsSong = -1
+    private var settingsSongKey: String?
+    /// Watches for a new song (the pedal, a Program Change or a setlist step change it inside the engine).
+    private var songWatch: DispatchSourceTimer?
+    /// Above 0 while settings are applied or a project restored: their parameter changes aren't the user's.
+    private let settingsQuiet = AtomicInt(0)
+    /// The general settings when the current (unpinned) song was selected: pinning it gives it the changes made
+    /// since (set it up, then pin it), and the general settings go back to these.
+    private var generalAtArrival: SongSettings?
+    /// Called (on the main thread) after a song's settings were applied, e.g. to refresh the UI.
+    public var onSongSettingsApplied: (() -> Void)?
     /// The setlist Next / Previous Song follow (nil = the library order). Kept with the project; a new
     /// instance starts with the one used last.
     public var activeSetlistID: UUID? = PedalBeatAudioUnit.lastActiveSetlist {
@@ -284,6 +299,114 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         }
         setlists.onLocalChange = { [weak self] in self?.setlistCloud.localChange() }
         setlistCloud.start()
+        startSongWatch()
+    }
+
+    // MARK: Song settings ("Remember for this song", Sounds)
+
+    deinit { songWatch?.cancel() }
+
+    private func startSongWatch() {
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 0.3, repeating: 0.1)
+        t.setEventHandler { [weak self] in self?.songMaybeChanged() }
+        t.resume()
+        songWatch = t
+    }
+
+    /// A new song (picked, by the pedal, a Program Change, a setlist step or a restored project): a pinned one
+    /// brings back its settings; an unpinned one after a pinned one the general settings; every song its Sounds.
+    /// Main thread.
+    public func songMaybeChanged() {
+        let idx = Int(engine.parameter(.song))
+        guard idx != settingsSong else { return }
+        let oldKey = settingsSongKey
+        let key = library.song(at: idx)?.key
+        settingsSong = idx
+        settingsSongKey = key
+        if let key, let s = songSettings.pinned(key) {
+            applySettings(s)
+        } else if let oldKey, songSettings.isPinned(oldKey), let g = songSettings.general {
+            applySettings(g)
+        } else if songSettings.general == nil {
+            songSettings.setGeneral(captureSettings())
+        }
+        generalAtArrival = key.map(songSettings.isPinned) == true ? nil : (songSettings.general ?? captureSettings())
+        applySounds(key)
+        onSongSettingsApplied?()
+    }
+
+    /// The user changed a kit, a level or the feel (main thread): a pinned song keeps it, else the general settings.
+    private func songSettingChanged() {
+        songMaybeChanged()
+        guard let key = settingsSongKey else { return }
+        if songSettings.isPinned(key) { songSettings.setPinned(key, captureSettings()) }
+        else { songSettings.setGeneral(captureSettings()) }
+    }
+
+    /// The song playing now has its pin (it keeps what is set now), or not (it takes the general settings).
+    public var currentSongPinned: Bool { settingsSongKey.map(songSettings.isPinned) ?? false }
+
+    /// Pins the current song with what is set now, or takes its pin off (back to the general settings). Main thread.
+    public func pinCurrentSong(_ on: Bool) {
+        songMaybeChanged()
+        guard let key = settingsSongKey else { return }
+        if on {
+            guard !songSettings.isPinned(key) else { return }
+            songSettings.setPinned(key, captureSettings())
+            // What was changed on this song belongs to it now: the other songs keep what they had.
+            if let g = generalAtArrival { songSettings.setGeneral(g) }
+            generalAtArrival = nil
+        } else {
+            guard songSettings.isPinned(key) else { return }
+            songSettings.setPinned(key, nil)
+            if let g = songSettings.general { applySettings(g) }
+            generalAtArrival = songSettings.general
+        }
+        onSongSettingsApplied?()
+    }
+
+    /// The kits, levels and feel as they are now.
+    public func captureSettings() -> SongSettings {
+        var s = SongSettings()
+        let k = Int(engine.parameter(.kit))
+        if let inst = kits.installed(at: k) { s.kitID = inst.id } else { s.kitIndex = k }
+        let b = Int(engine.parameter(.bassKit))
+        if kits.bassKits.indices.contains(b - BassKit.count) { s.bassKitID = kits.bassKits[b - BassKit.count].id }
+        else { s.bassKitIndex = b }
+        if let c = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) { s.percKit = c.sampleKitID ?? "drum" }
+        for (id, a) in SongSettings.valueParams { s.values[id] = engine.parameter(a) }
+        return s
+    }
+
+    /// Sets the kits, levels and feel of `s` (through the parameters, so the host and the UI see them). A kit that
+    /// is gone leaves the current one.
+    private func applySettings(_ s: SongSettings) {
+        settingsQuiet.value += 1
+        defer { settingsQuiet.value -= 1 }
+        func set(_ a: ParamAddress, _ v: Float) {
+            guard let p = parameter(a) else { return }
+            let c = min(max(v, p.minValue), p.maxValue)
+            if p.value != c { p.value = c }
+        }
+        if let id = s.kitID { if let i = kits.index(forID: id) { set(.kit, Float(i)) } }
+        else if let i = s.kitIndex { set(.kit, Float(kits.playable(i))) }
+        if let id = s.bassKitID { if let i = kits.bassKitIndex(forID: id) { set(.bassKit, Float(i)) } }
+        else if let i = s.bassKitIndex { set(.bassKit, Float(i)) }
+        if let id = s.percKit {
+            let choice: PercLayerKit = id == "drum" ? .drumKit : (PercLayerKit.allCases.first { $0.sampleKitID == id } ?? .drumKit)
+            set(.percKit, Float(choice.rawValue))
+        }
+        for (id, a) in SongSettings.valueParams { if let v = s.values[id] { set(a, v) } }
+    }
+
+    /// The song's Sounds (each drum sound's level), or every sound as the song is.
+    private func applySounds(_ key: String?) {
+        let g = key.flatMap(songSettings.sounds)
+        for d in Drum.allCases {
+            let v = g.flatMap { $0.indices.contains(d.rawValue) ? $0[d.rawValue] : nil } ?? 1
+            engine.setMixGain(drum: d, Float(v))
+        }
     }
 
     // MARK: Setlist
@@ -425,6 +548,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             }
             if let (lane, kind) = ShakerStack.lane(of: a), kind == .source {
                 kits.selectShakerLane(lane, source: ShakerSource(rawValue: Int(engine.parameter(a))) ?? .off)
+            }
+            // A new song: its settings at once (the watch would see it within 0.1 s). A kit, level or feel changed
+            // by the user (not by applying a song's settings): kept for the song if pinned.
+            if a == .song { DispatchQueue.main.async { self?.songMaybeChanged() } }
+            if SongSettings.addresses.contains(a), let self, self.settingsQuiet.value == 0 {
+                DispatchQueue.main.async { self.songSettingChanged() }
             }
         }
         tree.implementorValueProvider = { param in
@@ -739,6 +868,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         set {
             // Never hand AUAudioUnit the blob (see `paramsKey`); a project without our values (an early
             // test build) opens with the default parameters rather than crashing.
+            // A project's values aren't changes to the song's settings (its song brings back its own after this).
+            settingsQuiet.value += 1
+            defer { settingsQuiet.value -= 1 }
             var base = newValue
             base?.removeValue(forKey: auParamsBlobKey)
             super.fullState = base

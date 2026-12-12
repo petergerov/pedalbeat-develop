@@ -49,15 +49,18 @@ extension PedalViewModel {
         let songs = au.library.visibleSongs.filter(\.isUser)
         let kits = sampleKits.filter(\.isOwnKit)
         let day = Date().formatted(.iso8601.year().month().day())
-        startExport(name: "PedalBeat Backup \(day)", setlists: setlists, songs: songs, kits: kits)
+        startExport(name: "PedalBeat Backup \(day)", setlists: setlists, songs: songs, kits: kits, allSettings: true)
     }
 
     /// Something of the user's to export: is there any?
     var hasOwnContent: Bool {
         !setlists.isEmpty || au.library.visibleSongs.contains(where: \.isUser) || sampleKits.contains(where: \.isOwnKit)
+            || !au.songSettings.pinnedKeys.isEmpty
     }
 
-    private func startExport(name: String, setlists: [Setlist], songs: [SongInfo], kits: [KitManager.Installed]) {
+    /// `allSettings`: every song's own settings (a backup), else those of the exported songs and setlists.
+    private func startExport(name: String, setlists: [Setlist], songs: [SongInfo], kits: [KitManager.Installed],
+                             allSettings: Bool = false) {
         do {
             var manifest = ExportArchive.Manifest()
             manifest.setlists = setlists
@@ -69,6 +72,11 @@ extension PedalViewModel {
                 for f in written { files.append(("\(folder)/\(f.name)", f.data)) }
                 manifest.songs.append(.init(key: song.key, folder: folder))
             }
+            // What the songs keep for themselves (pin, Sounds): the exported ones', and those of a setlist's songs.
+            let keys = songs.map(\.key) + setlists.flatMap { $0.entries.map(\.key) }
+            let kept = au.songSettings.export(keys: allSettings ? nil : keys)
+            if !kept.pinned.isEmpty { manifest.songSettings = kept.pinned }
+            if !kept.sounds.isEmpty { manifest.sounds = kept.sounds }
             for kit in kits {
                 let name = kit.url.lastPathComponent
                 files.append(("kits/\(name)", try Data(contentsOf: kit.url)))
@@ -114,6 +122,8 @@ extension PedalViewModel {
                         .map { (name: String($0.path.dropFirst(prefix.count)), data: $0.data) }
                     if (try? au.library.importExported(key: song.key, files: own)) != nil { songsIn += 1 }
                 }
+                // What the songs keep for themselves (their kits by id: installed above).
+                au.songSettings.merge(pinned: manifest.songSettings ?? [:], sounds: manifest.sounds ?? [:])
                 // Setlists: new ones added, known ones replaced when the file's is newer.
                 if !manifest.setlists.isEmpty {
                     au.setlists.update { lists in

@@ -487,6 +487,30 @@ do {
         } else { check(false, "edited song for export") }
     } catch { check(false, "export threw \(error)") }
 
+    // Song settings ("Remember for this song", Sounds): saved, read back, exported and merged.
+    do {
+        let url = tmpLib.deletingLastPathComponent().appendingPathComponent("song-settings-test.json")
+        try? FileManager.default.removeItem(at: url)
+        let store = SongSettingsStore(url: url)
+        var s = SongSettings()
+        s.kitID = "pedalbeat.studio-acoustic"; s.bassKitIndex = 2; s.percKit = "drum"
+        s.values = ["swing": 33, "drumsVolume": 0.8]
+        store.setPinned("song/a", s)
+        store.setSounds("song/a", [Double](repeating: 0.5, count: Drum.count))
+        store.setSounds("song/b", [Double](repeating: 1, count: Drum.count))   // as the song is: not kept
+        check(store.isPinned("song/a") && !store.isPinned("song/b") && store.sounds("song/b") == nil, "song settings kept")
+        Thread.sleep(forTimeInterval: 0.8)   // the delayed write
+        let again = SongSettingsStore(url: url)
+        check(again.pinned("song/a") == s && again.sounds("song/a")?.first == 0.5, "song settings read back")
+        let out = again.export(keys: ["song/a", "song/c"])
+        let other = SongSettingsStore(url: nil)
+        other.merge(pinned: out.pinned, sounds: out.sounds)
+        check(other.pinned("song/a") == s && other.export(keys: nil).pinned.count == 1, "song settings exported and merged")
+        again.setPinned("song/a", nil)
+        check(!again.isPinned("song/a"), "pin taken off")
+        try? FileManager.default.removeItem(at: url)
+    }
+
     // Removing a whole group.
     library.hide(genre: "Test Pack › Big")
     check(!library.visibleSongs.contains { $0.genre == "Test Pack › Big" }, "group removed")
