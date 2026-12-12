@@ -185,6 +185,24 @@
     .marks { display: flex; gap: 6px; margin-top: 16px; }
     .marks span { height: 8px; border-radius: 4px; background: var(--amber); }
 
+    /* Import in three steps */
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; }
+    .steps > * { min-width: 0; }
+    .step {
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      padding: 22px 22px 24px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .step .num {
+      font-family: var(--mono); font-size: 0.8rem; color: var(--amber); letter-spacing: 0.1em; text-transform: uppercase;
+    }
+    .step .big { font-size: 1.35rem; font-weight: 750; }
+    .step p { color: var(--secondary); font-size: 0.96rem; }
+    .step img { border-radius: 14px; border: 1px solid var(--border); margin-top: auto; width: 100%; height: auto; }
+    .demo { margin-top: 56px; }
+    .demo .device { max-width: 440px; }
+    .demo video { display: block; width: 100%; height: auto; border-radius: 22px; background: #000; }
+    .demo-note { margin-top: 14px; font-size: 0.86rem; color: var(--muted); }
+
     /* Feature rows */
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
     .row.flip .copy { order: 2; }
@@ -248,7 +266,8 @@
       .hero-grid, .row { grid-template-columns: 1fr; gap: 40px; }
       .row.flip .copy { order: 0; }
       .hero .device, .row .device, .row.flip .device { margin: 0 auto; transform: none; max-width: 400px; }
-      .gestures, .grid { grid-template-columns: 1fr; }
+      .gestures, .grid, .steps { grid-template-columns: 1fr; }
+      .demo .device { margin: 0 auto; max-width: 400px; }
       .stats { grid-template-columns: repeat(2, 1fr); }
     }
   </style>
@@ -263,6 +282,7 @@
   <div class="nav-links">
     <a href="#pedal">The pedal</a>
     <a href="#songs">Songs</a>
+    <a href="#import">Your MIDI</a>
     <a href="#bass">Bass Follow</a>
     <a href="#kits">Kits</a>
     <a href="#stage">On stage</a>
@@ -338,6 +358,50 @@
       <div class="stat"><b>19</b><span>genres</span></div>
       <div class="stat"><b>8 × 8</b><span>parts × fills per song</span></div>
       <div class="stat"><b>6</b><span>meters</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="import">
+  <div class="container">
+    <span class="eyebrow">Your songs</span>
+    <h2>Your MIDI song, ready to play in three steps.</h2>
+    <p class="lead">One MIDI file of a whole song is all it takes. PedalBeat makes the beats, the fills, the bass line and the percussion from it, by itself.</p>
+    <div class="steps">
+      <div class="step">
+        <div class="num">Step 1</div>
+        <div class="big">Pick your MIDI file</div>
+        <p>Tap Import and choose a song from your own library, or drag the file onto PedalBeat.</p>
+        <img src="images/web/import-1.jpg" alt="The Import MIDI, Folder or Kit button under PedalBeat's song list, highlighted" width="720" height="686" loading="lazy" />
+      </div>
+      <div class="step">
+        <div class="num">Step 2</div>
+        <div class="big">PedalBeat builds the song</div>
+        <p>In seconds, on your device: intro, grooves, fills, transition and ending, the bass line, and the shaker as a layer of its own. Change anything in Edit Song.</p>
+        <img src="images/web/import-2.jpg" alt="Edit Song for the imported song Open Road: the files PedalBeat cut from it (intro, two grooves with their fills, transition, ending, each with its bass) and where each one plays" width="720" height="686" loading="lazy" />
+      </div>
+      <div class="step">
+        <div class="num">Step 3</div>
+        <div class="big">Step on the pedal</div>
+        <p>It plays like a band that knows the song, with its verses and choruses named. Tap for a fill, hold for the next part, double tap for the ending.</p>
+        <img src="images/web/import-3.jpg" alt="Open Road playing in PedalBeat: parts 1 and 2, the song's form Verse 1, Chorus 1, Verse 2, Chorus 2, and the transport buttons" width="720" height="686" loading="lazy" />
+      </div>
+    </div>
+    <div class="row demo">
+      <div class="device">
+        <video src="images/web/import-demo.mp4" poster="images/web/import-demo.jpg" width="764" height="1100"
+               autoplay muted loop playsinline preload="metadata"
+               aria-label="Screen recording: a MIDI song is imported, PedalBeat shows what it made of it, the song in Edit Song, then the song playing through its parts, a fill and the ending"></video>
+      </div>
+      <div class="copy">
+        <h3>See it happen</h3>
+        <ul class="ticks">
+          <li><strong>Imported:</strong> “2 parts, 3 fills, intro, ending, bass, shaker; 112 BPM, G”.</li>
+          <li><strong>Cut into its pieces:</strong> every groove, fill and ending is a file you can listen to, move or swap.</li>
+          <li><strong>Played through:</strong> verse to chorus with the transition fill, a fill on a tap, then the ending, the bass with it all the way.</li>
+        </ul>
+        <p class="demo-note">Open Road is a demo song written for this page. The video has no sound.</p>
+      </div>
     </div>
   </div>
 </section>

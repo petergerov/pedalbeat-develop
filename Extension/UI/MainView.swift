@@ -175,6 +175,38 @@ struct MainView: View {
             if show.contains("play") { model.engine.send(.start) }
         }
         .task {
+            // PEDALBEAT_DEMO=<MIDI file> (environment, plug-in in the app's process): the website's import demo.
+            // PEDALBEAT_SHOW picks the moment: importer (the file picker open), edit (the song as PedalBeat cut it),
+            // play (imported and playing), video (import, the cut song, then played through its parts).
+            let env = ProcessInfo.processInfo.environment
+            guard let path = env["PEDALBEAT_DEMO"] else { return }
+            let show = env["PEDALBEAT_SHOW"] ?? ""
+            let video = show.contains("video")
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            await wait(3)
+            if show.contains("importer") { model.showImporter = true; return }
+            model.importFiles([URL(fileURLWithPath: path)], asOneSong: true)
+            if video { await wait(3.5) }
+            if show.contains("edit") || video {
+                model.importMessage = nil
+                await wait(0.5)
+                if let s = model.currentSong { model.editSong(s) }
+                if !video { return }
+                await wait(4.5)
+                model.songEditor = nil
+                await wait(1)
+            }
+            if show.contains("play") || video {
+                model.importMessage = nil
+                model.set(.bassOn, 1); model.pullParameters(); model.setupTab = .bass
+                model.engine.send(.start)
+                guard video else { return }
+                await wait(9); model.engine.send(.transition)
+                await wait(9); model.engine.send(.fill)
+                await wait(5); model.engine.send(.outro)
+            }
+        }
+        .task {
             // PEDALBEAT_OPEN_KIT_EDITOR=1 (environment, plug-in in the app's process) opens the Kit Editor, for tests.
             guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_KIT_EDITOR"] != nil else { return }
             try? await Task.sleep(for: .seconds(4))
