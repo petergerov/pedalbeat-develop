@@ -129,15 +129,20 @@ struct BassSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BassHeader(bass: bass, expanded: $expanded)
-            // The engine picks Simple or the song's line (Auto, Bass Follow): read it like the Bass Line menu.
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
-                                               simpleLine: model.engine.playsSimpleBass),
-                            active: bass.isOn && model.currentSong?.hasBass != false)
+            // What plays (the engine picks Simple or the song's line: read it like the Bass Line menu), and on the
+            // right, under the help button, which bass plays it.
+            HStack(alignment: .center, spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
+                                                   simpleLine: model.engine.playsSimpleBass),
+                                active: bass.isOn && model.currentSong?.hasBass != false)
+                }
+                Spacer(minLength: 4)
+                if bass.isOn && expanded { BassKitMenu(bass: bass, model: model).fixedSize() }
             }
             if bass.isOn && expanded {
-                // At a glance: how loud, which bass, and whether it follows the guitar. The rest under Advanced.
-                BassLevelRow(bass: bass, model: model)
+                // At a glance: whether it follows the guitar (the level is in the speaker's mini mixer at the top).
+                // The rest under Advanced.
                 BassFollowRow(bass: bass)
                 if bass.follow {
                     // The input check only when something is missing; once the guitar is heard, one line.
@@ -204,20 +209,6 @@ private struct BassHeader: View {
                 .accessibilityLabel(expanded ? "Fold the bass controls" : "Show the bass controls")
             }
             CardHelpButton(topic: "Bass") { CardHelpText(help: .bass) }
-        }
-    }
-}
-
-private struct BassLevelRow: View {
-    let bass: BassControls
-    @ObservedObject var model: PedalViewModel
-    private var engine: DrumEngine { model.engine }
-
-    var body: some View {
-        // The bass's level is in the speaker's mini mixer at the top (with the drums and the percussion).
-        HStack(spacing: 14) {
-            BassKitMenu(bass: bass, model: model)
-            Spacer(minLength: 0)
         }
     }
 }

@@ -15,6 +15,7 @@ import AudioToolbox
 //   ./build/songfolloweval --config=full [--songs=12] [--program=25] [--names="Hotel California,Kryptonite"] [--check=comb] [--pedal] [--gaps=8]
 //   ./build/songfolloweval --config=full --songs=6 --report   # sure-% + chart-mismatch ranking (Bass Ahead)
 //   ./build/songfolloweval --config=full --wav=path.wav --names="Song" --label-form   # real-guitar WAV
+//   ./build/songfolloweval --config=full --strum [--program=30]   # only the chart's chords, strummed (no melody)
 //
 // --config: old (chroma guitar model, no song knowledge), bp (Basic Pitch, none), prior (Basic Pitch + the
 // song's chords), full (Basic Pitch + chords + prediction along the song's form).
@@ -196,6 +197,58 @@ func render(_ s: MIDISong) throws -> [Float] {
     return out
 }
 
+/// --strum: a rhythm guitar that plays only the chart's chords (no melody, no other parts), strummed on every
+/// beat like a barre chord (root on the low strings, fifth, octave, third, …): what Chord Check is meant for.
+func renderStrum(_ labels: [(start: Double, end: Double, root: Int, quality: ChordStep.Quality)], beat: Double) throws -> [Float] {
+    guard let last = labels.last else { return [] }
+    var events: [(t: Double, pitch: Int, vel: Int, on: Bool)] = []
+    for l in labels {
+        let low = 40 + (l.root - 4 + 12) % 12          // E2 … D#3
+        let third = l.quality == .minor ? 15 : 16
+        let voicing = l.quality == .power ? [0, 7, 12] : [0, 7, 12, third, 19, 24]
+        var t = l.start, k = 0
+        while t < l.end - 0.05 {
+            let len = min(beat, l.end - t) * 0.92
+            for (j, iv) in voicing.enumerated() {
+                let at = t + Double(j) * 0.012
+                events.append((at, low + iv, k % 2 == 0 ? 96 : 76, true))
+                events.append((t + len, low + iv, 0, false))
+            }
+            t += beat; k += 1
+        }
+    }
+    events.sort { $0.t != $1.t ? $0.t < $1.t : !$0.on && $1.on }
+    let total = Int((last.end + 2) * sr)
+    let engine = AVAudioEngine()
+    let sampler = AVAudioUnitSampler()
+    engine.attach(sampler)
+    let fmt = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2)!
+    engine.connect(sampler, to: engine.mainMixerNode, format: fmt)
+    try engine.enableManualRenderingMode(.offline, format: fmt, maximumFrameCount: 512)
+    let dls = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
+    try sampler.loadSoundBankInstrument(at: dls, program: program, bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: 0)
+    try engine.start()
+    let buf = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 512)!
+    var out = [Float](); out.reserveCapacity(total)
+    var i = 0, frame = 0
+    while frame < total {
+        while i < events.count && Int(max(0, events[i].t) * sr) <= frame {
+            let e = events[i]
+            if e.on { sampler.startNote(UInt8(e.pitch), withVelocity: UInt8(e.vel), onChannel: 0) }
+            else { sampler.stopNote(UInt8(e.pitch), onChannel: 0) }
+            i += 1
+        }
+        guard try engine.renderOffline(512, to: buf) == .success else { break }
+        let l = buf.floatChannelData![0], r = buf.floatChannelData![1]
+        for k in 0..<Int(buf.frameLength) { out.append(0.5 * (l[k] + r[k])) }
+        frame += 512
+    }
+    engine.stop()
+    let peak = out.reduce(0) { max($0, abs($1)) }
+    if peak > 0 { for k in out.indices { out[k] *= 0.5 / peak } }
+    return out
+}
+
 // MARK: - Songs
 
 struct MapEntry: Decodable { var title: String; var artist: String; var midi_file: String? }
@@ -259,6 +312,7 @@ let wantReport = CommandLine.arguments.contains("--report") || config == "full"
 var sum = FollowResult()
 var perSong: [FollowResult] = []
 let wavPath = option("wav")
+let strum = CommandLine.arguments.contains("--strum")
 for (info, midi, formStart) in picked {
     // Labels and rendered audio are relative to the first groove bar (form start).
     let startSeconds = seconds(formStart, midi)
@@ -266,6 +320,8 @@ for (info, midi, formStart) in picked {
     if let wavPath {
         // Real guitar: the take should already start at the first groove (see docs/bass-ahead-real-guitar.md).
         audio = try loadWav(URL(fileURLWithPath: wavPath))
+    } else if strum {
+        audio = [0]   // rendered from the labels below
     } else {
         audio = try render(midi)
         audio = Array(audio[min(Int(max(startSeconds, 0) * sr), audio.count)...])
@@ -287,6 +343,10 @@ for (info, midi, formStart) in picked {
             beat += Int(st.beats)
         }
         sectionEnds.append((seconds(formStart + beat * midi.division, midi) - startSeconds, kindOf(sec.name)))
+    }
+    if strum && wavPath == nil {
+        audio = try renderStrum(labels, beat: Double(midi.tempos[0].usPerQuarter) / 1e6)
+        guard !audio.isEmpty else { continue }
     }
     // --start=S: the player comes in S seconds into the song (the drums start from the top).
     // On a bar line, as a player coming in with the drums would (4/4 at the MIDI's tempo).

@@ -149,6 +149,15 @@ private struct FollowCheckRow: View {
 private enum ConnectHost: String, CaseIterable, Identifiable {
     case logic = "Logic / MainStage", aum = "AUM", loopy = "Loopy Pro", midi = "Keyboard (MIDI)"
     var id: String { rawValue }
+    /// The tab's name (short, so four fit; MainStage is in Logic's steps).
+    var label: String {
+        switch self {
+        case .logic: "Logic"
+        case .aum: "AUM"
+        case .loopy: "Loopy Pro"
+        case .midi: "Keyboard"
+        }
+    }
 
     var steps: [LocalizedStringKey] {
         switch self {
@@ -156,6 +165,7 @@ private enum ConnectHost: String, CaseIterable, Identifiable {
             "On the guitar's **audio track**, add **PedalBeat Drums FX** in an Audio FX slot. It hears that track and plays drums and bass on top. The simplest way.",
             "Or with PedalBeat as a **software instrument**: in the plugin window's header, set **Side Chain** to the guitar track (not to PedalBeat's own track).",
             "Arm the guitar track or turn on input monitoring, so its audio flows. Logic runs an instrument only while its track is selected or playing.",
+            "**MainStage**: the same, with PedalBeat Drums FX on the guitar's channel strip.",
         ]
         case .aum: [
             "Add a channel with your guitar's **audio input**.",
@@ -188,6 +198,10 @@ private struct HowToConnectButton: View {
         .foregroundStyle(Theme.accent)
         .help("How the guitar reaches Bass Follow in Logic, AUM, Loopy Pro, or by MIDI")
         .popover(isPresented: $shown) { HowToConnect().presentationCompactAdaptation(.popover) }
+        .task {
+            // PEDALBEAT_SHOW=connect (environment, plug-in in the app's process): open, for screenshots.
+            if ProcessInfo.processInfo.environment["PEDALBEAT_SHOW"]?.contains("connect") == true { shown = true }
+        }
     }
 }
 
@@ -199,23 +213,44 @@ private struct HowToConnect: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connect Your Guitar").font(.headline)
             Picker("Host", selection: $host) {
-                ForEach(ConnectHost.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                ForEach(ConnectHost.allCases) { Text($0.label).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            ForEach(Array(current.steps.enumerated()), id: \.offset) { i, step in
+            // Every host's steps laid out on top of each other, only the chosen one seen: the popover is as tall as
+            // the longest and keeps its size when another host is picked (a popover that doesn't grow cut it off).
+            ZStack(alignment: .topLeading) {
+                ForEach(ConnectHost.allCases) { h in
+                    ConnectSteps(steps: h.steps)
+                        .opacity(h == current ? 1 : 0)
+                        .accessibilityHidden(h != current)
+                }
+            }
+            Text("A clean signal (DI or a send before distortion) is recognised best.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
+        .padding()
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// One host's steps, numbered.
+private struct ConnectSteps: View {
+    let steps: [LocalizedStringKey]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(i + 1)").font(.subheadline.weight(.bold)).foregroundStyle(Theme.accent)
                     Text(step).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("A clean signal (DI or a send before distortion) is recognised best.")
-                .foregroundStyle(.secondary)
         }
-        .font(.subheadline)
-        .padding()
-        .frame(width: 380)
-        .preferredColorScheme(.dark)
     }
 }
 
