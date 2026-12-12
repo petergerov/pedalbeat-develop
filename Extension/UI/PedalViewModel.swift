@@ -116,6 +116,9 @@ final class PedalViewModel: ObservableObject {
 
     private var observerToken: AUParameterObserverToken?
     private var tapTimes: [Date] = []
+    /// PedalBeat Pro (`ProStore`, docs/app-store.md): its changes redraw what depends on it.
+    let pro = ProStore()
+    private var proChanges: AnyCancellable?
 
     init(audioUnit: PedalBeatAudioUnit) {
         au = audioUnit
@@ -134,6 +137,15 @@ final class PedalViewModel: ObservableObject {
             Task { @MainActor in self?.pullParameters() }
         })
         loadMix(forKey: currentSong?.key)
+        proChanges = pro.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// A Pro feature is open (bought, in the trial, or the Mac build); else the Pro sheet explains it.
+    func requirePro(_ feature: ProFeature) -> Bool {
+        if pro.isPro { return true }
+        pro.message = nil
+        pro.prompt = feature
+        return false
     }
 
     deinit {
@@ -253,6 +265,7 @@ final class PedalViewModel: ObservableObject {
     }
 
     func newSetlist(named name: String) {
+        guard requirePro(.setlists) else { return }
         let list = Setlist(name: Self.cleanName(name, fallback: "Setlist \(setlists.count + 1)"))
         au.setlists.update { $0.append(list) }
         au.activeSetlistID = list.id
@@ -275,11 +288,13 @@ final class PedalViewModel: ObservableObject {
 
     /// Adds what plays now (the selected beat, or the Songs-tab song with its tempo) at the end.
     func addCurrentToSetlist() {
+        guard requirePro(.setlists) else { return }
         guard let e = currentSetlistEntry else { return }
         addToSetlist(e)
     }
 
     func addToSetlist(_ e: SetlistEntry) {
+        guard requirePro(.setlists) else { return }
         guard let id = activeSetlistID else { return }
         changeSetlist(id) { $0.entries.append(e) }
     }
@@ -805,6 +820,7 @@ final class PedalViewModel: ObservableObject {
     var canEditKit: Bool { currentKit?.manifest.isDrumKit == true }
 
     func editKit() {
+        guard requirePro(.kitEditor) else { return }
         guard let k = currentKit, k.manifest.isDrumKit else {
             importMessage = "Pick a sampled drum kit first: the editor starts from it."
             return
@@ -891,6 +907,7 @@ final class PedalViewModel: ObservableObject {
     /// Pins the current song with what is set now (its kits, levels and feel come back whenever it is selected),
     /// or takes the pin off (the general settings again).
     func pinSong(_ on: Bool) {
+        if on { guard requirePro(.pin) else { return } }   // taking a pin off is always possible
         au.pinCurrentSong(on)
         pullSongSettings()
     }
@@ -1095,17 +1112,18 @@ final class PedalViewModel: ObservableObject {
             if !kits.isEmpty { importKits(kits, selectLast: false) }
             if kits.isEmpty || PedalViewModel.hasSongFiles(in: f) { songFolders.append(f) }
         }
-        if !songFolders.isEmpty { importFolders(songFolders) }
+        if !songFolders.isEmpty, requirePro(.importMIDI) { importFolders(songFolders) }
         let urls = urls.filter { !folders.contains($0) }
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
         let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
         if !packURLs.isEmpty { importSongPacks(packURLs) }
         let exports = urls.filter { $0.pathExtension.lowercased() == ExportArchive.fileExtension }
-        if !exports.isEmpty { importExports(exports) }
+        if !exports.isEmpty, requirePro(.export) { importExports(exports) }
         let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
+        guard !midi.isEmpty, requirePro(.importMIDI) else { return }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }
-        else if midi.count > 1 { askMode(midi) }
+        else { askMode(midi) }
     }
 
     // MARK: Song editor

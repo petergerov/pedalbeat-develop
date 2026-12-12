@@ -28,6 +28,7 @@ extension PedalViewModel {
 
     /// A setlist with the user's own songs it plays (PedalBeat's beats and song packs every PedalBeat has: by name).
     func exportSetlist(_ id: UUID) {
+        guard requirePro(.export) else { return }
         guard let list = setlists.first(where: { $0.id == id }) else { return }
         let keys = Set(list.entries.flatMap { [$0.key] + ($0.layerKey.map { [$0] } ?? []) })
         let songs = au.library.songs.filter { $0.isUser && keys.contains($0.key) }
@@ -36,16 +37,19 @@ extension PedalViewModel {
 
     /// One of the user's own songs (imported, or a factory song edited).
     func exportSong(_ song: SongInfo) {
+        guard requirePro(.export) else { return }
         startExport(name: song.name.components(separatedBy: " · ").last ?? song.name, setlists: [], songs: [song], kits: [])
     }
 
     /// One of the user's own kits (made in the Kit Editor).
     func exportKit(_ kit: KitManager.Installed) {
+        guard requirePro(.export) else { return }
         startExport(name: kit.name, setlists: [], songs: [], kits: [kit])
     }
 
     /// Everything of the user's own: all setlists, own songs and own kits (a backup, or to move to another device).
     func exportAll() {
+        guard requirePro(.export) else { return }
         let songs = au.library.visibleSongs.filter(\.isUser)
         let kits = sampleKits.filter(\.isOwnKit)
         let day = Date().formatted(.iso8601.year().month().day())

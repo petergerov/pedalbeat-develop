@@ -511,6 +511,20 @@ do {
         try? FileManager.default.removeItem(at: url)
     }
 
+    // PedalBeat Pro: the trial counts from the first use, then only a purchase opens Pro (the Mac: always).
+    if let d = UserDefaults(suiteName: "pedalbeat.rendertest.pro") {
+        d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")
+        let pro = ProAccess(defaults: d)
+        let start = pro.firstUse
+        check(pro.trialDaysLeft(now: start) == ProAccess.trialDays && pro.inTrial(now: start), "trial starts at \(ProAccess.trialDays) days")
+        check(pro.trialDaysLeft(now: start.addingTimeInterval(13.5 * 86_400)) == 1, "last trial day")
+        let after = start.addingTimeInterval(14.01 * 86_400)
+        check(!pro.inTrial(now: after) && pro.isPro(now: after) == ProAccess.alwaysPro, "trial over: Pro only when bought")
+        pro.purchased = true
+        check(pro.isPro(now: after), "bought: Pro for good")
+        d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")
+    }
+
     // Removing a whole group.
     library.hide(genre: "Test Pack › Big")
     check(!library.visibleSongs.contains { $0.genre == "Test Pack › Big" }, "group removed")

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# The App Store build of PedalBeat for iPhone and iPad (it runs on Apple Silicon Macs too, "Designed for iPad").
+# Only content PedalBeat may ship (docs/rights.md), like the free Mac edition: PEDALBEAT_FREE=YES leaves out the
+# MIDI Songs and bb Songs packs and every kit whose manifest isn't CC0 / CC BY. Built from an empty build folder
+# (a song pack from an earlier build must not slip in), then checked.
+#
+# Usage: ./Tools/archive-ios-appstore.sh            archive + check → build/appstore/PedalBeat.xcarchive
+#        UPLOAD=1 ./Tools/archive-ios-appstore.sh   … and upload it to App Store Connect (the app record must exist)
+# Signing: automatic, with the Apple ID signed in to Xcode (-allowProvisioningUpdates registers the bundle ids and
+# makes the profiles, with iCloud key-value storage).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+OUT="${ROOT}/build/appstore"
+DD="${OUT}/dd"
+ARCHIVE="${OUT}/PedalBeat.xcarchive"
+rm -rf "${OUT}"
+mkdir -p "${OUT}"
+
+xcodegen generate -q
+git checkout -- PedalBeat.xcodeproj/xcshareddata/xcschemes/ 2>/dev/null || true
+
+echo "==> Archiving PedalBeat-iOS (PEDALBEAT_FREE=YES)"
+xcodebuild archive -scheme PedalBeat-iOS -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath "${DD}" -archivePath "${ARCHIVE}" -allowProvisioningUpdates \
+  PEDALBEAT_FREE=YES | grep -E "error:|warning: .*missing|ARCHIVE (SUCCEEDED|FAILED)" || true
+[[ -d "${ARCHIVE}" ]] || { echo "error: no archive" >&2; exit 1; }
+
+APP="${ARCHIVE}/Products/Applications/PedalBeat.app"
+AU="${APP}/PlugIns/PedalBeatAU.appex"
+echo "==> Checking what ships"
+fail=0
+if find "${APP}" -name "*.pbcp" | grep -q .; then
+  echo "error: song packs in the build:"; find "${APP}" -name "*.pbcp"; fail=1
+fi
+if ! python3 -I Tools/kit-license.py nonfree $(find "${APP}" -name "*.pbkit") >/dev/null; then
+  echo "error: kits under another license:"; python3 -I Tools/kit-license.py nonfree $(find "${APP}" -name "*.pbkit") || true; fail=1
+fi
+for f in "${APP}/PrivacyInfo.xcprivacy" "${AU}/PrivacyInfo.xcprivacy" "${AU}/ONNXRuntime/LICENSE" "${AU}/ONNXRuntime/ThirdPartyNotices.txt"; do
+  [[ -f "$f" ]] || { echo "error: missing ${f#${ARCHIVE}/}"; fail=1; }
+done
+[[ "${fail}" == 0 ]] || exit 1
+echo "    no song packs; kits: $(find "${APP}" -name "*.pbkit" -exec basename {} \; | sort | tr '\n' ' ')"
+echo "    version $(plutil -extract CFBundleShortVersionString raw "${APP}/Info.plist") ($(plutil -extract CFBundleVersion raw "${APP}/Info.plist"))"
+
+if [[ "${UPLOAD:-0}" == "1" ]]; then
+  cat > "${OUT}/ExportOptions.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key><string>app-store-connect</string>
+	<key>destination</key><string>upload</string>
+	<key>signingStyle</key><string>automatic</string>
+	<key>teamID</key><string>C9LBGZNZ6P</string>
+	<key>uploadSymbols</key><true/>
+	<key>manageAppVersionAndBuildNumber</key><false/>
+</dict>
+</plist>
+PLIST
+  echo "==> Uploading to App Store Connect"
+  xcodebuild -exportArchive -archivePath "${ARCHIVE}" -exportOptionsPlist "${OUT}/ExportOptions.plist" \
+    -exportPath "${OUT}/export" -allowProvisioningUpdates
+fi
+echo "==> Done: ${ARCHIVE}"

@@ -154,6 +154,8 @@ struct MainView: View {
         .sheet(isPresented: $model.showKitManager) { KitManagerView(model: model) }
         .sheet(isPresented: $model.showMIDISettings) { MIDISettingsView(model: model) }
         .sheet(item: $model.songEditor) { SongEditorView(editor: $0, model: model) }
+        // PedalBeat Pro: a Pro feature tried after the trial, or About Pro in Settings.
+        .sheet(item: Binding(get: { model.pro.prompt }, set: { model.pro.prompt = $0 })) { ProView(pro: model.pro, reason: $0) }
         .task {
             // PEDALBEAT_OPEN_SONG_MIXER=1 (environment, plug-in in the app's process) opens Mix Song, for tests.
             guard ProcessInfo.processInfo.environment["PEDALBEAT_OPEN_SONG_MIXER"] != nil else { return }

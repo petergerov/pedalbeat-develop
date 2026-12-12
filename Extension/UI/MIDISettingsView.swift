@@ -110,6 +110,7 @@ struct MIDISettingsView: View {
             }
             .padding([.horizontal, .top], 20)
             Form {
+                if !ProAccess.alwaysPro { ProSection(model: model) }
                 HostSection(model: model)
 
                 Section {
@@ -334,4 +335,30 @@ extension CardHelp {
         ("Clock Also While Stopped", "The app gets a song's tempo as soon as you load the song; Start / Stop only with the pedal."),
         ("Kept", "These settings are kept with the project."),
     ])
+}
+
+/// PedalBeat Pro: owned, the trial's days, or the way to it; Restore Purchases (App Review asks for it in the app).
+private struct ProSection: View {
+    @ObservedObject var model: PedalViewModel
+    /// Its own sheet: Settings is a sheet already, so the main view can't show one over it.
+    @State private var showPro = false
+
+    var body: some View {
+        let pro = model.pro
+        Section {
+            HStack {
+                Label("PedalBeat Pro", systemImage: "star.circle.fill").foregroundStyle(Theme.accent)
+                Spacer()
+                Text(pro.purchased ? "Owned" : pro.trialDaysLeft > 0 ? "Trial: \(pro.trialDaysLeft) days left" : "Free")
+                    .foregroundStyle(Theme.dim)
+            }
+            if !pro.purchased {
+                Button("About Pro…") { pro.message = nil; showPro = true }
+                Button("Restore Purchases") { Task { await pro.restore() } }
+            }
+        } footer: {
+            Text("Pro adds your own MIDI songs, setlists, the Kit Editor, export and per-song settings. Playing, the plug-in in other apps and Bass Follow (beta) are free.")
+        }
+        .sheet(isPresented: $showPro) { ProView(pro: model.pro, reason: .general) }
+    }
 }

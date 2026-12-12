@@ -321,6 +321,7 @@ targets:
           - Info.plist
           - "*.entitlements"
           - Resources
+          - PrivacyInfo.xcprivacy
     dependencies:
       - target: PedalBeatAU-iOS
         embed: true
@@ -351,12 +352,15 @@ targets:
       properties:
         inter-app-audio: true
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.pedalbeat.app
+        # PedalBeat Pro (ProAccess): the trial and the purchase, shared with the plug-in in every host.
+        com.apple.security.application-groups: [group.com.pedalbeat.app]
     info:
       path: App/Info-iOS.plist
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: PedalBeat
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.pedalbeat.kit
@@ -411,10 +415,14 @@ targets:
           set -euo pipefail
           # Songs that ship with PedalBeat, both built by Tools/build-songpack.sh: MIDI Songs (own drums, bass,
           # percussion) and bb Songs (the bb beats and the songs' bb versions).
+          # PEDALBEAT_FREE=YES (the App Store build, Tools/archive-ios-appstore.sh): neither, only PedalBeat's own
+          # factory songs (in the code); packs from an earlier build are removed.
           DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Content"
           mkdir -p "${DEST}"
           for SRC in "${SRCROOT}/Extension/Resources/Content/SongPack.pbcp" "${SRCROOT}/build/content/bb Songs.pbcp"; do
-            if [[ -f "${SRC}" ]]; then
+            if [[ "${PEDALBEAT_FREE:-NO}" = "YES" ]]; then
+              rm -f "${DEST}/$(basename "${SRC}")"
+            elif [[ -f "${SRC}" ]]; then
               cp -f "${SRC}" "${DEST}/"
             else
               rm -f "${DEST}/$(basename "${SRC}")"
@@ -439,3 +447,4 @@ targets:
       path: Extension/PedalBeatAU-iOS.entitlements
       properties:
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.pedalbeat.app
+        com.apple.security.application-groups: [group.com.pedalbeat.app]

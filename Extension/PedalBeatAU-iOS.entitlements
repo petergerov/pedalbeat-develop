@@ -4,5 +4,9 @@
 <dict>
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)com.pedalbeat.app</string>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.pedalbeat.app</string>
+	</array>
 </dict>
 </plist>
