@@ -104,6 +104,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     private var songWatch: DispatchSourceTimer?
     /// Above 0 while settings are applied or a project restored: their parameter changes aren't the user's.
     private let settingsQuiet = AtomicInt(0)
+    /// A project being restored (-2), then the song it restored (until the watch has taken it, -1 = none): the
+    /// project's values win over that song's pin and the general settings.
+    private let restoredSong = AtomicInt(-1)
     /// The general settings when the current (unpinned) song was selected: pinning it gives it the changes made
     /// since (set it up, then pin it), and the general settings go back to these.
     private var generalAtArrival: SongSettings?
@@ -319,6 +322,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     /// Main thread.
     public func songMaybeChanged() {
         let idx = Int(engine.parameter(.song))
+        let restored = restoredSong.value
+        if restored == -2 { return }   // a project is being restored: its song and values come in a moment
+        if restored >= 0 {
+            restoredSong.value = -1
+            if restored == idx { takeRestoredSong(idx); return }
+        }
         guard idx != settingsSong else { return }
         let oldKey = settingsSongKey
         let key = library.song(at: idx)?.key
@@ -333,6 +342,22 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         }
         generalAtArrival = key.map(songSettings.isPinned) == true ? nil : (songSettings.general ?? captureSettings())
         applySounds(key)
+        onSongSettingsApplied?()
+    }
+
+    /// A project's song with the project's values: they stay (a pinned song's pin is not applied; an unpinned song's
+    /// values become the general settings).
+    private func takeRestoredSong(_ idx: Int) {
+        settingsSong = idx
+        settingsSongKey = library.song(at: idx)?.key
+        if let key = settingsSongKey, songSettings.isPinned(key) {
+            generalAtArrival = nil
+        } else {
+            let now = captureSettings()
+            songSettings.setGeneral(now)
+            generalAtArrival = now
+        }
+        applySounds(settingsSongKey)
         onSongSettingsApplied?()
     }
 
@@ -868,9 +893,13 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         set {
             // Never hand AUAudioUnit the blob (see `paramsKey`); a project without our values (an early
             // test build) opens with the default parameters rather than crashing.
-            // A project's values aren't changes to the song's settings (its song brings back its own after this).
+            // A project's values aren't changes to the song's settings, and they win over its song's pin.
             settingsQuiet.value += 1
-            defer { settingsQuiet.value -= 1 }
+            restoredSong.value = -2
+            defer {
+                restoredSong.value = Int(engine.parameter(.song))
+                settingsQuiet.value -= 1
+            }
             var base = newValue
             base?.removeValue(forKey: auParamsBlobKey)
             super.fullState = base

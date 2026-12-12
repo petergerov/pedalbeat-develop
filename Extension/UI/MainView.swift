@@ -216,8 +216,8 @@ struct MainView: View {
             guard songs.count == 2 else { print("PINTEST FAIL no songs"); return }
             let (a, b) = (songs[0], songs[1])
             var fails = 0
-            // Two sampled basses (indices from BassKit.count): A's and B's.
-            let bassA = Double(BassKit.count), bassB = Double(BassKit.count + 1)
+            // Two basses that are always there: the first sampled one for A, a synthesized one for B.
+            let bassA = Double(BassKit.count), bassB = 1.0
             @MainActor func check(_ what: String, swing: Double, level: Double) {
                 let s = Double(model.engine.parameter(.swing)), l = Double(model.engine.parameter(.drumsVolume))
                 let bk = Double(model.engine.parameter(.bassKit))
@@ -244,6 +244,19 @@ struct MainView: View {
             model.engine.setParameter(.song, Float(a.id)); await wait(0.5); check("general follows changes on A", swing: 20, level: 1)
             model.select(b); await wait(0.4)
             model.pinSong(false); await wait(0.4); check("B unpinned: general", swing: 20, level: 1)
+            // A host project restored (Loopy Pro, Logic): its values win over the song's pin.
+            model.select(b); await wait(0.4)
+            model.set(.swing, 40); model.set(.drumsVolume, 0.5); model.set(.bassKit, bassB); await wait(0.4)
+            model.pinSong(true); await wait(0.4)
+            let project = model.au.fullState
+            model.set(.swing, 60); await wait(0.4)          // the pin changes after the project was saved
+            model.select(a); await wait(0.4)
+            model.au.fullState = project; await wait(0.6); model.pullParameters()
+            check("project restored on pinned B: the project's values", swing: 40, level: 0.5)
+            print("PINTEST \(model.au.songSettings.pinned(b.key)?.values["swing"] == 60 ? "ok" : "FAIL") B's pin unchanged by the project")
+            model.select(a); await wait(0.4)
+            model.select(b); await wait(0.4); check("B picked again: its pin", swing: 60, level: 0.5)
+            model.pinSong(false); await wait(0.4)
             print("PINTEST done, \(fails) failures")
         }
         .task {
