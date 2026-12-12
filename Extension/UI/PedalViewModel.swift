@@ -59,6 +59,8 @@ final class PedalViewModel: ObservableObject {
     /// Imported layers per instrument.
     @Published var percussionCounts: [PercussionInstrument: Int] = [:]
     @Published var importMessage: String?
+    /// An export (`ExportImport.swift`) waiting for the user to pick where it goes.
+    @Published var pendingExport: PendingExport?
     @Published var kitNames: [String] = Kits.names
     @Published var sampleKits: [KitManager.Installed] = []
     /// Kits that can be downloaded (`KitCatalog`), and the ones downloading now (id → 0…1).
@@ -1072,6 +1074,8 @@ final class PedalViewModel: ObservableObject {
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
         let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
         if !packURLs.isEmpty { importSongPacks(packURLs) }
+        let exports = urls.filter { $0.pathExtension.lowercased() == ExportArchive.fileExtension }
+        if !exports.isEmpty { importExports(exports) }
         let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }

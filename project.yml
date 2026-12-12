@@ -48,6 +48,11 @@ targetTemplates:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.export
+            UTTypeDescription: PedalBeat Export
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pedalbeat]
         NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
@@ -131,6 +136,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.usb: true
+        # Import and Export when the plug-in's UI runs in the app (PEDALBEAT_IN_APP).
+        com.apple.security.files.user-selected.read-write: true
         # The Side Chain input (Audio settings) for Bass Follow.
         com.apple.security.device.audio-input: true
         # Songs and kits the PedalBeat installers put in place (InstalledContent).
@@ -152,6 +159,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.export
+            UTTypeDescription: PedalBeat Export
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pedalbeat]
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."
 
   PedalBeatAU-macOS:
@@ -270,7 +282,8 @@ targets:
       path: Extension/PedalBeatAU-macOS.entitlements
       properties:
         com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-only: true
+        # Import (open panel) and Export (save panel: .pedalbeat files).
+        com.apple.security.files.user-selected.read-write: true
         # Kit downloads (KitDownloads.swift: the sampled kits' GitHub release).
         com.apple.security.network.client: true
         # Songs and kits the PedalBeat installers put in place (InstalledContent).
@@ -342,6 +355,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.export
+            UTTypeDescription: PedalBeat Export
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pedalbeat]
         UIBackgroundModes: [audio]
         NSBluetoothAlwaysUsageDescription: "Connect Bluetooth MIDI pedals and keyboards in Settings."
         NSMicrophoneUsageDescription: "PedalBeat listens to your guitar or bass on the Side Chain input so Bass Follow can follow your playing. Nothing is recorded."

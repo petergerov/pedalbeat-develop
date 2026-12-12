@@ -85,8 +85,10 @@ private struct SetlistMenu: View {
             }
             Divider()
             Button(action: onNew) { Label("New Setlist…", systemImage: "plus") }
-            if model.activeSetlist != nil {
+            if let list = model.activeSetlist {
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
+                // A file with the setlist and the user's own songs in it (to keep, or for a bandmate).
+                Button { model.exportSetlist(list.id) } label: { Label("Export Setlist…", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive, action: onDelete) { Label("Delete…", systemImage: "trash") }
             }
         } label: {
