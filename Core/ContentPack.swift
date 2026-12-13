@@ -14,7 +14,12 @@ extension SongIndex {
 /// (`Songs/*.pbcp`) and sampled kits (`Kits/*.pbkit`). Read-only for the sandboxed app and plug-in
 /// (entitlement `com.apple.security.temporary-exception.files.absolute-path.read-only`).
 public enum InstalledContent {
+    #if os(macOS)
     public static let root = URL(fileURLWithPath: "/Library/Application Support/PedalBeat", isDirectory: true)
+    #else
+    /// iOS has no installers (and the simulator would see the Mac's folder, with content that isn't the App Store's).
+    public static let root = URL(fileURLWithPath: "/dev/null/PedalBeat", isDirectory: true)
+    #endif
     public static var songsFolder: URL { root.appendingPathComponent("Songs", isDirectory: true) }
     public static var kitsFolder: URL { root.appendingPathComponent("Kits", isDirectory: true) }
 }

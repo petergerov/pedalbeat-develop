@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		031137354D199B45BAE20979 /* PercussionGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B65EE707A7F7D7B66B6FE9AC /* PercussionGenerator.swift */; };
+		0390D3ADCB982EDA71C4128C /* FeedbackButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */; };
 		03F3537432FC7FB695A4D38A /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
 		0441C10E88D641AC9E2327A6 /* libonnxruntime.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		053F235CCF7AC6FF889EA353 /* PercussionGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B65EE707A7F7D7B66B6FE9AC /* PercussionGenerator.swift */; };
@@ -22,6 +23,7 @@
 		11B747282E5CF71D46BFDD79 /* MIDISongSplitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1F40E065B620217E50D95A /* MIDISongSplitter.swift */; };
 		12476A9E8558D6D5F08C32A9 /* BassSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B460CA4E267295434D1E14E /* BassSynth.swift */; };
 		13320BD51DD3F5E0235AEAFC /* DrumEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */; };
+		1399518018607887301AB1AE /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		168A5D7160BE60F52B84ACE3 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7901E6746E98660472C07D7 /* MainView.swift */; };
 		16ACD24FBFFA185A666793BF /* ChordMLWeights+Trained.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */; };
 		174D3C8A7B6B918011063AF8 /* BassSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6B3BC3B58821D01C8A859C /* BassSection.swift */; };
@@ -38,6 +40,7 @@
 		22A8E827A8A155A60097589D /* Setlists.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6AFACD59E87CBC7936E0695 /* Setlists.swift */; };
 		232B40794651444AEBCD57F7 /* ChordPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */; };
 		23CF6E99BAC3F3081FB5F463 /* SongChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E25748B16910C49DAC3541 /* SongChords.swift */; };
+		23F98AC3E7CBBCD6A0F5A909 /* FeedbackButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */; };
 		275208C384E0C4BAEFDB7CC0 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */; };
 		2922454EE3E8B81216068D7B /* BassSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A439ECA3D0A3C0942F91E667 /* BassSampler.swift */; };
 		2986E264F87D802E91EB1660 /* ProStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1657BDCC343522BCC101FF25 /* ProStore.swift */; };
@@ -48,6 +51,7 @@
 		2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		2D8BEDFEAF8E856D4CA0D4C6 /* ProAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69EE535490D911FB952A9779 /* ProAccess.swift */; };
 		2E5898513134D1C375D5A78A /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
+		2EEAD5B1B15ECF544F0256E4 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		2FBA431935B6F464CB6B1646 /* Percussion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D497A303A2E1B3E1D2C8736 /* Percussion.swift */; };
 		32046B6E8B628EBB86990022 /* MIDIFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B5FEB2793433C7B0BBE8C4 /* MIDIFile.swift */; };
 		32594F81F58F5870F39BECB6 /* ChordPredictor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */; };
@@ -89,8 +93,10 @@
 		56C9AC598145670A96D5C5E3 /* KitDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C14B4995FC15AA32A121A0C /* KitDownloads.swift */; };
 		5879832B7BA14D27E557B095 /* SampleKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D96DB03A8626D986BC7989 /* SampleKit.swift */; };
 		5B14469D7B68E6A8124028E4 /* Percussion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D497A303A2E1B3E1D2C8736 /* Percussion.swift */; };
+		5B4E9EB10C4C504FAED12150 /* ProAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69EE535490D911FB952A9779 /* ProAccess.swift */; };
 		5C165D1B8E81B17DCD78152B /* ShakerStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */; };
 		5C47B2F56646BBED54620A99 /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
+		5DC1CA949E51B56E09A08DFB /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		5E2FF764FA08CB8A7A0CBB9D /* Atomic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08351B40E8DAD95BD1D9B6C2 /* Atomic.swift */; };
 		5E750242A17F81B123C96A17 /* KitDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C14B4995FC15AA32A121A0C /* KitDownloads.swift */; };
 		5FE903BCCC6D970286DABAF6 /* onnxruntime-dynamic.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -196,6 +202,7 @@
 		DC5A65A1325A0BBFA3ED5127 /* KitEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCCBBDD5A173B2961600521 /* KitEditorView.swift */; };
 		DC7D076071250393E7DD2824 /* FollowCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3C00E310F03F983BCAE99D /* FollowCheckView.swift */; };
 		DCAA28B288EC91557ED96329 /* FactoryLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CBF9EE074D2082860F6E85 /* FactoryLibrary.swift */; };
+		DD91F6E4F635FF4A80D937FC /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		DE0AB6039F6BD5727D49C36F /* PatternDSL.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1CF70D63C9BA2BA732C630E /* PatternDSL.swift */; };
 		DEAE12A147963DA8E5A84A49 /* Synth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D8FDBE147487C59C377E576 /* Synth.swift */; };
 		DEF36034B1DA0353A4F75DA4 /* SongIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8DAC52DCDBF415A6C1C32A /* SongIndex.swift */; };
@@ -317,6 +324,7 @@
 		3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "onnxruntime-dynamic.xcframework"; path = "ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework"; sourceTree = "<group>"; };
 		3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordML.swift; sourceTree = "<group>"; };
 		3DC2371AE943319A35283504 /* HostMixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMixer.swift; sourceTree = "<group>"; };
+		3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackButton.swift; sourceTree = "<group>"; };
 		423C84C6597ECAE1951F9868 /* CWP2MIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CWP2MIDI.swift; sourceTree = "<group>"; };
 		4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BassFollow.swift; sourceTree = "<group>"; };
 		43DF6A410CDC471080E98F64 /* MIDIControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIControl.swift; sourceTree = "<group>"; };
@@ -330,6 +338,7 @@
 		69EE535490D911FB952A9779 /* ProAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProAccess.swift; sourceTree = "<group>"; };
 		76B537765DE944ACBF3AB59D /* PedalBeat-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "PedalBeat-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7910D05A7E119DD2D317EA5D /* MIDIFolderImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIFolderImport.swift; sourceTree = "<group>"; };
+		7A919DBA405E47697C655F97 /* Feedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feedback.swift; sourceTree = "<group>"; };
 		7B62DECC37B05BFB2EAEF684 /* PBAtomic.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PBAtomic.h; sourceTree = "<group>"; };
 		7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolititoChord.swift; sourceTree = "<group>"; };
 		7F3C00E310F03F983BCAE99D /* FollowCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowCheckView.swift; sourceTree = "<group>"; };
@@ -427,6 +436,7 @@
 				C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */,
 				5E75053E37F190D187ADE701 /* ExportArchive.swift */,
 				61CBF9EE074D2082860F6E85 /* FactoryLibrary.swift */,
+				7A919DBA405E47697C655F97 /* Feedback.swift */,
 				2B84E885C89E7681D6852FD6 /* KitComposer.swift */,
 				43DF6A410CDC471080E98F64 /* MIDIControl.swift */,
 				03B5FEB2793433C7B0BBE8C4 /* MIDIFile.swift */,
@@ -554,6 +564,7 @@
 			children = (
 				D3B84A81CB1402E12D709690 /* Assets.xcassets */,
 				3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */,
+				3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */,
 				04B4B88A63DDF851BD675668 /* HostInputSplitter.swift */,
 				3DC2371AE943319A35283504 /* HostMixer.swift */,
 				C24F25298BB0AF37923AEF31 /* HostModel.swift */,
@@ -1018,6 +1029,8 @@
 				72B5FBF8339F34D523562764 /* ExportArchive.swift in Sources */,
 				BAD99E550B80057F7B98AEDB /* ExportImport.swift in Sources */,
 				DCAA28B288EC91557ED96329 /* FactoryLibrary.swift in Sources */,
+				1399518018607887301AB1AE /* Feedback.swift in Sources */,
+				23F98AC3E7CBBCD6A0F5A909 /* FeedbackButton.swift in Sources */,
 				C808DEAC440BD94508FEBB43 /* FollowCheckView.swift in Sources */,
 				48DC70E6D2A2EEF73A944373 /* HostInputSplitter.swift in Sources */,
 				D8151A0B11C26312E755A739 /* HostMixer.swift in Sources */,
@@ -1095,6 +1108,7 @@
 				47C8B3691CF58BE193EF8425 /* ExportArchive.swift in Sources */,
 				B49F9E8F47CDBCAC1CAD1777 /* ExportImport.swift in Sources */,
 				8405ECADDE6A3F88D81C9BCA /* FactoryLibrary.swift in Sources */,
+				DD91F6E4F635FF4A80D937FC /* Feedback.swift in Sources */,
 				DC7D076071250393E7DD2824 /* FollowCheckView.swift in Sources */,
 				906562AB51B1CCB9A6244DEC /* KitComposer.swift in Sources */,
 				5E750242A17F81B123C96A17 /* KitDownloads.swift in Sources */,
@@ -1166,6 +1180,7 @@
 				AC358C9FDC025612722FAB4E /* ExportArchive.swift in Sources */,
 				0F11EAAD3645E98DD08ECA21 /* ExportImport.swift in Sources */,
 				7256B1372D3CA81FF8DEC409 /* FactoryLibrary.swift in Sources */,
+				5DC1CA949E51B56E09A08DFB /* Feedback.swift in Sources */,
 				9DDE846DB6F3752790F5E173 /* FollowCheckView.swift in Sources */,
 				6659B3C265DC4B544D47F801 /* KitComposer.swift in Sources */,
 				56C9AC598145670A96D5C5E3 /* KitDownloads.swift in Sources */,
@@ -1216,12 +1231,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				93082E3BC8E5D5F6998E778E /* AudioIO.swift in Sources */,
+				2EEAD5B1B15ECF544F0256E4 /* Feedback.swift in Sources */,
+				0390D3ADCB982EDA71C4128C /* FeedbackButton.swift in Sources */,
 				A104D288616A1819D464A571 /* HostInputSplitter.swift in Sources */,
 				76E9C95B9E1E1E65D38ED63F /* HostMixer.swift in Sources */,
 				2A584311B4362D58540B9BD8 /* HostModel.swift in Sources */,
 				969F6B40BB0044EC4CDBFD06 /* MixerView.swift in Sources */,
 				CDEFE6F3F807F57C0838CC2B /* PedalBeatApp.swift in Sources */,
 				37CDDA04E80F77A2E19A9CC4 /* PedalBeatHostUnit.swift in Sources */,
+				5B4E9EB10C4C504FAED12150 /* ProAccess.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1353,7 +1371,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1471,7 +1489,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

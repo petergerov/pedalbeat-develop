@@ -132,12 +132,13 @@ struct BassSection: View {
             // What plays (the engine picks Simple or the song's line: read it like the Bass Line menu), and on the
             // right, under the help button, which bass plays it.
             HStack(alignment: .center, spacing: 8) {
+                // The summary takes what the menu leaves and wraps (on an iPhone it pushed the menu off the screen).
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
                                                    simpleLine: model.engine.playsSimpleBass),
                                 active: bass.isOn && model.currentSong?.hasBass != false)
                 }
-                Spacer(minLength: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if bass.isOn && expanded { BassKitMenu(bass: bass, model: model).fixedSize() }
             }
             if bass.isOn && expanded {

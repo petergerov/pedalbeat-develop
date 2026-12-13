@@ -138,12 +138,17 @@ private struct SetupTabContent: View {
         } else {
             // The chosen section first, the other two below it (in their usual order), all to scroll through.
             let order = [tab] + [SetupTab.drums, .bass, .percussion].filter { $0 != tab }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(order.enumerated()), id: \.element) { i, section in
-                        if i > 0 { Divider() }
-                        sectionView(section)
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(order.enumerated()), id: \.element) { i, section in
+                            if i > 0 { Divider() }
+                            sectionView(section)
+                        }
                     }
+                    // Exactly the visible width: the sections choose their narrow layouts on an iPhone (the
+                    // scroll view's content had grown wider than the screen).
+                    .frame(width: geo.size.width, alignment: .leading)
                 }
             }
             // Another tab starts at its section, at the top.

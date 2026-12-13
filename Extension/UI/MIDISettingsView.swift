@@ -111,6 +111,7 @@ struct MIDISettingsView: View {
             .padding([.horizontal, .top], 20)
             Form {
                 if !ProAccess.alwaysPro { ProSection(model: model) }
+                FeedbackSection()
                 HostSection(model: model)
 
                 Section {
@@ -360,5 +361,36 @@ private struct ProSection: View {
             Text("Pro adds your own MIDI songs, setlists, the Kit Editor, export and per-song settings. Playing, the plug-in in other apps and Bass Follow (beta) are free.")
         }
         .sheet(isPresented: $showPro) { ProView(pro: model.pro, reason: .general) }
+    }
+}
+
+/// Feedback by mail to pedalbeat@gerov.com. In another app a plug-in may not be allowed to open Mail: the address can
+/// be copied, and the PedalBeat app has Feedback in its bottom bar.
+private struct FeedbackSection: View {
+    @Environment(\.openURL) private var openURL
+    @State private var copied = false
+
+    var body: some View {
+        Section {
+            HStack {
+                Label("Feedback", systemImage: "envelope")
+                Spacer()
+                Button(Feedback.address) {
+                    if let url = Feedback.mailURL(host: "Audio Unit") { openURL(url) }
+                }
+                .buttonStyle(.borderless)
+            }
+            Button(copied ? "Copied" : "Copy Address") {
+                #if os(macOS)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(Feedback.address, forType: .string)
+                #else
+                UIPasteboard.general.string = Feedback.address
+                #endif
+                copied = true
+            }
+        } footer: {
+            Text("Ideas, questions, bugs: write to \(Feedback.address). In the PedalBeat app, Feedback at the bottom opens a mail with the details that help.")
+        }
     }
 }

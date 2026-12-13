@@ -98,22 +98,32 @@ struct SongEditorView: View {
     @ObservedObject var editor: SongEditor
     @ObservedObject var model: PedalViewModel
     @Environment(\.dismiss) private var dismiss
+    /// An iPhone: the files above the song, the title row in two (the side-by-side layout needs 720 points).
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var narrow: Bool { sizeClass == .compact }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text("Edit Song").font(.title2.bold())
-                TextField("Song name", text: $editor.name)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 280)
-                Spacer()
-                Button("Reset to Automatic") { editor.resetToAutomatic() }
-                    .disabled(editor.automatic == nil || editor.automatic == editor.layout)
-                    .help("Lay the song out again from the file names")
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { model.saveSongEditor(editor) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!editor.canSave)
+            if narrow {
+                HStack(spacing: 10) {
+                    Text("Edit Song").font(.title2.bold())
+                    Spacer()
+                    cancelButton
+                    saveButton
+                }
+                HStack(spacing: 10) {
+                    nameField
+                    resetButton
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text("Edit Song").font(.title2.bold())
+                    nameField.frame(maxWidth: 280)
+                    Spacer()
+                    resetButton
+                    cancelButton
+                    saveButton
+                }
             }
             if model.au.library.hasFactoryOriginal(key: editor.key) {
                 Text("Factory song: saving replaces it in the list with your version. Right-click the song and choose Revert to Factory Version to get the original back.")
@@ -126,9 +136,47 @@ struct SongEditorView: View {
                     .font(.caption).foregroundStyle(Theme.dim)
             }
 
-            HStack(alignment: .top, spacing: 12) {
-                FileList(editor: editor)
-                    .frame(width: 250)
+            if narrow {
+                VStack(alignment: .leading, spacing: 10) {
+                    FileList(editor: editor)
+                        .frame(maxHeight: 200)
+                    slots
+                }
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    FileList(editor: editor)
+                        .frame(width: 250)
+                    slots
+                }
+            }
+        }
+        .padding(narrow ? 12 : 18)
+        .frame(minWidth: narrow ? nil : 720, minHeight: 540)
+        .onDisappear { model.closeSongEditor(editor) }
+        .background(Theme.bg)
+        .preferredColorScheme(.dark)
+    }
+
+    private var nameField: some View {
+        TextField("Song name", text: $editor.name).textFieldStyle(.roundedBorder)
+    }
+
+    private var resetButton: some View {
+        Button(narrow ? "Reset" : "Reset to Automatic") { editor.resetToAutomatic() }
+            .disabled(editor.automatic == nil || editor.automatic == editor.layout)
+            .help("Lay the song out again from the file names")
+    }
+
+    private var cancelButton: some View { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
+
+    private var saveButton: some View {
+        Button("Save") { model.saveSongEditor(editor) }
+            .keyboardShortcut(.defaultAction)
+            .disabled(!editor.canSave)
+    }
+
+    /// The song's slots: intro, parts with their fills, transition, ending, the crash switches.
+    private var slots: some View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         SlotRow(editor: editor, title: "Intro", slot: .intro, placeholder: "Automatic count-in")
@@ -168,13 +216,6 @@ struct SongEditorView: View {
                     }
                     .padding(.trailing, 4)
                 }
-            }
-        }
-        .padding(18)
-        .frame(minWidth: 720, minHeight: 540)
-        .onDisappear { model.closeSongEditor(editor) }
-        .background(Theme.bg)
-        .preferredColorScheme(.dark)
     }
 }
 
