@@ -1,0 +1,113 @@
+# PedalBeat — App Store with fastlane (APP_STORE_SUBMISSION.md).
+#
+#   fastlane metadata     texts, URLs, category, age rating, review notes and screenshots → App Store Connect
+#   fastlane screenshots  only the screenshots (marketing/app-store-screenshots, iPhone 6.9" and iPad 13")
+#   fastlane upload       archive the App Store build (Tools/archive-ios-appstore.sh) and upload it
+#
+# The texts are edited in APP_STORE_SUBMISSION.md and written to fastlane/metadata by
+# Tools/fastlane-support/write-metadata.py (each lane runs it). Credentials: fastlane/.env (see .env.example).
+# Nothing here submits for review: "Add for Review" stays a click in App Store Connect.
+default_platform(:ios)
+
+ROOT = File.expand_path("..", __dir__)
+VERSION = File.read(File.join(ROOT, "project.yml"))[/MARKETING_VERSION:\s*"([^"]+)"/, 1]
+
+platform :ios do
+  before_all do
+    UI.user_error!("Set ASC_ISSUER_ID in fastlane/.env (see fastlane/.env.example)") if ENV["ASC_ISSUER_ID"].to_s.empty?
+    app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: File.expand_path(ENV["ASC_KEY_PATH"]),
+      in_house: false
+    )
+  end
+
+  desc "Texts, URLs, category, age rating, review information and screenshots for version #{VERSION}"
+  lane :metadata do
+    write_metadata
+    deliver(
+      app_version: VERSION,
+      metadata_path: File.join(ROOT, "fastlane/metadata"),
+      screenshots_path: prepare_screenshots,
+      overwrite_screenshots: true,
+      app_rating_config_path: File.join(ROOT, "fastlane/age_rating.json"),
+      app_review_information: review_information,
+      skip_binary_upload: true,
+      skip_app_version_update: false,
+      submit_for_review: false,
+      automatic_release: false,
+      run_precheck_before_submit: false,
+      force: true
+    )
+  end
+
+  desc "Only the screenshots"
+  lane :screenshots do
+    deliver(
+      app_version: VERSION,
+      screenshots_path: prepare_screenshots,
+      overwrite_screenshots: true,
+      skip_metadata: true,
+      skip_binary_upload: true,
+      submit_for_review: false,
+      run_precheck_before_submit: false,
+      force: true
+    )
+  end
+
+  desc "Archive the App Store build (only shippable content, checked) and upload it"
+  lane :upload do
+    sh(File.join(ROOT, "Tools/archive-ios-appstore.sh"))
+    ipa_dir = File.join(ROOT, "build/appstore/export")
+    sh("xcodebuild", "-exportArchive",
+       "-archivePath", File.join(ROOT, "build/appstore/PedalBeat.xcarchive"),
+       "-exportOptionsPlist", File.join(ROOT, "fastlane/ExportOptions.plist"),
+       "-exportPath", ipa_dir, "-allowProvisioningUpdates",
+       "-authenticationKeyPath", File.expand_path(ENV["ASC_KEY_PATH"]),
+       "-authenticationKeyID", ENV["ASC_KEY_ID"],
+       "-authenticationKeyIssuerID", ENV["ASC_ISSUER_ID"])
+    upload_to_app_store(
+      ipa: Dir[File.join(ipa_dir, "*.ipa")].first,
+      skip_metadata: true,
+      skip_screenshots: true,
+      submit_for_review: false,
+      run_precheck_before_submit: false,
+      force: true
+    )
+  end
+end
+
+def write_metadata
+  sh("python3", File.join(ROOT, "Tools/fastlane-support/write-metadata.py"))
+end
+
+# marketing/app-store-screenshots/{iphone,ipad} → the folder layout deliver reads (locale folders; the device comes
+# from each image's size). The file names keep the order.
+def prepare_screenshots
+  out = File.join(ROOT, "build/fastlane-screenshots")
+  FileUtils.rm_rf(out)
+  %w[en-US de-DE].each do |locale|
+    dir = File.join(out, locale)
+    FileUtils.mkdir_p(dir)
+    %w[iphone ipad].each do |kind|
+      Dir[File.join(ROOT, "marketing/app-store-screenshots", kind, "*.png")].sort.each do |f|
+        FileUtils.cp(f, File.join(dir, "#{kind}-#{File.basename(f)}"))
+      end
+    end
+  end
+  out
+end
+
+def review_information
+  dir = File.join(ROOT, "fastlane/metadata/review_information")
+  read = ->(name) { File.read(File.join(dir, name)).strip }
+  {
+    first_name: read.("first_name.txt"),
+    last_name: read.("last_name.txt"),
+    email_address: read.("email_address.txt"),
+    phone_number: ENV["ASC_REVIEW_PHONE"].to_s,
+    notes: read.("notes.txt"),
+    demo_required: false
+  }
+end

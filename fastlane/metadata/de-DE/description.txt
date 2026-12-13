@@ -1,0 +1,34 @@
+PedalBeat spielt Schlagzeug und Bass zu deiner Gitarre: Intro, Grooves, Fills, den Übergang und das Ende.
+Du führst es mit einem Fuß, während du spielst.
+
+EIN PEDAL, DREI BEWEGUNGEN
+• Tippen: Start, dann ein Fill. Jeder Fill landet auf der Eins.
+• Halten: der Übergangs-Fill, dann der nächste Teil, von der Strophe in den Refrain.
+• Doppelt tippen: der Song spielt sein Ende und hört pünktlich auf.
+Jeder MIDI-Fußschalter funktioniert, vom einzelnen Taster bis zum Pedalboard, oder das große Pedal am Bildschirm.
+
+SONGS
+• 177 Songs, für PedalBeat geschrieben, in 19 Stilen von Rock und Blues bis Jazz, Latin und Reggae, in sechs Taktarten.
+• Deine eigenen MIDI-Songs (Pro): Importiere einen ganzen Song aus einer MIDI-Datei. PedalBeat macht daraus Intro, Grooves, Fills, Ende, Basslinie und Percussion und findet Strophen und Refrains, direkt auf deinem Gerät.
+• Jeden Song bearbeiten: welcher Groove und welcher Fill wo spielt.
+
+BASS, DER FOLGT (BETA)
+Spiel einen Akkord, und der Bass geht mit. Er liest die Akkorde des Songs mit, wechselt auf dem Schlag, wenn er weiß, was kommt, und spielt weiter, wenn du aufhörst.
+
+ECHTE DRUMS, DEIN SOUND
+• Gesampelte Drum-, Percussion- und Bass-Kits.
+• Kit Editor (Pro): Bau dir dein eigenes Kit aus den Klängen, die du magst.
+• Für diesen Song merken (Pro): Jeder Song behält sein Kit, seinen Bass, seine Lautstärken und sein Feeling.
+
+AUF DER BÜHNE
+• Live-Ansicht mit großen Knöpfen, lesbar aus einem Meter Abstand.
+• Setlists (Pro) mit eigenem Tempo pro Song, mit dem Pedal oder per Program Change weitergeschaltet.
+• Export (Pro): eine Setlist, einen Song oder ein Kit als eine Datei, für Bandkollegen oder ein anderes Gerät.
+• Audio-Mixer in der App: Eingänge für Gitarre und Gesang, AUv3-Effekte auf jedem Kanal.
+
+PASST IN DEIN SETUP
+PedalBeat ist eine App und ein Audio Unit (AUv3) für GarageBand, Logic Pro für iPad, AUM, Loopy Pro und mehr.
+MIDI rein und raus, MIDI-Clock, eigene Ausgänge für Drums, Bass und Percussion.
+
+GRATIS SPIELEN
+Spielen ist gratis, auch als Plug-in, mit Bass Follow, solange es Beta ist. PedalBeat Pro ist ein Kauf, kein Abo: eigene MIDI-Songs, Setlists, Kit Editor, Export und Einstellungen pro Song. Teste Pro 7 Tage gratis.

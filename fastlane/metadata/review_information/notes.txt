@@ -1,0 +1,12 @@
+PedalBeat is a drum and bass accompaniment for guitar players, controlled by a foot pedal. No pedal is needed to review it: the big PEDAL button on screen does the same (tap = start / fill, hold = next part, double tap = ending).
+Pick a song in the list on the left (on iPhone: the song name at the top), then tap the pedal.
+
+Audio Unit: PedalBeat is also an AUv3 instrument. In GarageBand: Tracks › + › Audio Unit Extensions › PedalBeat.
+
+Bass Follow (beta, Bass tab › "Follows my guitar") needs guitar audio on the input or chords from a MIDI keyboard; without one, the bass plays the song's own line. Microphone access is asked only when Bass Follow or the Audio Mixer uses an input; nothing is recorded.
+
+In-app purchases: playing is free, also as a plug-in. "PedalBeat Pro" (non-consumable) unlocks MIDI import, setlists, the Kit Editor, export and per-song settings. "7-day Trial" (non-consumable, free) starts a 7-day trial of them from Settings › PedalBeat Pro › Try Pro Free for 7 Days; the sheet states the duration, what locks afterwards and the price of Pro before it starts. Restore Purchases is in Settings › PedalBeat Pro.
+
+Import (Pro): the Import button takes the user's own MIDI files; a whole song in one file becomes a PedalBeat song.
+
+Feedback: the app's bottom bar › Feedback opens a mail to pedalbeat@gerov.com (Mail's compose sheet, or the address to copy when no mail account is set up); in a host, Settings › Feedback shows the address.
