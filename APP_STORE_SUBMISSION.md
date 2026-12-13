@@ -23,8 +23,8 @@ Mac outside the store keeps the Developer ID installers (GitHub releases of `pet
 
 | Field | Value |
 |---|---|
-| Name (30) | `PedalBeat: Drums & Bass` |
-| Subtitle (30) | `A band at your feet for guitar` |
+| Name (30) | `PedalBeat: Drum & Bass AUv3` (27) — the search words drum, bass, AUv3 in the name |
+| Subtitle (30) | `Plugin & app, led by one pedal` (30); German `Plugin & App für dein Pedal` (27) |
 | Bundle ID (app) | `com.pedalbeat.app` |
 | Bundle ID (AUv3) | `com.pedalbeat.app.au` |
 | App Group | `group.com.pedalbeat.app` (trial and purchase shared with the plug-in) |
@@ -112,7 +112,7 @@ The first IAPs must go to review **with** an app version: version 1.0.0 › *In-
 
 #### Promotional image — leave it EMPTY
 
-Only for promoting IAPs on the App Store page; an image there needs its own review. Not needed.
+Import your own MIDI songs. PedalBeat plays drums and bass with you, from one pedal, and the bass follows your chords. Tap - fill, hold - chorus, double tap - ending.
 
 ### Step 5 — App Group (Developer Portal)
 
@@ -232,15 +232,15 @@ IDs have **App Groups** (with this group) and **iCloud** (key-value storage) ena
 > Spielen ist gratis, auch als Plug-in, mit Bass Follow, solange es Beta ist. PedalBeat Pro ist ein Kauf, kein Abo:
 > eigene MIDI-Songs, Setlists, Kit Editor, Export und Einstellungen pro Song. Teste Pro 7 Tage gratis.
 
-German name / subtitle: `PedalBeat: Drums & Bass` / `Eine Band zu deinen Füßen` (25).
+German name / subtitle: `PedalBeat: Drum & Bass AUv3` / `Plugin & App für dein Pedal` (27).
 
 ## Keywords (100)
 
-English (98): `drum machine,backing track,drummer,beat,guitar,bass,pedal,looper,auv3,midi,practice,live,metronome`
+English (90): `drum machine,backing track,drummer,beat,guitar,looper,midi,practice,live,audio unit,groove`
 
-German (94): `drumcomputer,begleitung,schlagzeug,beat,gitarre,bass,pedal,looper,auv3,midi,üben,live,metronom`
+German (95): `drumcomputer,begleitung,schlagzeug,beat,gitarre,looper,midi,üben,live,audio unit,groove,drummer`
 
-Don't repeat words from the name or subtitle (they count already); no competitor names.
+Don't repeat words from the name or subtitle (drum, bass, AUv3, plugin, app, pedal count already); no competitor names.
 
 ## What’s New (version 1.0.0)
 
@@ -364,15 +364,18 @@ credits name the sample libraries, as their licenses ask.
 
 ## Submit checklist
 
-- [ ] App Store Connect API key or work by hand; app record `com.pedalbeat.app`, SKU `pedalbeat-ios`
+- [x] API key `RH44BPB23R` (credentials stored locally for fastlane); app record `com.pedalbeat.app`, version 1.0.0
 - [ ] Paid Apps agreement, banking, tax; Small Business Program
-- [ ] Both IAPs created, priced, localized, review screenshots, attached to 1.0.0
+- [x] Both IAPs created, priced, localized (en, de), all territories, review screenshots — Ready to Submit (`fastlane store_setup`)
+- [ ] Both IAPs added to the 1.0.0 submission (App Store Connect, with Add for Review)
 - [x] Support page has a contact (FAQ › Feedback and help, pedalbeat@gerov.com; in the app: Feedback)
 - [x] Privacy policy mentions purchases, feedback mails and iPhone (13.12.2026)
 - [ ] Song index replaced (`docs/rights.md`) — before charging money
-- [ ] Build uploaded (`UPLOAD=1 ./Tools/archive-ios-appstore.sh`), TestFlight on iPhone, iPad and an Apple silicon Mac
+- [x] Build 1.0.0 (3) uploaded (`fastlane upload`) and attached to version 1.0.0
+- [ ] TestFlight on iPhone, iPad and an Apple silicon Mac
 - [ ] Sandbox: trial, reinstall, purchase, restore, plug-in agrees
 - [x] Screenshots iPhone 6.9" and iPad 13" (`marketing/app-store-screenshots/`)
-- [ ] Description, keywords, promotional text, URLs, age rating, App Privacy, Content Rights
-- [ ] Review notes pasted
+- [x] Description, keywords, promotional text, URLs, age rating, Content Rights, price free, availability (`fastlane metadata`, `store_setup`)
+- [ ] App Privacy: Data Not Collected (App Store Connect, by hand)
+- [x] Review notes and contact (`fastlane metadata`)
 - [ ] Add for Review

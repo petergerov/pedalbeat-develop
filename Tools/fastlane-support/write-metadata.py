@@ -32,12 +32,12 @@ urls = {'support_url.txt': 'https://petergerov.github.io/pedalbeat/faq.html',
         'marketing_url.txt': 'https://petergerov.github.io/pedalbeat/',
         'privacy_url.txt': 'https://petergerov.github.io/pedalbeat/privacy.html'}
 files = {
-    'en-US': {'name.txt': 'PedalBeat: Drums & Bass', 'subtitle.txt': 'A band at your feet for guitar', 'description.txt': en,
-              'keywords.txt': 'drum machine,backing track,drummer,beat,guitar,bass,pedal,looper,auv3,midi,practice,live,metronome',
+    'en-US': {'name.txt': 'PedalBeat: Drum & Bass AUv3', 'subtitle.txt': 'Plugin & app, led by one pedal', 'description.txt': en,
+              'keywords.txt': 'drum machine,backing track,drummer,beat,guitar,looper,midi,practice,live,audio unit,groove',
               'promotional_text.txt': 'Tap for a fill, hold for the chorus, double tap for the ending. PedalBeat plays drums and bass with you, from one pedal, and the bass follows your chords.',
               'release_notes.txt': 'First App Store release.', **urls},
-    'de-DE': {'name.txt': 'PedalBeat: Drums & Bass', 'subtitle.txt': 'Eine Band zu deinen Füßen', 'description.txt': de,
-              'keywords.txt': 'drumcomputer,begleitung,schlagzeug,beat,gitarre,bass,pedal,looper,auv3,midi,üben,live,metronom',
+    'de-DE': {'name.txt': 'PedalBeat: Drum & Bass AUv3', 'subtitle.txt': 'Plugin & App für dein Pedal', 'description.txt': de,
+              'keywords.txt': 'drumcomputer,begleitung,schlagzeug,beat,gitarre,looper,midi,üben,live,audio unit,groove,drummer',
               'promotional_text.txt': 'Tippen für einen Fill, halten für den Refrain, doppelt tippen fürs Ende. PedalBeat spielt Drums und Bass mit dir, von einem Pedal aus, und der Bass folgt deinen Akkorden.',
               'release_notes.txt': 'Die erste Version im App Store.', **urls},
 }

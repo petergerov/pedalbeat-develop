@@ -123,12 +123,12 @@ private struct ProActions: View {
                     Button(action: startTrial) {
                         HStack {
                             if busy { ProgressView().controlSize(.small) }
-                            Text(pro.trialProduct == nil ? "Loading…" : "Try Pro Free for 7 Days")
+                            Text(pro.trialReady ? "Try Pro Free for 7 Days" : "Loading…")
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PanelButtonStyle(highlight: true))
-                    .disabled(busy || pro.trialProduct == nil)
+                    .disabled(busy || !pro.trialReady)
                     Text(trialTerms)
                         .font(.caption).foregroundStyle(Theme.dim)
                         .multilineTextAlignment(.center)
@@ -137,12 +137,12 @@ private struct ProActions: View {
                 Button(action: buy) {
                     HStack {
                         if busy && !pro.canStartTrial { ProgressView().controlSize(.small) }
-                        Text(pro.product.map { "Get Pro for \($0.displayPrice)" } ?? "Loading the price…")
+                        Text(pro.priceText.map { "Get Pro for \($0)" } ?? "Loading the price…")
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PanelButtonStyle(highlight: !pro.canStartTrial))
-                .disabled(busy || pro.product == nil)
+                .disabled(busy || pro.priceText == nil)
                 HStack(spacing: 10) {
                     Button { Task { busy = true; await pro.restore(); busy = false } } label: {
                         Text("Restore Purchases").frame(maxWidth: .infinity)
@@ -157,7 +157,7 @@ private struct ProActions: View {
     }
 
     private var trialTerms: String {
-        let price = pro.product.map { " for \($0.displayPrice)" } ?? ""
+        let price = pro.priceText.map { " for \($0)" } ?? ""
         return "Free for 7 days, once per Apple Account. Then your own MIDI songs, setlists, the Kit Editor, export and per-song settings lock until you get Pro\(price), one purchase. Nothing is charged automatically; what you made keeps working."
     }
 }
