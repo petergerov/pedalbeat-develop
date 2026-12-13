@@ -126,7 +126,10 @@ final class HostModel: ObservableObject {
         // iPadOS may not list the app's own plug-in to the app (seen on iPadOS 27: "not registered" while AUM finds
         // it): then PedalBeat runs in the app's process.
         // PEDALBEAT_IN_APP=1 (environment) forces it, to test this way where the plug-in is listed.
+        // The iPad app on a Mac (Designed for iPad) too: the plug-in loads out of process there, but its remote view
+        // stays empty (a black window, TestFlight 1.0.0 (3) on macOS 27).
         if inApp || ProcessInfo.processInfo.environment["PEDALBEAT_IN_APP"] != nil
+            || ProcessInfo.processInfo.isiOSAppOnMac
             || AVAudioUnitComponentManager.shared().components(matching: Self.description).isEmpty {
             return loadInApp()
         }
