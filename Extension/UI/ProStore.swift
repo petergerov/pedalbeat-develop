@@ -46,6 +46,12 @@ final class ProStore: ObservableObject {
     /// Pro features open now (bought, in the trial, or the Mac build).
     var isPro: Bool { purchased || access.isPro() }
     var trialDaysLeft: Int { access.trialDaysLeft() }
+    /// PEDALBEAT_TEST_PRICE=9,99 € (environment): a price shown before the products load, for the screenshots App
+    /// Review asks for with each in-app purchase.
+    let testPrice = ProcessInfo.processInfo.environment["PEDALBEAT_TEST_PRICE"]
+    /// The Pro price as the App Store shows it (nil while loading).
+    var priceText: String? { product?.displayPrice ?? testPrice }
+    var trialReady: Bool { trialProduct != nil || testPrice != nil }
     /// The trial can still be started (never started on this Apple Account).
     var canStartTrial: Bool { !purchased && trialStart == nil }
 

@@ -1,0 +1,3 @@
+# PedalBeat in App Store Connect (APP_STORE_SUBMISSION.md).
+app_identifier("com.pedalbeat.app")
+team_id("C9LBGZNZ6P")

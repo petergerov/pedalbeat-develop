@@ -48,15 +48,15 @@ license. `UPLOAD=1` uploads it (the app record must exist). Version and build co
 
 Limits: name 30, subtitle 30, promotional text 170, keywords 100, description 4000 characters.
 
-**Name** (23): `PedalBeat: Drums & Bass`
+**Name** (27): `PedalBeat: Drum & Bass AUv3`
 
-**Subtitle** (30): `A band at your feet for guitar`
+**Subtitle** (30): `Plugin & app, led by one pedal`
 
 **Promotional text** (154):
 > Tap for a fill, hold for the chorus, double tap for the ending. PedalBeat plays drums and bass with you, from one
 > pedal, and the bass follows your chords.
 
-**Keywords** (98): `drum machine,backing track,drummer,beat,guitar,bass,pedal,looper,auv3,midi,practice,live,metronome`
+**Keywords** (90): `drum machine,backing track,drummer,beat,guitar,looper,midi,practice,live,audio unit,groove`
 
 **Description**:
 

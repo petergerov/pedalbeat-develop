@@ -1,0 +1,33 @@
+PedalBeat plays the drums and the bass for your guitar: intro, grooves, fills, the transition and the ending.
+You lead it with one foot, while you play.
+
+ONE PEDAL, THREE MOVES
+• Tap: start, then a fill. Every fill lands on the one.
+• Hold: the transition fill, then the next part, verse to chorus.
+• Double tap: the song plays its ending and stops on time.
+Any MIDI footswitch works, from a single button to a pedalboard, or the big pedal on the screen.
+
+SONGS
+• 177 songs written for PedalBeat in 19 genres, from rock and blues to jazz, latin and reggae, in six meters.
+• Your own MIDI (Pro): import a whole song from one MIDI file. PedalBeat makes the intro, grooves, fills, ending, bass line and percussion from it, and finds its verses and choruses, right on your device.
+• Edit any song: which groove and fill plays where.
+
+BASS THAT FOLLOWS (BETA)
+Play a chord and the bass moves with you. It reads the song's chords along with your playing, changes on the beat when it knows what comes next, and plays on when you stop.
+
+REAL DRUMS, YOUR SOUND
+• Sampled drum, percussion and bass kits.
+• Kit Editor (Pro): build your own kit from the sounds you like.
+• Remember for this song (Pro): each song keeps its own kit, bass, levels and feel.
+
+ON STAGE
+• Live view with big buttons, readable from a metre away.
+• Setlists (Pro) with a tempo per song, stepped with the pedal or a Program Change.
+• Export (Pro) a setlist, a song or a kit as one file for a bandmate or another device.
+• Audio Mixer in the app: guitar and vocal inputs, AUv3 effects on every channel.
+
+WORKS WITH YOUR RIG
+PedalBeat is an app and an Audio Unit (AUv3) for GarageBand, Logic Pro for iPad, AUM, Loopy Pro and more. MIDI in and out, MIDI clock, separate outputs for drums, bass and percussion.
+
+FREE TO PLAY
+Playing is free, also as a plug-in, with Bass Follow while it is in beta. PedalBeat Pro is one purchase, no subscription: your own MIDI songs, setlists, the Kit Editor, export and per-song settings. Try Pro free for 7 days.

@@ -15,7 +15,8 @@ cd "$ROOT"
 OUT="${ROOT}/build/appstore"
 DD="${OUT}/dd"
 ARCHIVE="${OUT}/PedalBeat.xcarchive"
-rm -rf "${OUT}"
+# A build service may still hold files in the old folder: then it is moved aside and removed later.
+rm -rf "${OUT}" 2>/dev/null || { mv "${OUT}" "${OUT}.old-$$" && (rm -rf "${OUT}.old-$$" &) ; }
 mkdir -p "${OUT}"
 
 xcodegen generate -q
