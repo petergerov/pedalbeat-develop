@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// The pedal actions a MIDI message can be assigned to in MIDI Settings.
 public enum MIDIAction: String, Codable, CaseIterable, Identifiable, Sendable {

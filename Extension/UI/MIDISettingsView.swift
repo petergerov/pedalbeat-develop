@@ -353,7 +353,7 @@ private struct ProSection: View {
                     .foregroundStyle(Theme.dim)
             }
             if !pro.purchased {
-                Button("About Pro…") { pro.message = nil; showPro = true }
+                Button(pro.canStartTrial ? "Try Pro Free for 7 Days…" : "About Pro…") { pro.message = nil; showPro = true }
                 Button("Restore Purchases") { Task { await pro.restore() } }
             }
         } footer: {

@@ -13,7 +13,7 @@ PedalBeat is sold against the hardware it replaces (a drum pedal costs 150–500
 |---|---|---|
 | **Free**, for good | The built-in songs, the pedal (tap, hold, double tap), fills, parts, tempo, the Live view, the kits; in the app and as a plug-in in any host (GarageBand, Logic for iPad, AUM, Loopy Pro); **Bass Follow while it is beta** | 0 € |
 | **Pro**, one-time (non-consumable) | Own MIDI songs (import), setlists, Kit Editor, export / import, Remember for this song | **14,99 €**, at launch **9,99 €** |
-| Pro trial | 7 days of Pro from the first launch, then the free tier keeps working | — |
+| Pro trial | 7 days of Pro, started in the app with a free in-app purchase (`com.pedalbeat.app.trial7`, 0 €, non-consumable, "7-day Trial"), as Guideline 3.1.1 asks for trials of non-subscription apps. It belongs to the Apple Account: reinstalling or another device can't start it again. After it the free tier keeps working | 0 € |
 | Packs (later) | Groove packs per style, sampled kits, bass sounds; only own or freely licensed content | 3,99–6,99 € each |
 
 No subscription. A big new version can be a paid upgrade for earlier buyers. Small Business Program: Apple keeps 15 %.
@@ -33,7 +33,7 @@ license. `UPLOAD=1` uploads it (the app record must exist). Version and build co
 | App Store Connect API key (Key ID, Issuer ID, `.p8` in `~/.appstoreconnect/private_keys/`), role App Manager | **waiting for the user** |
 | App record: name, bundle id `com.pedalbeat.app`, SKU, primary language English | needs the key (or by hand) |
 | Paid Apps agreement, banking and tax (needed for the in-app purchase) | **user, in App Store Connect › Business** |
-| In-app purchase "PedalBeat Pro" (non-consumable), the 7-day Pro trial, the free/Pro line in the app and in the plug-in (StoreKit 2; the plug-in in a host must see the unlock) | to build |
+| In-app purchases to create in App Store Connect: `com.pedalbeat.app.pro` "PedalBeat Pro" (non-consumable, 9,99 € at launch, then 14,99 €) and `com.pedalbeat.app.trial7` "7-day Trial" (non-consumable, free) | built in the app (StoreKit 2, `PedalBeat.storekit` for testing); waiting for the API key and the Paid Apps agreement |
 | Support page with a way to reach you (the App Store asks for one) | **user: which contact to publish** |
 | Screenshots from the App Store build (no MIDI Songs / bb content in them) | to make |
 | Song index (`docs/rights.md`): rebuild from own data | open, before charging money |
@@ -125,7 +125,9 @@ between render cycles).
 > Import: the Import button takes the user's own MIDI files (a whole song in one file becomes a full PedalBeat song).
 >
 > In-app purchase: playing is free, also as a plug-in. "PedalBeat Pro" (non-consumable) unlocks MIDI import,
-> setlists, the Kit Editor, export and per-song settings; every new user gets 7 days of Pro first.
+> setlists, the Kit Editor, export and per-song settings. "7-day Trial" (non-consumable, free) starts a 7-day trial
+> of these features from the PedalBeat Pro sheet (Settings › PedalBeat Pro › Try Pro Free for 7 Days); the sheet
+> states the duration, what locks afterwards and the price of Pro before the trial starts.
 > Restore Purchases is in Settings.
 
 ## Screenshots

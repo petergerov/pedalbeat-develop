@@ -1,8 +1,9 @@
 import SwiftUI
 import StoreKit
 
-/// PedalBeat Pro: what it adds, the trial, the purchase (one time) and Restore Purchases. Shown when a Pro feature is
-/// tried after the trial, and from Settings.
+/// PedalBeat Pro: what it adds, the free 7-day trial (started here, a 0 € purchase), the purchase (one time) and
+/// Restore Purchases. Shown when a Pro feature is tried without Pro, and from Settings. Before the trial starts it says
+/// how long it lasts, what locks after it and what Pro costs (App Review Guideline 3.1.1).
 struct ProView: View {
     @ObservedObject var pro: ProStore
     let reason: ProFeature
@@ -26,7 +27,8 @@ struct ProView: View {
                 }
                 .padding(24)
             }
-            ProActions(pro: pro, busy: $busy, buy: buy, dismiss: { dismiss() })
+            ProActions(pro: pro, busy: $busy, buy: { buy(pro.product) }, startTrial: { buy(pro.trialProduct) },
+                       dismiss: { dismiss() })
                 .padding(.horizontal, 24).padding(.vertical, 16)
                 .background(Theme.panel)
         }
@@ -36,15 +38,16 @@ struct ProView: View {
         .task { await pro.loadProduct() }
     }
 
-    private func buy() {
-        guard let product = pro.product else { return }
+    /// Buys Pro, or starts the trial (its 0 € product).
+    private func buy(_ product: Product?) {
+        guard let product else { return }
         busy = true
         pro.message = nil
         Task {
             defer { busy = false }
             do {
                 await pro.handle(try await purchase(product))
-                if pro.purchased { dismiss() }
+                if pro.isPro { dismiss() }
             } catch {
                 pro.message = "The purchase didn't go through: \(error.localizedDescription)"
             }
@@ -64,6 +67,9 @@ private struct ProHeader: View {
                 Text("Thank you! Pro is yours on every device with your Apple Account.").font(.headline)
             } else if pro.trialDaysLeft > 0 {
                 Text(pro.trialDaysLeft == 1 ? "Your Pro trial: 1 day left." : "Your Pro trial: \(pro.trialDaysLeft) days left.")
+                    .font(.headline)
+            } else if pro.canStartTrial {
+                Text(reason == .general ? "Try every Pro feature free for 7 days." : "\(reason.rawValue) is part of PedalBeat Pro. Try it free for 7 days.")
                     .font(.headline)
             } else {
                 Text(reason == .general ? "Your Pro trial has ended." : "\(reason.rawValue) is part of PedalBeat Pro.")
@@ -102,19 +108,40 @@ private struct ProActions: View {
     @ObservedObject var pro: ProStore
     @Binding var busy: Bool
     let buy: () -> Void
+    let startTrial: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
-            if !pro.purchased {
+            if pro.purchased {
+                Button(action: dismiss) { Text("Done").frame(maxWidth: .infinity) }
+                    .buttonStyle(PanelButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            } else {
+                if pro.canStartTrial {
+                    // The trial first: what it is, how long, what locks after, what Pro costs; nothing is charged.
+                    Button(action: startTrial) {
+                        HStack {
+                            if busy { ProgressView().controlSize(.small) }
+                            Text(pro.trialProduct == nil ? "Loading…" : "Try Pro Free for 7 Days")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelButtonStyle(highlight: true))
+                    .disabled(busy || pro.trialProduct == nil)
+                    Text(trialTerms)
+                        .font(.caption).foregroundStyle(Theme.dim)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button(action: buy) {
                     HStack {
-                        if busy { ProgressView().controlSize(.small) }
+                        if busy && !pro.canStartTrial { ProgressView().controlSize(.small) }
                         Text(pro.product.map { "Get Pro for \($0.displayPrice)" } ?? "Loading the price…")
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PanelButtonStyle(highlight: true))
+                .buttonStyle(PanelButtonStyle(highlight: !pro.canStartTrial))
                 .disabled(busy || pro.product == nil)
                 HStack(spacing: 10) {
                     Button { Task { busy = true; await pro.restore(); busy = false } } label: {
@@ -125,11 +152,12 @@ private struct ProActions: View {
                         .keyboardShortcut(.cancelAction)
                 }
                 .buttonStyle(PanelButtonStyle())
-            } else {
-                Button(action: dismiss) { Text("Done").frame(maxWidth: .infinity) }
-                    .buttonStyle(PanelButtonStyle())
-                    .keyboardShortcut(.cancelAction)
             }
         }
+    }
+
+    private var trialTerms: String {
+        let price = pro.product.map { " for \($0.displayPrice)" } ?? ""
+        return "Free for 7 days, once per Apple Account. Then your own MIDI songs, setlists, the Kit Editor, export and per-song settings lock until you get Pro\(price), one purchase. Nothing is charged automatically; what you made keeps working."
     }
 }

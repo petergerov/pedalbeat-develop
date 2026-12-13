@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: com.pedalbeat
   deploymentTarget:
     macOS: "15.0"
-    iOS: "18.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 settings:
   base:

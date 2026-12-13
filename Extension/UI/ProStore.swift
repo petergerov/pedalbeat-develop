@@ -1,14 +1,18 @@
 import SwiftUI
 import StoreKit
 
-/// PedalBeat Pro through the App Store (StoreKit 2): the product, whether it is owned, purchases from other devices
-/// and refunds as they come in. What it finds goes to `ProAccess` (the app group), so the plug-in in every host sees
-/// it too. The purchase itself is made with SwiftUI's `purchase` action (`ProView`).
+/// PedalBeat Pro through the App Store (StoreKit 2): the Pro product and the free 7-day trial (a 0 € purchase, so it
+/// belongs to the Apple Account and survives reinstalling), whether they are owned, purchases from other devices and
+/// refunds as they come in. What it finds goes to `ProAccess` (the app group), so the plug-in in every host sees it
+/// too. Purchases are made with SwiftUI's `purchase` action (`ProView`).
 @MainActor
 final class ProStore: ObservableObject {
     let access = ProAccess.shared
     @Published private(set) var product: Product?
+    @Published private(set) var trialProduct: Product?
     @Published private(set) var purchased: Bool
+    /// When the trial was started (nil = not yet), as StoreKit found it.
+    @Published private(set) var trialStart: Date?
     /// A Pro feature the user tried (shown as the sheet's reason), or nil.
     @Published var prompt: ProFeature?
     /// Shown in the sheet after a failed purchase or restore.
@@ -20,10 +24,11 @@ final class ProStore: ObservableObject {
         switch ProcessInfo.processInfo.environment["PEDALBEAT_TEST_PRO"] {
         case "expired": access.simulate(trialStartedDaysAgo: 30)
         case "trial": access.simulate(trialStartedDaysAgo: 2)
+        case "new": access.simulate(trialStartedDaysAgo: nil)
         default: break
         }
         purchased = ProAccess.alwaysPro || access.purchased
-        _ = access.firstUse   // the trial starts with the first launch
+        trialStart = access.trialStart
         guard !ProAccess.alwaysPro else { return }
         updates = Task { [weak self] in
             for await result in Transaction.updates {
@@ -31,6 +36,8 @@ final class ProStore: ObservableObject {
                 await self?.refresh()
             }
         }
+        // A test state stays as set (the StoreKit check would overwrite it).
+        guard ProcessInfo.processInfo.environment["PEDALBEAT_TEST_PRO"] == nil else { return }
         Task { await refresh(); await loadProduct() }
     }
 
@@ -39,20 +46,28 @@ final class ProStore: ObservableObject {
     /// Pro features open now (bought, in the trial, or the Mac build).
     var isPro: Bool { purchased || access.isPro() }
     var trialDaysLeft: Int { access.trialDaysLeft() }
+    /// The trial can still be started (never started on this Apple Account).
+    var canStartTrial: Bool { !purchased && trialStart == nil }
 
     func loadProduct() async {
-        guard product == nil, !ProAccess.alwaysPro else { return }
-        product = try? await Product.products(for: [ProAccess.productID]).first
+        guard product == nil || trialProduct == nil, !ProAccess.alwaysPro else { return }
+        let products = (try? await Product.products(for: [ProAccess.productID, ProAccess.trialProductID])) ?? []
+        product = products.first { $0.id == ProAccess.productID }
+        trialProduct = products.first { $0.id == ProAccess.trialProductID }
     }
 
-    /// Whether Pro is owned, from the App Store's entitlements (a refund takes it away).
+    /// Whether Pro is owned and when the trial started, from the App Store's entitlements (a refund takes Pro away).
     func refresh() async {
         guard !ProAccess.alwaysPro else { return }
         var owned = false
+        var started: Date?
         for await result in Transaction.currentEntitlements {
-            if case .verified(let t) = result, t.productID == ProAccess.productID, t.revocationDate == nil { owned = true }
+            guard case .verified(let t) = result, t.revocationDate == nil else { continue }
+            if t.productID == ProAccess.productID { owned = true }
+            if t.productID == ProAccess.trialProductID { started = min(started ?? t.purchaseDate, t.purchaseDate) }
         }
         set(owned)
+        setTrial(started)
     }
 
     /// After SwiftUI's `purchase` action.
@@ -60,7 +75,11 @@ final class ProStore: ObservableObject {
         switch result {
         case .success(.verified(let t)):
             await t.finish()
-            set(true)
+            if t.productID == ProAccess.trialProductID {
+                setTrial(t.originalPurchaseDate)
+            } else {
+                set(true)
+            }
             prompt = nil
         case .success(.unverified):
             message = "The App Store couldn't confirm the purchase. Please try Restore Purchases."
@@ -77,7 +96,7 @@ final class ProStore: ObservableObject {
         do {
             try await AppStore.sync()
             await refresh()
-            message = purchased ? nil : "No PedalBeat Pro purchase was found for this Apple Account."
+            message = purchased || trialStart != nil ? nil : "No PedalBeat Pro purchase was found for this Apple Account."
             if purchased { prompt = nil }
         } catch {
             message = "Restore failed: \(error.localizedDescription)"
@@ -87,6 +106,13 @@ final class ProStore: ObservableObject {
     private func set(_ owned: Bool) {
         access.purchased = owned
         if purchased != owned { purchased = owned }
+    }
+
+    /// The trial's start as StoreKit has it; a start known here (an earlier check) is kept if StoreKit has none now.
+    private func setTrial(_ start: Date?) {
+        guard let start else { return }
+        access.trialStart = start
+        if trialStart != start { trialStart = start }
     }
 }
 

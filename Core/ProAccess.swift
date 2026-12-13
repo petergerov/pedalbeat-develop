@@ -2,20 +2,25 @@ import Foundation
 
 /// PedalBeat Pro (docs/app-store.md): own MIDI songs, setlists, the Kit Editor, export / import and "Remember for this
 /// song". Free for everyone: playing the built-in songs (in the app and as a plug-in in any host) and Bass Follow
-/// while it is beta. Pro comes with a one-time purchase, and for `trialDays` from the first use.
+/// while it is beta. Pro comes with a one-time purchase (`productID`), or for `trialDays` with the free trial.
 ///
-/// Kept in the app group's defaults, so the app and the plug-in in every host agree: when Pro was first offered
-/// (the trial's start) and whether it was bought (the app's StoreKit check writes it; the plug-in checks too).
-/// The Mac build outside the App Store (Developer ID, GitHub) can't sell anything: Pro is always on there.
+/// The trial is a free in-app purchase (`trialProductID`, 0 €, non-consumable), as App Review Guideline 3.1.1 asks for
+/// time-based trials of non-subscription apps. It belongs to the Apple Account, not the device: deleting and
+/// reinstalling the app, or another device, finds it again with its date, so the trial can't start over.
+///
+/// What StoreKit found is kept in the app group's defaults, so the app and the plug-in in every host agree (the
+/// plug-in checks StoreKit too). The Mac build outside the App Store (Developer ID, GitHub) can't sell anything: Pro
+/// is always on there.
 public final class ProAccess: @unchecked Sendable {
     public static let appGroup = "group.com.pedalbeat.app"
     public static let productID = "com.pedalbeat.app.pro"
+    public static let trialProductID = "com.pedalbeat.app.trial7"
     public static let trialDays = 7
 
     public static let shared = ProAccess()
 
     private let defaults: UserDefaults
-    private static let firstUseKey = "pro.firstUse"
+    private static let trialStartKey = "pro.trialStart"
     private static let purchasedKey = "pro.purchased"
 
     public init(defaults: UserDefaults? = nil) {
@@ -31,12 +36,10 @@ public final class ProAccess: @unchecked Sendable {
         #endif
     }
 
-    /// When Pro was first offered: the trial counts from here (set on the first call).
-    public var firstUse: Date {
-        if let d = defaults.object(forKey: Self.firstUseKey) as? Date { return d }
-        let now = Date()
-        defaults.set(now, forKey: Self.firstUseKey)
-        return now
+    /// When the free trial was started (the trial purchase's date), nil = not yet.
+    public var trialStart: Date? {
+        get { defaults.object(forKey: Self.trialStartKey) as? Date }
+        set { defaults.set(newValue, forKey: Self.trialStartKey) }
     }
 
     /// Bought (as the last StoreKit check found).
@@ -45,18 +48,21 @@ public final class ProAccess: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Self.purchasedKey) }
     }
 
-    /// Whole days of the trial left (0 = over).
+    /// Whole days of the trial left (0 = over, or not started).
     public func trialDaysLeft(now: Date = Date()) -> Int {
-        let end = firstUse.addingTimeInterval(TimeInterval(Self.trialDays) * 86_400)
+        guard let start = trialStart else { return 0 }
+        let end = start.addingTimeInterval(TimeInterval(Self.trialDays) * 86_400)
         guard now < end else { return 0 }
         return max(1, Int((end.timeIntervalSince(now) / 86_400).rounded(.up)))
     }
 
     public func inTrial(now: Date = Date()) -> Bool { trialDaysLeft(now: now) > 0 }
+    /// The trial was started once (running or over): it can't be started again.
+    public var trialUsed: Bool { trialStart != nil }
 
-    /// For tests: the trial as if it started `daysAgo` days ago, and not bought.
-    public func simulate(trialStartedDaysAgo daysAgo: Double) {
-        defaults.set(Date().addingTimeInterval(-daysAgo * 86_400), forKey: Self.firstUseKey)
+    /// For tests: the trial as if it started `daysAgo` days ago (nil: never), and not bought.
+    public func simulate(trialStartedDaysAgo daysAgo: Double?) {
+        trialStart = daysAgo.map { Date().addingTimeInterval(-$0 * 86_400) }
         purchased = false
     }
 

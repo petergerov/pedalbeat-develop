@@ -1,6 +1,5 @@
 import Foundation
 import AudioToolbox
-import Synchronization
 
 // MARK: - .pbkit file format
 //

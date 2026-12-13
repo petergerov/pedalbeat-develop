@@ -511,15 +511,18 @@ do {
         try? FileManager.default.removeItem(at: url)
     }
 
-    // PedalBeat Pro: the trial counts from the first use, then only a purchase opens Pro (the Mac: always).
+    // PedalBeat Pro: no trial until it is started (a free purchase, kept with the Apple Account), then 7 days; after
+    // them only the purchase opens Pro (the Mac outside the App Store: always).
     if let d = UserDefaults(suiteName: "pedalbeat.rendertest.pro") {
         d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")
         let pro = ProAccess(defaults: d)
-        let start = pro.firstUse
-        check(pro.trialDaysLeft(now: start) == ProAccess.trialDays && pro.inTrial(now: start), "trial starts at \(ProAccess.trialDays) days")
-        check(pro.trialDaysLeft(now: start.addingTimeInterval(6.5 * 86_400)) == 1, "last trial day")
-        let after = start.addingTimeInterval(7.01 * 86_400)
-        check(!pro.inTrial(now: after) && pro.isPro(now: after) == ProAccess.alwaysPro, "trial over: Pro only when bought")
+        let now = Date()
+        check(!pro.trialUsed && !pro.inTrial(now: now) && pro.isPro(now: now) == ProAccess.alwaysPro, "no trial before it is started")
+        pro.trialStart = now
+        check(pro.trialDaysLeft(now: now) == ProAccess.trialDays && pro.isPro(now: now), "trial starts at \(ProAccess.trialDays) days")
+        check(pro.trialDaysLeft(now: now.addingTimeInterval(6.5 * 86_400)) == 1, "last trial day")
+        let after = now.addingTimeInterval(7.01 * 86_400)
+        check(!pro.inTrial(now: after) && pro.trialUsed && pro.isPro(now: after) == ProAccess.alwaysPro, "trial over: Pro only when bought")
         pro.purchased = true
         check(pro.isPro(now: after), "bought: Pro for good")
         d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")

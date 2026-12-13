@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// Single-producer / single-consumer lock-free queue (UI -> audio thread).
 final class CommandQueue: @unchecked Sendable {
