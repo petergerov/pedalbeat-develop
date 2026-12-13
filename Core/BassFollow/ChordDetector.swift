@@ -1,6 +1,5 @@
 import Foundation
 import Accelerate
-import Synchronization
 
 /// One ranked chord hypothesis (ML score before / after priors).
 struct ChordScore: Sendable {

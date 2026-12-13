@@ -48,6 +48,7 @@ struct SetlistTab: View {
     }
 
     private func startNaming(_ n: Naming) {
+        if case .new = n { guard model.requirePro(.setlists) else { return } }
         if case .rename = n { nameText = model.activeSetlist?.name ?? "" } else { nameText = "" }
         naming = n
     }

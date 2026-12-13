@@ -84,6 +84,8 @@ final class PedalViewModel: ObservableObject {
         didSet { if au.setupTab != setupTab.rawValue { au.setupTab = setupTab.rawValue } }
     }
     @Published var mixGains: [Double] = Array(repeating: 1, count: Drum.count)
+    /// The current song keeps its kits, levels and feel ("Remember for this song", `SongSettingsStore`).
+    @Published var songPinned = false
     /// `ParamAddress.ownOutputs`: the channels on their own output.
     @Published var ownOutputs = 0
     /// False for the Music Effect (one stereo output): no own outputs.
@@ -114,6 +116,9 @@ final class PedalViewModel: ObservableObject {
 
     private var observerToken: AUParameterObserverToken?
     private var tapTimes: [Date] = []
+    /// PedalBeat Pro (`ProStore`, docs/app-store.md): its changes redraw what depends on it.
+    let pro = ProStore()
+    private var proChanges: AnyCancellable?
 
     init(audioUnit: PedalBeatAudioUnit) {
         au = audioUnit
@@ -126,10 +131,21 @@ final class PedalViewModel: ObservableObject {
         au.kits.onChange = { [weak self] in Task { @MainActor in self?.reloadKits() } }
         pullViewState()
         au.onViewStateChange = { [weak self] in Task { @MainActor in self?.pullViewState() } }
+        // A song's settings applied (picked here, or by the pedal, MIDI, a setlist step): show them.
+        au.onSongSettingsApplied = { [weak self] in Task { @MainActor in self?.pullSongSettings() } }
         observerToken = au.parameterTree?.token(byAddingParameterObserver: { [weak self] _, _ in
             Task { @MainActor in self?.pullParameters() }
         })
         loadMix(forKey: currentSong?.key)
+        proChanges = pro.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// A Pro feature is open (bought, in the trial, or the Mac build); else the Pro sheet explains it.
+    func requirePro(_ feature: ProFeature) -> Bool {
+        if pro.isPro { return true }
+        pro.message = nil
+        pro.prompt = feature
+        return false
     }
 
     deinit {
@@ -249,6 +265,7 @@ final class PedalViewModel: ObservableObject {
     }
 
     func newSetlist(named name: String) {
+        guard requirePro(.setlists) else { return }
         let list = Setlist(name: Self.cleanName(name, fallback: "Setlist \(setlists.count + 1)"))
         au.setlists.update { $0.append(list) }
         au.activeSetlistID = list.id
@@ -271,11 +288,13 @@ final class PedalViewModel: ObservableObject {
 
     /// Adds what plays now (the selected beat, or the Songs-tab song with its tempo) at the end.
     func addCurrentToSetlist() {
+        guard requirePro(.setlists) else { return }
         guard let e = currentSetlistEntry else { return }
         addToSetlist(e)
     }
 
     func addToSetlist(_ e: SetlistEntry) {
+        guard requirePro(.setlists) else { return }
         guard let id = activeSetlistID else { return }
         changeSetlist(id) { $0.entries.append(e) }
     }
@@ -801,6 +820,7 @@ final class PedalViewModel: ObservableObject {
     var canEditKit: Bool { currentKit?.manifest.isDrumKit == true }
 
     func editKit() {
+        guard requirePro(.kitEditor) else { return }
         guard let k = currentKit, k.manifest.isDrumKit else {
             importMessage = "Pick a sampled drum kit first: the editor starts from it."
             return
@@ -842,14 +862,21 @@ final class PedalViewModel: ObservableObject {
                          voices: Drum.allCases.filter { voices.contains($0) }, hasBass: song.hasBass)
     }
 
+    /// A song's Sounds (kept in `SongSettingsStore`; the plug-in applies them on every song change).
     func loadMix(forKey key: String?) {
         guard let key, !key.isEmpty else {
             mixGains = Array(repeating: 1, count: Drum.count)
             engine.resetMixGains()
             return
         }
-        if let saved = UserDefaults.standard.array(forKey: mixDefaultsKey(key)) as? [Double],
-           saved.count == Drum.count {
+        let store = au.songSettings
+        // Sounds kept in this device's settings before 12.12.2026 move to the store (shared, exported).
+        if store.sounds(key) == nil, let old = UserDefaults.standard.array(forKey: mixDefaultsKey(key)) as? [Double],
+           old.count == Drum.count {
+            store.setSounds(key, old)
+            UserDefaults.standard.removeObject(forKey: mixDefaultsKey(key))
+        }
+        if let saved = store.sounds(key), saved.count == Drum.count {
             mixGains = saved
             for d in Drum.allCases { engine.setMixGain(drum: d, Float(saved[d.rawValue])) }
         } else {
@@ -862,21 +889,37 @@ final class PedalViewModel: ObservableObject {
         let g = min(max(gain, 0), 2)
         mixGains[drum.rawValue] = g
         engine.setMixGain(drum: drum, Float(g))
-        if let key = songMixer?.key ?? currentSong?.key {
-            UserDefaults.standard.set(mixGains, forKey: mixDefaultsKey(key))
-        }
+        if let key = songMixer?.key ?? currentSong?.key { au.songSettings.setSounds(key, mixGains) }
     }
 
     func resetMixGains() {
         mixGains = Array(repeating: 1, count: Drum.count)
         engine.resetMixGains()
-        if let key = songMixer?.key ?? currentSong?.key {
-            UserDefaults.standard.removeObject(forKey: mixDefaultsKey(key))
-        }
+        if let key = songMixer?.key ?? currentSong?.key { au.songSettings.setSounds(key, nil) }
     }
 
     private func mixDefaultsKey(_ songKey: String) -> String {
         "pedalbeat.songMix.\(songKey)"
+    }
+
+    // MARK: Remember for this song
+
+    /// Pins the current song with what is set now (its kits, levels and feel come back whenever it is selected),
+    /// or takes the pin off (the general settings again).
+    func pinSong(_ on: Bool) {
+        if on { guard requirePro(.pin) else { return } }   // taking a pin off is always possible
+        au.pinCurrentSong(on)
+        pullSongSettings()
+    }
+
+    /// After a song's settings were applied: the kits, levels, pin and Sounds as they are now.
+    func pullSongSettings() {
+        pullParameters()
+        reloadKits()
+        songPinned = au.currentSongPinned
+        if let key = currentSong?.key, mixGains != (au.songSettings.sounds(key) ?? Array(repeating: 1, count: Drum.count)) {
+            loadMix(forKey: key)
+        }
     }
 
     /// Kit indices shift when kits are added or removed; keep the current one selected.
@@ -1069,17 +1112,18 @@ final class PedalViewModel: ObservableObject {
             if !kits.isEmpty { importKits(kits, selectLast: false) }
             if kits.isEmpty || PedalViewModel.hasSongFiles(in: f) { songFolders.append(f) }
         }
-        if !songFolders.isEmpty { importFolders(songFolders) }
+        if !songFolders.isEmpty, requirePro(.importMIDI) { importFolders(songFolders) }
         let urls = urls.filter { !folders.contains($0) }
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
         let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
         if !packURLs.isEmpty { importSongPacks(packURLs) }
         let exports = urls.filter { $0.pathExtension.lowercased() == ExportArchive.fileExtension }
-        if !exports.isEmpty { importExports(exports) }
+        if !exports.isEmpty, requirePro(.export) { importExports(exports) }
         let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
         if !kitURLs.isEmpty { importKits(kitURLs) }
+        guard !midi.isEmpty, requirePro(.importMIDI) else { return }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }
-        else if midi.count > 1 { askMode(midi) }
+        else { askMode(midi) }
     }
 
     // MARK: Song editor

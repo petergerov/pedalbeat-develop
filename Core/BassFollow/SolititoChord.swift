@@ -1,7 +1,6 @@
 import Foundation
 import Accelerate
 import AVFAudio
-import Synchronization
 
 /// One Solitito prediction as probabilities (pitch presence, root, major/minor, no-chord).
 struct SolititoFrame {

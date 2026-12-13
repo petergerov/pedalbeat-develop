@@ -1,6 +1,5 @@
 import Foundation
 import AVFAudio
-import Synchronization
 
 /// Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`): polyphonic note
 /// transcription as Bass Follow's front end. Instead of chroma from filter banks (which takes a string's

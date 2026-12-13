@@ -487,6 +487,47 @@ do {
         } else { check(false, "edited song for export") }
     } catch { check(false, "export threw \(error)") }
 
+    // Song settings ("Remember for this song", Sounds): saved, read back, exported and merged.
+    do {
+        let url = tmpLib.deletingLastPathComponent().appendingPathComponent("song-settings-test.json")
+        try? FileManager.default.removeItem(at: url)
+        let store = SongSettingsStore(url: url)
+        var s = SongSettings()
+        s.kitID = "pedalbeat.studio-acoustic"; s.bassKitIndex = 2; s.percKit = "drum"
+        s.values = ["swing": 33, "drumsVolume": 0.8]
+        store.setPinned("song/a", s)
+        store.setSounds("song/a", [Double](repeating: 0.5, count: Drum.count))
+        store.setSounds("song/b", [Double](repeating: 1, count: Drum.count))   // as the song is: not kept
+        check(store.isPinned("song/a") && !store.isPinned("song/b") && store.sounds("song/b") == nil, "song settings kept")
+        Thread.sleep(forTimeInterval: 0.8)   // the delayed write
+        let again = SongSettingsStore(url: url)
+        check(again.pinned("song/a") == s && again.sounds("song/a")?.first == 0.5, "song settings read back")
+        let out = again.export(keys: ["song/a", "song/c"])
+        let other = SongSettingsStore(url: nil)
+        other.merge(pinned: out.pinned, sounds: out.sounds)
+        check(other.pinned("song/a") == s && other.export(keys: nil).pinned.count == 1, "song settings exported and merged")
+        again.setPinned("song/a", nil)
+        check(!again.isPinned("song/a"), "pin taken off")
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // PedalBeat Pro: no trial until it is started (a free purchase, kept with the Apple Account), then 7 days; after
+    // them only the purchase opens Pro (the Mac outside the App Store: always).
+    if let d = UserDefaults(suiteName: "pedalbeat.rendertest.pro") {
+        d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")
+        let pro = ProAccess(defaults: d)
+        let now = Date()
+        check(!pro.trialUsed && !pro.inTrial(now: now) && pro.isPro(now: now) == ProAccess.alwaysPro, "no trial before it is started")
+        pro.trialStart = now
+        check(pro.trialDaysLeft(now: now) == ProAccess.trialDays && pro.isPro(now: now), "trial starts at \(ProAccess.trialDays) days")
+        check(pro.trialDaysLeft(now: now.addingTimeInterval(6.5 * 86_400)) == 1, "last trial day")
+        let after = now.addingTimeInterval(7.01 * 86_400)
+        check(!pro.inTrial(now: after) && pro.trialUsed && pro.isPro(now: after) == ProAccess.alwaysPro, "trial over: Pro only when bought")
+        pro.purchased = true
+        check(pro.isPro(now: after), "bought: Pro for good")
+        d.removePersistentDomain(forName: "pedalbeat.rendertest.pro")
+    }
+
     // Removing a whole group.
     library.hide(genre: "Test Pack › Big")
     check(!library.visibleSongs.contains { $0.genre == "Test Pack › Big" }, "group removed")

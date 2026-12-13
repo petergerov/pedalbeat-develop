@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// A chord for bass follow: pitch-class root (0 = C … 11 = B) and major/minor.
 public struct LiveChord: Equatable, Sendable {
