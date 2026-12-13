@@ -1,5 +1,8 @@
 # PedalBeat in the App Store
 
+What to fill in App Store Connect, step by step: [`APP_STORE_SUBMISSION.md`](../APP_STORE_SUBMISSION.md). This file:
+the plan, the sales model and its reasons.
+
 Plan (12.12.2026): iPhone and iPad first; the same app also downloads and runs on Apple Silicon Macs ("Designed
 for iPad", on by default in App Store Connect › Pricing and Availability). The Mac outside the store keeps the
 Developer ID installers (GitHub releases of `petergerov/pedalbeat`, free edition only).
