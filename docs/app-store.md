@@ -97,7 +97,7 @@ Limits: name 30, subtitle 30, promotional text 170, keywords 100, description 40
 > Free to play, also as a plug-in, with Bass Follow (beta). PedalBeat Pro (one purchase, no subscription) adds your
 > own MIDI songs, setlists, the Kit Editor, export and per-song settings; try Pro free for 7 days.
 
-**What's new** (1.1): first App Store release.
+**What's new** (1.0.0): first App Store release.
 
 **Category**: Music. **Age rating**: 4+ (no objectionable content). **Copyright**: 2026 Petar Gerov.
 

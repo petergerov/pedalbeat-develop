@@ -7,16 +7,16 @@ Platforms: **iPhone and iPad** (iOS / iPadOS 17 or later). The same app runs on 
 ("Designed for iPad", Pricing and Availability › *iPhone and iPad Apps on Apple Silicon Macs*: leave it **on**). The
 Mac outside the store keeps the Developer ID installers (GitHub releases of `petergerov/pedalbeat`, free edition).
 
-## Shipping the first release (1.1)
+## Shipping the first release (1.0.0)
 
-1. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (1.1 (3) is the first App Store build);
-   `MARKETING_VERSION` stays 1.1. A new `MARKETING_VERSION` also raises the Audio Unit's `version` in `project.yml`
-   (`major << 16 | minor << 8 | patch`, 1.1.0 = 65792): hosts re-scan the plug-in only when it grows.
+1. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (1.0.0 (3) is the first App Store build);
+   `MARKETING_VERSION` stays 1.0.0. A new `MARKETING_VERSION` also raises the Audio Unit's `version` in `project.yml`
+   (`major << 16 | minor << 8 | patch`, 1.0.0 = 65536): hosts re-scan the plug-in when it changes.
 2. `./Tools/archive-ios-appstore.sh` — archives with `PEDALBEAT_FREE=YES` from an empty build folder and checks it
    (no song pack, only CC0 / CC BY kits, both privacy manifests, ONNX Runtime's license). It stops on any finding.
 3. `UPLOAD=1 ./Tools/archive-ios-appstore.sh` — uploads it (the app record must exist).
 4. In App Store Connect: wait for the build (processing ~15 min), TestFlight it on an iPhone, an iPad **and an Apple
-   silicon Mac** (TestFlight for Mac installs the iPad app), then attach it to version 1.1.
+   silicon Mac** (TestFlight for Mac installs the iPad app), then attach it to version 1.0.0.
 5. Attach both in-app purchases to the version (below), fill everything in this file, **Add for Review**.
 
 ## Identity
@@ -107,7 +107,7 @@ even after deleting: type them exactly.
 
 ### Step 4 — Attach both IAPs to the app version (do not submit IAPs alone)
 
-The first IAPs must go to review **with** an app version: version 1.1 › *In-App Purchases and Subscriptions* › **+**
+The first IAPs must go to review **with** an app version: version 1.0.0 › *In-App Purchases and Subscriptions* › **+**
 › select both › Done. They then show “Waiting for Review” with the version.
 
 #### Promotional image — leave it EMPTY
@@ -242,7 +242,7 @@ German (94): `drumcomputer,begleitung,schlagzeug,beat,gitarre,bass,pedal,looper,
 
 Don't repeat words from the name or subtitle (they count already); no competitor names.
 
-## What’s New (version 1.1)
+## What’s New (version 1.0.0)
 
 > First App Store release.
 
@@ -366,7 +366,7 @@ credits name the sample libraries, as their licenses ask.
 
 - [ ] App Store Connect API key or work by hand; app record `com.pedalbeat.app`, SKU `pedalbeat-ios`
 - [ ] Paid Apps agreement, banking, tax; Small Business Program
-- [ ] Both IAPs created, priced, localized, review screenshots, attached to 1.1
+- [ ] Both IAPs created, priced, localized, review screenshots, attached to 1.0.0
 - [x] Support page has a contact (FAQ › Feedback and help, pedalbeat@gerov.com; in the app: Feedback)
 - [x] Privacy policy mentions purchases, feedback mails and iPhone (13.12.2026)
 - [ ] Song index replaced (`docs/rights.md`) — before charging money
