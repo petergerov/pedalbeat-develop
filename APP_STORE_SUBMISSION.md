@@ -10,7 +10,8 @@ Mac outside the store keeps the Developer ID installers (GitHub releases of `pet
 ## Shipping the first release (1.1)
 
 1. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (1.1 (3) is the first App Store build);
-   `MARKETING_VERSION` stays 1.1.
+   `MARKETING_VERSION` stays 1.1. A new `MARKETING_VERSION` also raises the Audio Unit's `version` in `project.yml`
+   (`major << 16 | minor << 8 | patch`, 1.1.0 = 65792): hosts re-scan the plug-in only when it grows.
 2. `./Tools/archive-ios-appstore.sh` — archives with `PEDALBEAT_FREE=YES` from an empty build folder and checks it
    (no song pack, only CC0 / CC BY kits, both privacy manifests, ONNX Runtime's license). It stops on any finding.
 3. `UPLOAD=1 ./Tools/archive-ios-appstore.sh` — uploads it (the app record must exist).
@@ -249,7 +250,7 @@ Don't repeat words from the name or subtitle (they count already); no competitor
 
 | Field | URL |
 |---|---|
-| Support URL | `https://petergerov.github.io/pedalbeat/faq.html` — **needs a contact** (Apple asks for a way to reach you): add one to the FAQ before submitting |
+| Support URL | `https://petergerov.github.io/pedalbeat/faq.html` — contact: “Feedback and help” (pedalbeat@gerov.com) and Contact in the footer |
 | Marketing URL | `https://petergerov.github.io/pedalbeat/` |
 | Privacy Policy URL | `https://petergerov.github.io/pedalbeat/privacy.html` |
 
@@ -275,6 +276,9 @@ Don't repeat words from the name or subtitle (they count already); no competitor
 > and the price of Pro before it starts. Restore Purchases is in Settings › PedalBeat Pro.
 >
 > Import (Pro): the Import button takes the user's own MIDI files; a whole song in one file becomes a PedalBeat song.
+>
+> Feedback: the app's bottom bar › Feedback opens a mail to pedalbeat@gerov.com (Mail's compose sheet, or the
+> address to copy when no mail account is set up); in a host, Settings › Feedback shows the address.
 
 - Attachment: none (optional: a short screen recording of the pedal, `docs/images/web/import-demo.mp4`).
 
@@ -293,6 +297,11 @@ Why that is true: no account, no analytics, no ads, no tracking, no crash report
 by Apple. Optional network use: kit downloads from GitHub (a plain download), setlists in the user's own iCloud
 (key-value storage). Microphone / input audio is analysed on the device and never stored or sent.
 
+Feedback mails don't change that: the user writes them in their own mail app, optionally, now and then, sees the
+added details (version, device model, system, Free / Pro) and sends them to answer a question — Apple's optional
+disclosure covers that (not tracking, not advertising, infrequent, optional, not the app's main function, the user
+clearly provides it). The privacy policy says what a mail gives us (“When you write to us”).
+
 The privacy manifests agree (`App/PrivacyInfo.xcprivacy`, `Extension/PrivacyInfo.xcprivacy`): no tracking, no collected
 data types; required-reason APIs: UserDefaults (CA92.1, and 1C8F.1 for the app group), file timestamp (C617.1),
 system boot time (35F9.1).
@@ -308,26 +317,28 @@ downloads and iCloud, which is exempt. No documentation to upload.
 
 ## Screenshots (required)
 
-From the App Store build (`PEDALBEAT_FREE=YES` in the simulator), so no MIDI Songs or bb content shows. Up to 10 per
-size; the first three matter most.
+Ready in **`marketing/app-store-screenshots/`** (`iphone/`, `ipad/`), made by `./Tools/appstore-screenshots.sh` from
+the App Store content (`PEDALBEAT_FREE=YES`: no MIDI Songs, no bb content), with Apple's status bar (9:41, full
+battery). Run it again after UI changes; it builds, installs fresh and shoots both devices.
 
-| Device | Size (portrait) | Simulator |
+| Device | Size (portrait) | Simulator | Upload under |
+|---|---|---|---|
+| iPhone 6.9" | 1320 × 2868 | iPhone 17 Pro Max | iPhone › 6.9" Display |
+| iPad 13" | 2064 × 2752 | iPad Pro 13-inch (M5) | iPad › 13" Display |
+
+Order (upload in this order; the first three show in search):
+
+| # | File | What it shows |
 |---|---|---|
-| iPhone 6.9" | 1320 × 2868 | iPhone 17 Pro Max |
-| iPad 13" | 2064 × 2752 | iPad Pro 13-inch (M5) |
+| 1 | `01-play.png` | A song playing: the pedal's parts, the song's form (Verse / Chorus), the transport |
+| 2 | `02-live.png` | Live view: the big pedal for the stage |
+| 3 | `03-import.png` | Your own MIDI song cut into its pieces (Edit Song, "Open Road", a demo song written for PedalBeat) |
+| 4 | `04-bass.png` | Bass: the song's bass line, the bass sound, Follows my guitar (beta) |
+| 5 | `05-levels.png` | Drums, bass and percussion levels under the speaker |
+| 6 | `06-kit-editor.png` | Kit Editor |
+| 7 | `07-mixer.png` | The app's Audio Mixer with reverb and delay |
 
-Order:
-1. Setup with a song playing (the pedal, parts, the song form Verse / Chorus).
-2. Live view: big buttons on stage.
-3. Your own MIDI song: the import message and Edit Song with what PedalBeat made ("Open Road",
-   `Tools/web-demo/make-demo-song.py`).
-4. Bass Follow (beta): the Bass tab.
-5. Kit Editor.
-6. Setlist.
-7. Audio Mixer (app).
-
-Screenshot hooks: `PEDALBEAT_SHOW=live|bass|play|levels`, `PEDALBEAT_DEMO=<MIDI>` with `PEDALBEAT_SHOW=edit|play`,
-`PEDALBEAT_SONG=<title>`, `PEDALBEAT_OPEN_KIT_EDITOR=1`, `PEDALBEAT_TEST_PRO=trial` (Pro open for the Pro screens).
+Smaller iPhones and iPads use these (App Store Connect scales them). The Mac (Designed for iPad) shows the iPad ones.
 
 ## Privacy policy (host this at your Privacy Policy URL)
 
@@ -356,12 +367,12 @@ credits name the sample libraries, as their licenses ask.
 - [ ] App Store Connect API key or work by hand; app record `com.pedalbeat.app`, SKU `pedalbeat-ios`
 - [ ] Paid Apps agreement, banking, tax; Small Business Program
 - [ ] Both IAPs created, priced, localized, review screenshots, attached to 1.1
-- [ ] Support page has a contact
-- [ ] Privacy policy mentions purchases and iPhone (done 13.12.2026, published with the website)
+- [x] Support page has a contact (FAQ › Feedback and help, pedalbeat@gerov.com; in the app: Feedback)
+- [x] Privacy policy mentions purchases, feedback mails and iPhone (13.12.2026)
 - [ ] Song index replaced (`docs/rights.md`) — before charging money
 - [ ] Build uploaded (`UPLOAD=1 ./Tools/archive-ios-appstore.sh`), TestFlight on iPhone, iPad and an Apple silicon Mac
 - [ ] Sandbox: trial, reinstall, purchase, restore, plug-in agrees
-- [ ] Screenshots iPhone 6.9" and iPad 13"
+- [x] Screenshots iPhone 6.9" and iPad 13" (`marketing/app-store-screenshots/`)
 - [ ] Description, keywords, promotional text, URLs, age rating, App Privacy, Content Rights
 - [ ] Review notes pasted
 - [ ] Add for Review

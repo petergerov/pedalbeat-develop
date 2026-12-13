@@ -98,7 +98,9 @@ struct MainView: View {
                 } else if model.liveView {
                     LiveView(model: model, compact: compact, showHelp: $showHelp)
                 } else if compact {
+                    // Never wider than the screen (an iPhone): a row that can't shrink must not push the panel past it.
                     SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true })
+                        .frame(width: max(0, geo.size.width - 24))
                 } else {
                     HStack(spacing: 12) {
                         if !browserHidden {
@@ -173,7 +175,11 @@ struct MainView: View {
                 model.select(song)
             }
             if show.contains("live") { model.liveView = true }
-            if show.contains("bass") { model.set(.bassOn, 1); model.set(.bassFollow, 1); model.pullParameters(); model.setupTab = .bass }
+            if show.contains("bass") {
+                // nofollow: the bass section without Bass Follow (no input check), e.g. for store screenshots.
+                model.set(.bassOn, 1); model.set(.bassFollow, show.contains("nofollow") ? 0 : 1)
+                model.pullParameters(); model.setupTab = .bass
+            }
             if show.contains("play") { model.engine.send(.start) }
         }
         .task {
@@ -978,6 +984,15 @@ struct SetupTopBar: View {
     var browserHidden: Binding<Bool>? = nil
 
     var body: some View {
+        // Live and Audio Mixer with their names where the row has room, as icons on an iPhone: the row must never
+        // be wider than the screen (it widened the whole panel past the edge).
+        ViewThatFits(in: .horizontal) {
+            row(labels: true)
+            row(labels: false)
+        }
+    }
+
+    private func row(labels: Bool) -> some View {
         HStack(spacing: 8) {
             if let browserHidden {
                 Button { browserHidden.wrappedValue.toggle() } label: { Image(systemName: "sidebar.left") }
@@ -985,20 +1000,20 @@ struct SetupTopBar: View {
                     .help(browserHidden.wrappedValue ? "Show the beats and songs" : "Hide the beats and songs")
                     .accessibilityLabel(browserHidden.wrappedValue ? "Show the beats and songs" : "Hide the beats and songs")
             }
-            Button { model.liveView = true } label: { Label("Live", systemImage: "music.mic") }
+            Button { model.liveView = true } label: { TopLabel("Live", "music.mic", text: labels).fixedSize() }
                 .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("The stage view: song, parts, pedal and tempo, large. Kept with the project.")
+                .accessibilityLabel("Live")
             if model.hostHasMixer {
                 // The app's mixer: the guitar and vocal inputs, plugins and sends of the whole rig.
                 Button { model.openAudioMixer() } label: {
-                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
-                        .fixedSize()
+                    TopLabel("Audio Mixer", "slider.horizontal.below.square.and.square.filled", text: labels).fixedSize()
                 }
                 .buttonStyle(PanelButtonStyle(large: true, emphasis: true))
                 .help("The app's audio mixer: plugins, sends, inputs for guitar and vocals")
                 .accessibilityLabel("Audio Mixer")
             }
-            Spacer()
+            Spacer(minLength: 4)
             MasterVolume(model: model)
             SettingsButtons(model: model, showHelp: $showHelp)
         }

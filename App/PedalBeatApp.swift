@@ -72,6 +72,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Drums, Percussion, Bass and your audio inputs, with plugins, Reverb and Delay")
+                FeedbackButton()
             }
             .font(.caption)
             .foregroundStyle(.secondary)

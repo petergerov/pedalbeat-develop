@@ -67,7 +67,7 @@ targetTemplates:
                 type: aumu
                 subtype: pdbt
                 # Bump on bus / channel-capability changes so Logic re-validates the AU.
-                version: 65541
+                version: 65792   # 1.1.0 (major << 16 | minor << 8 | patch): raise with MARKETING_VERSION
                 sandboxSafe: true
                 factoryFunction: $(PRODUCT_MODULE_NAME).AudioUnitViewController
                 tags:
@@ -79,7 +79,7 @@ targetTemplates:
                 manufacturer: PdBt
                 type: aumf
                 subtype: pdbf
-                version: 65541
+                version: 65792   # 1.1.0 (major << 16 | minor << 8 | patch): raise with MARKETING_VERSION
                 sandboxSafe: true
                 factoryFunction: $(PRODUCT_MODULE_NAME).AudioUnitViewController
                 tags:
@@ -120,6 +120,9 @@ targets:
         excludes:
           - "Info-*.plist"
           - "*.entitlements"
+      # Feedback in the bottom bar (the mail's details name the edition).
+      - path: Core/Feedback.swift
+      - path: Core/ProAccess.swift
     dependencies:
       - target: PedalBeatAU-macOS
         embed: true
