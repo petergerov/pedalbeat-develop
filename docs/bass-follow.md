@@ -145,8 +145,9 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 
 ## 6. UI (bass section, Bass Follow on)
 
-- **Predict** (the model is fixed: Basic Pitch). The Follow Timing choice (Every Beat / Strong Beats / Bar:
-  when a heard chord may take over) is no longer shown: Strong Beats, AU parameter "Follow Timing" only.
+- **Predict** (the model is fixed: Basic Pitch).
+- **Bass changes** (Advanced, AU parameter "Bass Changes"): Instantly (default, 7.8) / On the beat / On beats 1 and 3 /
+  On the bar: when a heard chord takes over.
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
 - **Root**: Auto / C … B / Learn; the song's key next to it.
@@ -316,13 +317,65 @@ A first version applied the part rules without the pedal and on single silent be
 71.6 % (the drums stay in part 1 there while the song moves on, and a rest in the playing pulled the bass back).
 Hence: the part rules only once the pedal started a part in the song; the drums' clock after a whole bar.
 
+### 7.8 Speed: Instant (13.12.2026)
+
+Goal: the bass takes a chord the moment it is played, also with Predict and Chord Check off. Where the time went
+(Basic Pitch, Predict off, 120 BPM): the model reports every ~0.1 s on frames ~60 ms before the window's end
+(≈ 0.15 s); the detector held a new chord for 2 runs at a strum (3 without one); the follower confirmed it **again**
+(2 runs, 1 for the song's chords); then it waited for beat 1 or 3 (Strong Beats: up to a bar at worst); and a bass
+note already sounding kept the old chord to its end.
+
+What changed:
+- **Instant** (`ChordCommitGrid.instant`, the new default; Bass Follow › Advanced › "Bass changes"): a chord that comes
+  clearly changes the bass the moment it is sure, between beats, and the bass note still sounding moves to it
+  (`Sequencer.retuneSoundingBass`: the rest of the note on the new pitch, the sampled bass may slide into it; the old
+  MIDI note ends). Clearly: a clear strum (below), the chord the chart has now or next (the prediction runs in the
+  background with Predict off too), MIDI. Any other chord waits for the next beat, where a slip of the detector has
+  often been corrected already.
+- **The follower's second confirmation is gone** for Basic Pitch (`BassFollow.frameConfirm` 2 → 1): the detector has
+  confirmed the chord over its own runs already.
+- **A clear change at a strum locks on the first run** (`BasicPitchTuning.fastConfidence` 0.6): at a harmonic onset,
+  when the new chord is well ahead (confidence ≥ 0.6, `applyPriors`).
+- The AU parameter is now `bassChanges` ("Bass Changes", was `chordCommitGrid` / "Follow Timing", Strong Beats and not
+  shown): projects saved before take Instant instead of the value they kept without anyone choosing it.
+
+`SongFollowEval --config=nopredict` (as the plug-in with Predict off) and `--config=full` (Predict on); 24 songs
+(`--songs=24`, about 50 min each way); "arr": the song's arrangement with its melody on one guitar, "strum": only the
+chart's chords strummed (`--strum`). Latency: median from the change to the bass taking the chord / to a bass note
+of it sounding ("heard", counts retuned notes):
+
+| Predict off | Guitar | Right | Wrong/min | Taken | Heard |
+|---|---|---:|---:|---:|---:|
+| Before (Strong Beats, 2 + 2 confirmations) | strum | 55.0 % | 0.23 | 0.85 s | 0.90 s |
+| Every Beat, follower 1 | strum | 73.3 % | 0.00 | 0.47 s | 0.65 s |
+| Instant (all chords), follower 1 | strum | 82.7 % | 0.00 | 0.34 s | 0.36 s |
+| **Instant (clear at once) + clear strum on the first run** | strum | **88.3 %** | **0.00** | **0.16 s** | **0.20 s** |
+| Before | arr | 40.6 % | 1.36 | 0.91 s | 0.92 s |
+| Instant (all chords), follower 1 | arr | 59.6 % | 2.50 | 0.37 s | 0.46 s |
+| **Instant (clear at once) + clear strum on the first run** | arr | **64.1 %** | 4.32 | **0.34 s** | **0.44 s** |
+
+| Predict on | Guitar | Right | Wrong/min | Heard |
+|---|---|---:|---:|---:|
+| Before | strum | 93.4 % | 1.12 | 0.37 s |
+| **Now** | strum | **95.0 %** | **1.01** | **0.30 s** |
+| Before | arr | 79.4 % | 2.26 | 0.44 s |
+| **Now** | arr | **80.8 %** | 4.77 | **0.35 s** |
+
+The price: with a melody in the playing, about two more wrong changes a minute (a melody note at a strum taken for a
+new chord). Players of single notes or riffs set "Bass changes" to "On the beat" (steadier: the detector's slips are
+mostly gone by the next beat). Tried and left out (same 24 songs): every strum on the first run (strum 0.17 s, arr
+9.1 wrong/min); the follower's own grid kept but 2 runs without a strum (arr 6.0/min); confidence 0.5 (7.7/min) or 0.7
+(0.34 s, no faster than Instant alone); the new root also the loudest bass note (no change: it always was); a larger
+note change at the strum (novelty ≥ 0.7: no longer fast for real changes either); Basic Pitch every 0.05 s (0.03 s
+faster for twice the CPU); the frames 2 before the window's end (less right, not faster).
+
 ## 8. Tools
 
 | Tool | Purpose |
 |---|---|
 | `Tools/ChordEval` | recognition on labeled recordings: single file or `--batch=list.txt`; models inline (reproducible); `--bp=…` Basic Pitch tuning, `--prior-only`, `--shift`, `--profile` |
 | `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
-| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time); also scores the song map's section kind |
+| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full/nopredict`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time), `--strum` (only the chart's chords), speed (7.8): `--grid=0…3`, `--fconfirm=`, `--dconfirm=`, `--lag=`, `--avg=`, `--hop=`, `--novelty=`, `--fastconf=`, `--instantall`, `--latfile=` (every change's latency); also scores the song map's section kind and the "heard" latency |
 | `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
 | `Tools/laneextract` (`songpack`) | produces `chords`, `bassChords` (on the key's root), part `chords`, `form` (old way, `USE_LANEEXTRACT=1`) |
 
@@ -334,6 +387,8 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 - Basic Pitch instead of our own chroma models: much better on real guitar, independent of our training
   data. AudioKit Tonic not added (it only names a given set of notes, it does not listen).
 - Prior multiplicative and soft, strength by fit: it does no harm with a wrong profile.
+- Instant over the beat grid (7.8): the bass the moment a chord is clear, a sounding note moved to it; unclear chords
+  still wait for a beat, which filters the detector's slips.
 - Prediction: offsets only in whole bars, lag tolerated; only active after confirmed changes; only when
   all nearly as good readings agree; once sure, the position stays.
 - Simple line in the genre's style (not always rock), so factory beats sound as before.

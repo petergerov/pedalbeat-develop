@@ -34,6 +34,9 @@ final class BassFollow: @unchecked Sendable {
     /// Extra confirmations a heard chord needs while the prediction has a chart but is not sure yet
     /// (tuned with Tools/SongFollowEval).
     nonisolated(unsafe) static var unsureExtraConfirm = 0
+    /// Confirmations a heard chord needs in the follower when a model front end (Basic Pitch, Solitito) reports it:
+    /// the detector has already confirmed it over its own runs (tuned with Tools/SongFollowEval).
+    nonisolated(unsafe) static var frameConfirm = 1
     /// The songs (their forms); set by the engine, which owns both (no reference counting on the audio thread).
     unowned(unsafe) var store: SongStore?
     private var predSong = -1, predPart = -1
@@ -76,7 +79,7 @@ final class BassFollow: @unchecked Sendable {
         set { detector.chordTimbre = newValue }
     }
 
-    /// When pending chords may become the sounding bass harmony (default: strong beats).
+    /// When pending chords may become the sounding bass harmony (default: Instant).
     var commitGrid: ChordCommitGrid {
         get { follower.commitGrid }
         set { follower.commitGrid = newValue }
@@ -163,7 +166,7 @@ final class BassFollow: @unchecked Sendable {
         // Solitito reports ~once per 0.1 s; chroma path ~once per 23 ms hop. With the song's chord
         // profile, a chord the song plays a lot needs one confirmation less (and may change on any
         // beat under Strong Beats), one the song never plays one more.
-        var confirm = detector.isFrameModelActive ? 2 : 4
+        var confirm = detector.isFrameModelActive ? Self.frameConfirm : 4
         let weight = detector.songWeight(chord)
         if let w = weight { if w >= 0.25 { confirm -= 1 } else if w < 0.02 { confirm += 1 } }
         // While the prediction is sure of the chart, a chord the chart does not have now needs far more
@@ -178,7 +181,15 @@ final class BassFollow: @unchecked Sendable {
             confirm += Self.unsureExtraConfirm
         }
         follower.slowConfirmCount = max(1, confirm)
-        follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25 && !offChart)
+        // Instant takes a clear change at once: a clear strum, or the chord the chart has now or next.
+        let onChart = Self.matches(chord, expectedNowCode) || Self.matches(chord, expectedNextCode)
+        follower.setLiveChord(chord, inSong: (weight ?? 0) >= 0.25 && !offChart,
+                              clear: detector.lastLockClear || onChart)
+    }
+
+    /// `chord` is the chart's chord `code` (root + 12 × quality: 0 major, 1 minor, 2 either; -1 none).
+    private static func matches(_ chord: LiveChord, _ code: Int) -> Bool {
+        code >= 0 && code % 12 == chord.root && (code / 12 == 2 || (code / 12 == 1) == chord.minor)
     }
 
     /// Chord Check (audio thread): every ≈ 43 ms, whether the chart's current chord and its next one sound. The
@@ -351,6 +362,9 @@ final class BassFollow: @unchecked Sendable {
 
     /// True while chords should be applied on beat lines.
     var followsBeats: Bool { follower.enabled }
+
+    /// Instant (sequencer, audio thread): a chord was applied between beats, once; the notes still sounding move to it.
+    func takeChangeBetweenBeats() -> Bool { follower.takeChangeBetweenBeats() }
 
     /// Applies the pending chord on an allowed beat, or immediately when `force` (playback start).
     func applyOnBeat(beatInBar: Int = 0, beatsPerBar: Int = 4, force: Bool = false) {

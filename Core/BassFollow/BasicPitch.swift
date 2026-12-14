@@ -22,6 +22,8 @@ final class BasicPitchEngine: @unchecked Sendable {
     /// Frames before the window's end that are reported (≈ 70 ms), and how many are averaged.
     nonisolated(unsafe) static var lagFrames = 4
     nonisolated(unsafe) static var averageFrames = 3
+    /// Samples (22.05 kHz) between model runs at least (2205 = 0.1 s); more when the device is slow.
+    nonisolated(unsafe) static var minRunEvery = 2205
 
     private let shared = BasicPitchShared()
     private let inlineWorker: BasicPitchWorker?
@@ -116,9 +118,9 @@ private final class BasicPitchShared: @unchecked Sendable {
 private final class BasicPitchWorker: @unchecked Sendable {
     typealias E = BasicPitchEngine
     private static let chunk = 4096
-    /// Samples (22.05 kHz) between model runs: at least 0.1 s, more when the device is slow, so it uses
-    /// at most `maxDuty` of one core.
-    private static let minRunEvery = 2205
+    /// Samples (22.05 kHz) between model runs: at least `BasicPitchEngine.minRunEvery`, more when the device is
+    /// slow, so it uses at most `maxDuty` of one core.
+    private static var minRunEvery: Int { E.minRunEvery }
     private static let maxDuty = 0.4
 
     private let shared: BasicPitchShared

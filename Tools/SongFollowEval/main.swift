@@ -18,7 +18,14 @@ import AudioToolbox
 //   ./build/songfolloweval --config=full --strum [--program=30]   # only the chart's chords, strummed (no melody)
 //
 // --config: old (chroma guitar model, no song knowledge), bp (Basic Pitch, none), prior (Basic Pitch + the
-// song's chords), full (Basic Pitch + chords + prediction along the song's form).
+// song's chords), full (Basic Pitch + chords + prediction along the song's form), nopredict (as the plug-in with
+// Predict off: the prediction helps the detection, but never changes the bass by itself).
+// Timing (Bass Follow speed): --grid=0…3 (Every Beat, Strong Beats, Bar, Instant), --fconfirm=N (follower
+// confirmations of a model chord), --dconfirm=onset,sustain (detector runs), --lag=frames --avg=frames (Basic Pitch
+// frames reported), --hop=seconds (Basic Pitch run cadence), --novelty=0…2 (how much the notes must change at a
+// strum for a quick change), --fastconf=0…1 (a clear change at a strum locks on the first run; above 1 off), --instantall (Instant
+// takes every chord at once, not only clear ones). "heard" latency: until a bass note of the new chord
+// sounds (not only taken over).
 // Needs Extension/Resources/Content/SongPack.pbcp and ../pedalbeat-data/midi-songs (midi_map.json, midis/).
 // The labels come from the same MIDIs as the audio: this checks recognition and following through real
 // song forms, not real guitar playing. Real guitar: see docs/bass-ahead-real-guitar.md.
@@ -34,7 +41,22 @@ if let m = option("fast").flatMap(Float.init) { ChordPredictor.fastMargin = m }
 if let c = option("cautious").flatMap(Int.init) { BassFollow.unsureExtraConfirm = c }
 if let d = option("decay").flatMap(Float.init) { ChordPredictor.decay = d }
 if let m = option("move").flatMap(Float.init) { ChordPredictor.moveMargin = m }
+if let c = option("fconfirm").flatMap(Int.init) { BassFollow.frameConfirm = c }
+if let d = option("dconfirm")?.split(separator: ",").compactMap({ Int($0) }), d.count == 2 {
+    ChordDetector.basicPitchTuning.confirmOnset = d[0]; ChordDetector.basicPitchTuning.confirmSustain = d[1]
+}
+if let l = option("lag").flatMap(Int.init) { BasicPitchEngine.lagFrames = l }
+if let a = option("avg").flatMap(Int.init) { BasicPitchEngine.averageFrames = a }
+if let h = option("hop").flatMap(Double.init) { BasicPitchEngine.minRunEvery = Int(h * BasicPitchEngine.sampleRate) }
+if let v = option("novelty").flatMap(Float.init) { ChordDetector.basicPitchTuning.novelty = v }
+if let v = option("fastconf").flatMap(Float.init) { ChordDetector.basicPitchTuning.fastConfidence = v }
+if CommandLine.arguments.contains("--instantall") { ChordFollower.instantTakesAll = true }
 let dataDir = URL(fileURLWithPath: "../pedalbeat-data/midi-songs")
+// --latfile=path: every chord change's latency (taken over, heard, the chord's length) appended, one per line.
+let latFile: FileHandle? = option("latfile").flatMap { p in
+    if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil) }
+    let h = FileHandle(forWritingAtPath: p); h?.seekToEndOfFile(); return h
+}
 
 // MARK: - MIDI file
 
@@ -307,6 +329,7 @@ struct FollowResult {
     /// --gaps: seconds scored while the guitar is silent, and how many of them the bass was right.
     var gapRight = 0.0, gapTotal = 0.0
     var name = ""
+    var heardLatencies: [Double] = []
 }
 let wantReport = CommandLine.arguments.contains("--report") || config == "full"
 var sum = FollowResult()
@@ -390,9 +413,10 @@ for (info, midi, formStart) in picked {
     engine.setParameter(.bassFollow, 1)
     engine.setParameter(.chordTimbre, Float(timbre.rawValue))
     engine.setParameter(.followPredict, config == "full" ? 1 : 0)
+    if let g = option("grid").flatMap(Int.init) { engine.setParameter(.chordCommitGrid, Float(g)) }
     // --check=comb: Chord Check on (ChordVerifier), to compare with the detector alone.
     engine.setParameter(.followChordCheck, option("check") == "comb" ? 1 : 0)
-    engine.bassFollow.predictionEnabled = config == "full"
+    engine.bassFollow.predictionEnabled = config == "full" || config == "nopredict"
     let n = 512
     let L = UnsafeMutablePointer<Float>.allocate(capacity: n), R = UnsafeMutablePointer<Float>.allocate(capacity: n)
     let silence = [Float](repeating: 0, count: n)
@@ -415,6 +439,7 @@ for (info, midi, formStart) in picked {
     }
     // The song: its audio into the guitar input, the bass's chord read every block.
     var timeline: [(t: Double, root: Int, minor: Bool)?] = []
+    var noteStarted: [Bool] = []    // a bass note started in this block
     var source: [Int] = []          // 0 heard (prediction unsure), 1 heard (prediction sure), 2 predicted
     var shownKind: [String] = []
     var sureFlags: [Bool] = []
@@ -427,7 +452,9 @@ for (info, midi, formStart) in picked {
             engine.gotoPart(pedal[nextPedal].part)
             nextPedal += 1
         }
+        let notesBefore = engine.sequencer.bassNotesStarted
         audio.withUnsafeBufferPointer { tick($0.baseAddress! + i) }
+        noteStarted.append(engine.sequencer.bassNotesStarted != notesBefore)
         if live {
             let due = Double(i + n) / sr - Date().timeIntervalSince(startedAt)
             if due > 0 { usleep(useconds_t(due * 1e6)) }
@@ -481,6 +508,20 @@ for (info, midi, formStart) in picked {
             k += 1
         }
         r.latencies.append(first ?? (lab.end - lab.start))
+        // Heard: from the first block the right chord is taken over, until a bass note starts while it is.
+        var heard: Double?
+        if let f = first {
+            var k2 = Int((lab.start + f) / dt)
+            while k2 < timeline.count, Double(k2) * dt < lab.end {
+                let c = timeline[k2]
+                let right = c.map { $0.root == lab.root && (lab.quality == .power || $0.minor == (lab.quality == .minor)) } ?? false
+                if right && noteStarted.indices.contains(k2) && noteStarted[k2] { heard = Double(k2) * dt - lab.start; break }
+                k2 += 1
+            }
+        }
+        r.heardLatencies.append(heard ?? (lab.end - lab.start))
+        latFile?.write(Data(String(format: "%.4f %.4f %.4f\n", first ?? (lab.end - lab.start), heard ?? (lab.end - lab.start),
+                                   lab.end - lab.start).utf8))
     }
     r.seconds = Double(audio.count) / sr
     // The song map's section kind against the one played (from 10 s on: it has to hear some first).
@@ -496,8 +537,9 @@ for (info, midi, formStart) in picked {
     }
     let surePct = 100 * r.sure / max(r.scored, 1e-9)
     let mismatchPct = 100 * r.chartMismatch / max(r.scored, 1e-9)
-    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  wrong %4.1f/min  sure %5.1f%%  chart≠ %5.1f%%  section %5.1f%% right, %d changes (%d played)  (%.0f s)", String(info.name.prefix(34)),
+    print(String(format: "%-34@ %5.1f%% right  latency %.2f s  heard %.2f s  wrong %4.1f/min  sure %5.1f%%  chart≠ %5.1f%%  section %5.1f%% right, %d changes (%d played)  (%.0f s)", String(info.name.prefix(34)),
                  100 * r.right / max(r.total, 1e-9), r.latencies.reduce(0, +) / Double(max(r.latencies.count, 1)),
+                 r.heardLatencies.reduce(0, +) / Double(max(r.heardLatencies.count, 1)),
                  Double(r.wrong) / (r.seconds / 60), surePct, mismatchPct,
                  100 * r.kindRight / max(r.kindTotal, 1e-9), r.kindChanges, r.trueKindChanges, r.seconds))
     if r.gapTotal > 0 {
@@ -506,14 +548,18 @@ for (info, midi, formStart) in picked {
     perSong.append(r)
     sum.gapRight += r.gapRight; sum.gapTotal += r.gapTotal
     sum.kindRight += r.kindRight; sum.kindTotal += r.kindTotal; sum.kindChanges += r.kindChanges; sum.trueKindChanges += r.trueKindChanges
-    sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.wrong += r.wrong; sum.seconds += r.seconds
+    sum.right += r.right; sum.total += r.total; sum.latencies += r.latencies; sum.heardLatencies += r.heardLatencies; sum.wrong += r.wrong; sum.seconds += r.seconds
     sum.sure += r.sure; sum.chartMismatch += r.chartMismatch; sum.scored += r.scored
     for j in 0..<3 { sum.wrongBy[j] += r.wrongBy[j] }
 }
-print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%, latency %.2f s, wrong changes %.1f/min, sure %.1f%%, chart≠ %.1f%%",
+print(String(format: "== %@: %d songs, %.1f min: bass on the right chord %.1f%%, latency %.2f s, heard %.2f s, wrong changes %.1f/min, sure %.1f%%, chart≠ %.1f%%",
              config, picked.count, sum.seconds / 60, 100 * sum.right / max(sum.total, 1e-9),
-             sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60),
+             sum.latencies.reduce(0, +) / Double(max(sum.latencies.count, 1)),
+             sum.heardLatencies.reduce(0, +) / Double(max(sum.heardLatencies.count, 1)), Double(sum.wrong) / (sum.seconds / 60),
              100 * sum.sure / max(sum.scored, 1e-9), 100 * sum.chartMismatch / max(sum.scored, 1e-9)))
+func median(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
+print(String(format: "   median latency %.2f s, heard %.2f s (%d chord changes)", median(sum.latencies), median(sum.heardLatencies),
+             sum.latencies.count))
 let perMin = { (x: Int) in Double(x) / (sum.seconds / 60) }
 if sum.gapTotal > 0 {
     print(String(format: "   while the guitar is silent (--gaps): bass right %.1f%% of %.0f s", 100 * sum.gapRight / sum.gapTotal, sum.gapTotal))

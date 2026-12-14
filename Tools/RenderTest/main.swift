@@ -1641,6 +1641,42 @@ do {
     print("Bass kits: \(BassKit.allCases.map(\.name).joined(separator: ", "))")
 } catch { check(false, "bass kit tests threw \(error)") }
 
+// 10b. Bass Follow, Instant: a chord between beats moves the bass note still sounding to it at once.
+do {
+    engine.setParameter(.hostSync, 0)
+    engine.setParameter(.tempo, 120)
+    let long = BassPattern(events: [BassEvent(tick: 0, note: 28, velocity: 110, durationTicks: 1800)], length: 1920)
+    let kick = PatternData(events: [SeqEvent(tick: 0, drum: UInt8(Drum.kick.rawValue), velocity: 80)], length: 1920)
+    let sid = try store.add(SongData(name: "Instant", genre: "Bass Test", tempo: 120, timeSignature: "4/4",
+                                     barTicks: 1920, beatTicks: 480, intro: nil,
+                                     parts: [PartData(main: kick, fill: nil, bass: long)],
+                                     transition: nil, outro: nil))
+    engine.setParameter(.song, Float(sid))
+    engine.setParameter(.bassOn, 1)
+    engine.setParameter(.bassFollow, 1)
+    engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.instant.rawValue))
+    engine.send(.stop)
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    engine.send(.start)
+    // Into the bar's first beat (the E sounds for 1800 ticks ≈ 1.9 s), then an A major chord by MIDI.
+    for _ in 0..<Int(0.15 * sr / Double(frames)) {
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    }
+    let started = engine.sequencer.bassNotesStarted
+    for n: UInt8 in [57, 61, 64] { engine.handleMIDI(0x90, n, 100, offset: 0) }
+    engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+    let outs = (0..<engine.sequencer.bassOutCount).map { engine.sequencer.bassOutEvents[$0] }
+    check(outs.contains { $0.note == 28 && $0.velocity == 0 } && outs.contains { $0.note == 33 && $0.velocity > 0 },
+          "Instant: the sounding E1 moves to A1 mid-beat (bass out \(outs.map { "\($0.note)/\($0.velocity)" }))")
+    check(engine.sequencer.bassNotesStarted == started + 1, "Instant: the retuned note counts as a new one")
+    check(engine.bassFollow.chordName == "A", "Instant: A applied at once, not on the next beat")
+    for n: UInt8 in [57, 61, 64] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    engine.send(.stop)
+    engine.setParameter(.bassFollow, 0)
+    engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.strongBeats.rawValue))
+    print("Bass Follow Instant: a chord between beats retunes the sounding bass note")
+} catch { check(false, "instant tests threw \(error)") }
+
 // 11. Audio Chord Follow: synthetic A major triad → detector → bass transpose.
 do {
     let sr = 48000.0

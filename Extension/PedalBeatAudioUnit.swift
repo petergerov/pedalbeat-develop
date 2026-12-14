@@ -501,7 +501,9 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
             p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count + DrumEngine.maxBassKits - 1), .indexed,
               strings: bassKitNames),
-            p("chordCommitGrid", "Follow Timing", .chordCommitGrid,
+            // "bassChanges" since 13.12.2026 (was "chordCommitGrid", Strong Beats, not shown): projects saved before
+            // take the new default, Instant, instead of the old value they kept without anyone choosing it.
+            p("bassChanges", "Bass Changes", .chordCommitGrid,
               0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
               strings: ChordCommitGrid.allCases.map(\.name)),
             p("followPredict", "Follow Predict", .followPredict, 0, 1, .boolean),
