@@ -23,9 +23,9 @@ enum SetupTab: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: all at once as sections
-/// when they fit (one under the other, or side by side in a wide, low window), else with tabs: the chosen tab's
-/// section first and the other two below it. A narrow window (the song list is a tab there) always uses tabs.
+/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: side by side when the window
+/// is wide enough for the three, else with tabs: the chosen tab's section first and the other two below it. A narrow
+/// window (the song list is a tab there) always uses tabs.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
@@ -50,14 +50,17 @@ struct SetupPanel: View {
             if compact {
                 tabbed(tabs, tab)
             } else {
-                ViewThatFits(in: .vertical) {
-                    SetupSections(model: model)
-                    ViewThatFits(in: [.horizontal, .vertical]) {
-                        SetupColumns(model: model)
+                // Side by side when the three sections fit across, else tabs: by the width alone. (Until 14.12.2026 a
+                // ViewThatFits chose among all sections, columns and tabs; it measured all three again on every change
+                // inside them, a level or a chord, and with Bass Follow on that kept the main thread busy: the app
+                // froze.)
+                GeometryReader { geo in
+                    if geo.size.width >= SetupColumns.minWidth {
+                        ScrollView { SetupColumns(model: model) }
+                    } else {
                         tabbed(tabs, tab)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .padding(12)
@@ -87,27 +90,11 @@ private struct DrumsHeader: View {
     }
 }
 
-/// Enough room: Drums, Bass and Percussion one under the other, no tabs.
-private struct SetupSections: View {
-    @ObservedObject var model: PedalViewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                DrumsHeader()
-                DrumsTab(model: model, compact: false)
-            }
-            Divider()
-            BassSection(bass: model.bass, model: model)
-            Divider()
-            PercussionSection(model: model)
-        }
-    }
-}
-
-/// A wide, low window: the three sections side by side.
+/// A wide window: the three sections side by side.
 private struct SetupColumns: View {
     @ObservedObject var model: PedalViewModel
+    /// The width the three columns need at least (their minimum widths, the dividers and the spacing).
+    static let minWidth: CGFloat = 220 + 300 + 440 + 4 * 12 + 2
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -120,8 +107,9 @@ private struct SetupColumns: View {
             BassSection(bass: model.bass, model: model)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
             Divider()
+            // Its header row (the switches, the kit menu) needs about 440.
             PercussionSection(model: model)
-                .frame(minWidth: 260, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
+                .frame(minWidth: 440, idealWidth: 460, maxWidth: .infinity, alignment: .topLeading)
         }
     }
 }
