@@ -260,7 +260,9 @@ private final class SolititoWorker: @unchecked Sendable {
     }
 
     deinit {
+        #if !PEDALBEAT_NO_ORT
         if let s = session { solitito_ort_destroy(s) }
+        #endif
         if let setup = fftSetup { vDSP_destroy_fftsetup(setup) }
     }
 
@@ -402,6 +404,10 @@ private final class SolititoWorker: @unchecked Sendable {
     // MARK: - Load
 
     private func loadResources() -> Bool {
+        #if PEDALBEAT_NO_ORT
+        // The apps carry no ONNX Runtime (Basic Pitch runs on Core ML): the Solitito model cannot run there.
+        return false
+        #else
         guard let dspURL = SolititoModel.url("dsp_weights.json"),
               let modelURL = SolititoModel.url("best_model_v2_take6_chords.onnx") else {
             return false
@@ -409,6 +415,7 @@ private final class SolititoWorker: @unchecked Sendable {
         guard loadDSP(dspURL) else { return false }
         session = solitito_ort_create(modelURL.path)
         return session != nil
+        #endif
     }
 
     private func loadDSP(_ url: URL) -> Bool {
@@ -485,6 +492,16 @@ private final class SolititoWorker: @unchecked Sendable {
         }
     }
 
+    /// The ONNX model on one context (never in the apps: `PEDALBEAT_NO_ORT`, the session does not load there).
+    private func runSession(_ session: OpaquePointer, _ flat: [Float], _ root: inout [Float], _ qual: inout [Float],
+                            _ pitch: inout [Float]) -> Bool {
+        #if PEDALBEAT_NO_ORT
+        return false
+        #else
+        return solitito_ort_predict(session, flat, &root, &qual, &pitch) == 0
+        #endif
+    }
+
     private func predict() {
         guard let session else { return }
         var flat = [Float](repeating: 0, count: E.ctxFrames * E.featureSize)
@@ -497,7 +514,7 @@ private final class SolititoWorker: @unchecked Sendable {
         var root = [Float](repeating: 0, count: 13)
         var qual = [Float](repeating: 0, count: 11)
         var pitch = [Float](repeating: 0, count: 12)
-        guard solitito_ort_predict(session, flat, &root, &qual, &pitch) == 0 else { return }
+        guard runSession(session, flat, &root, &qual, &pitch) else { return }
         // A reset while the model ran: this result belongs to the old audio.
         guard shared.generation.load(ordering: .acquiring) == lastGeneration else { return }
 

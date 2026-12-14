@@ -1910,7 +1910,7 @@ do {
     if det.isBasicPitchActive {
         check(last == LiveChord(root: 9, minor: false, confidence: last?.confidence ?? 0), "Basic Pitch hears A major: \(last?.name ?? "—")")
     } else {
-        print("(Basic Pitch model not found: front-end check skipped)")
+        check(false, "Basic Pitch (Core ML) did not load")
     }
 }
 

@@ -38,9 +38,14 @@ fi
 if ! python3 -I Tools/kit-license.py nonfree $(find "${APP}" -name "*.pbkit") >/dev/null; then
   echo "error: kits under another license:"; python3 -I Tools/kit-license.py nonfree $(find "${APP}" -name "*.pbkit") || true; fail=1
 fi
-for f in "${APP}/PrivacyInfo.xcprivacy" "${AU}/PrivacyInfo.xcprivacy" "${AU}/ONNXRuntime/LICENSE" "${AU}/ONNXRuntime/ThirdPartyNotices.txt"; do
+for f in "${APP}/PrivacyInfo.xcprivacy" "${AU}/PrivacyInfo.xcprivacy" "${AU}/BasicPitch/LICENSE" \
+         "${AU}/BasicPitch/nmp.mlmodelc/coremldata.bin"; do
   [[ -f "$f" ]] || { echo "error: missing ${f#${ARCHIVE}/}"; fail=1; }
 done
+# Basic Pitch runs on Core ML (since 14.12.2026): no ONNX Runtime, no ONNX models.
+if find "${APP}" \( -iname "*onnxruntime*" -o -name "*.onnx" \) | grep -q .; then
+  echo "error: ONNX Runtime or ONNX models in the build:"; find "${APP}" \( -iname "*onnxruntime*" -o -name "*.onnx" \); fail=1
+fi
 [[ "${fail}" == 0 ]] || exit 1
 echo "    no song packs; kits: $(find "${APP}" -name "*.pbkit" -exec basename {} \; | sort | tr '\n' ' ')"
 echo "    version $(plutil -extract CFBundleShortVersionString raw "${APP}/Info.plist") ($(plutil -extract CFBundleVersion raw "${APP}/Info.plist"))"

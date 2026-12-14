@@ -1,8 +1,9 @@
 import Foundation
 import AVFAudio
+import CoreML
 
-/// Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`): polyphonic note
-/// transcription as Bass Follow's front end. Instead of chroma from filter banks (which takes a string's
+/// Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.mlpackage`, run by Core ML on the CPU;
+/// compiled into the plug-in at build): polyphonic note transcription as Bass Follow's front end. Instead of chroma from filter banks (which takes a string's
 /// overtones for chord tones), it hears which notes sound: 88 note activations (MIDI 21…108), from which
 /// the detector builds its chroma and bass.
 ///
@@ -13,6 +14,10 @@ import AVFAudio
 ///
 /// As with Solitito, the audio thread only copies samples into a lock-free ring (`process`); a worker
 /// thread loads the model, resamples, runs it and publishes the activations through atomics.
+///
+/// Core ML (14.12.2026, docs/bass-follow.md 7.10): the same model as Spotify's `nmp.onnx` (the same notes to
+/// 1e-5), 9.6 ms a run on the CPU against 32.9 ms with ONNX Runtime, which the apps no longer carry. Tools can
+/// still run the ONNX version (`onnxRuntime`, not in the apps: `PEDALBEAT_NO_ORT`).
 final class BasicPitchEngine: @unchecked Sendable {
     static let sampleRate: Double = 22_050
     static let windowSamples = 43_844
@@ -24,6 +29,8 @@ final class BasicPitchEngine: @unchecked Sendable {
     nonisolated(unsafe) static var averageFrames = 3
     /// Samples (22.05 kHz) between model runs at least (2205 = 0.1 s); more when the device is slow.
     nonisolated(unsafe) static var minRunEvery = 2205
+    /// Tools: run `nmp.onnx` with ONNX Runtime instead of Core ML (to compare; the apps have no ONNX Runtime).
+    nonisolated(unsafe) static var onnxRuntime = false
 
     private let shared = BasicPitchShared()
     private let inlineWorker: BasicPitchWorker?
@@ -71,7 +78,7 @@ final class BasicPitchEngine: @unchecked Sendable {
         let state = shared.state.load(ordering: .acquiring)
         if state == BasicPitchShared.idle { shared.state.store(BasicPitchShared.wanted, ordering: .releasing) }
         if state == BasicPitchShared.ready { shared.push(left: left, right: right, frames: frames) }
-        if let w = inlineWorker { while w.step() {} }
+        if let w = inlineWorker { while autoreleasepool(invoking: { w.step() }) {} }
     }
 }
 
@@ -124,7 +131,21 @@ private final class BasicPitchWorker: @unchecked Sendable {
     private static let maxDuty = 0.4
 
     private let shared: BasicPitchShared
+    /// Core ML: the model, its input (the window, filled in place) and the input as features, and the buffers its
+    /// outputs are written into (`outputBackings`): no memory is allocated per run (Core ML's own output buffers ran
+    /// out after some thousand runs where nothing released them).
+    private var model: MLModel?
+    private var input: MLMultiArray?
+    private var features: MLFeatureProvider?
+    private var noteBuffer: MLMultiArray?
+    private let options = MLPredictionOptions()
+    /// The model's input, and its output of the 88 note activations (`Identity` is the contour, `Identity_2` the
+    /// onsets: the same order as the ONNX version's outputs).
+    private static let inputName = "input_2"
+    private static let notesName = "Identity_1"
+    #if !PEDALBEAT_NO_ORT
     private var session: OpaquePointer?
+    #endif
     private var converter: AVAudioConverter?
     private var converterRate = 0
     private var inBuf: AVAudioPCMBuffer?
@@ -143,7 +164,11 @@ private final class BasicPitchWorker: @unchecked Sendable {
     /// do not depend on the machine's load.
     private let adaptive: Bool
     init(shared: BasicPitchShared, adaptive: Bool) { self.shared = shared; self.adaptive = adaptive }
-    deinit { if let s = session { basicpitch_ort_destroy(s) } }
+    deinit {
+        #if !PEDALBEAT_NO_ORT
+        if let s = session { basicpitch_ort_destroy(s) }
+        #endif
+    }
 
     func run() {
         while shared.running.load(ordering: .acquiring) {
@@ -168,21 +193,54 @@ private final class BasicPitchWorker: @unchecked Sendable {
     }
 
     private func loadModel() -> Bool {
+        #if !PEDALBEAT_NO_ORT
+        if E.onnxRuntime {
+            guard let url = Self.repoFile("nmp.onnx") else { return false }
+            session = basicpitch_ort_create(url.path)
+            return session != nil
+        }
+        #endif
         guard let url = Self.modelURL() else { return false }
-        session = basicpitch_ort_create(url.path)
-        return session != nil
+        let config = MLModelConfiguration()
+        // The CPU: the GPU may not be used while the host runs in the background (iOS), and the Neural Engine is no
+        // faster for this float model.
+        config.computeUnits = .cpuOnly
+        guard let m = try? MLModel(contentsOf: url, configuration: config),
+              m.modelDescription.inputDescriptionsByName[Self.inputName] != nil,
+              m.modelDescription.outputDescriptionsByName[Self.notesName] != nil,
+              let a = try? MLMultiArray(shape: [1, NSNumber(value: E.windowSamples), 1], dataType: .float32),
+              let f = try? MLDictionaryFeatureProvider(dictionary: [Self.inputName: MLFeatureValue(multiArray: a)])
+        else { return false }
+        // A buffer for every output (the contour and the onsets are computed too), in the model's shapes.
+        var backings: [String: Any] = [:]
+        for (name, d) in m.modelDescription.outputDescriptionsByName {
+            guard let shape = d.multiArrayConstraint?.shape,
+                  let b = try? MLMultiArray(shape: shape, dataType: .float32) else { return false }
+            backings[name] = b
+        }
+        options.outputBackings = backings
+        model = m; input = a; features = f
+        noteBuffer = backings[Self.notesName] as? MLMultiArray
+        return noteBuffer != nil
     }
 
+    /// The compiled model: the plug-in's (`BasicPitch/nmp.mlmodelc`, compiled at build). Tools and tests: the repo's
+    /// package, compiled once.
     static func modelURL() -> URL? {
         for b in ResourceBundles.all(BasicPitchWorker.self) {
-            if let u = b.url(forResource: "nmp", withExtension: "onnx", subdirectory: "BasicPitch") { return u }
-            if let u = b.url(forResource: "nmp", withExtension: "onnx") { return u }
+            if let u = b.url(forResource: "nmp", withExtension: "mlmodelc", subdirectory: "BasicPitch") { return u }
+            if let u = b.url(forResource: "nmp", withExtension: "mlmodelc") { return u }
         }
-        // Tools and tests: the repo's copy.
+        guard let package = repoFile("nmp.mlpackage") else { return nil }
+        return try? MLModel.compileModel(at: package)
+    }
+
+    /// Tools and tests: a file of the repo's `Extension/Resources/BasicPitch`.
+    private static func repoFile(_ name: String) -> URL? {
         let candidates = [
-            URL(fileURLWithPath: "Extension/Resources/BasicPitch/nmp.onnx"),
+            URL(fileURLWithPath: "Extension/Resources/BasicPitch/\(name)"),
             URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Extension/Resources/BasicPitch/nmp.onnx"),
+                .deletingLastPathComponent().appendingPathComponent("Extension/Resources/BasicPitch/\(name)"),
         ]
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -233,6 +291,32 @@ private final class BasicPitchWorker: @unchecked Sendable {
         return true
     }
 
+    /// The model on `linear` (the window, oldest first) into `notes` (172 frames × 88 notes).
+    private func predict() -> Bool {
+        #if !PEDALBEAT_NO_ORT
+        if let session {
+            return linear.withUnsafeBufferPointer { a in
+                notes.withUnsafeMutableBufferPointer { basicpitch_ort_predict(session, a.baseAddress!, $0.baseAddress!) }
+            } == 0
+        }
+        #endif
+        guard let model, let input, let features else { return false }
+        let dst = input.dataPointer.bindMemory(to: Float.self, capacity: E.windowSamples)
+        linear.withUnsafeBufferPointer { dst.update(from: $0.baseAddress!, count: E.windowSamples) }
+        guard let out = try? model.prediction(from: features, options: options),
+              let a = out.featureValue(for: Self.notesName)?.multiArrayValue ?? noteBuffer, a.shape.count == 3,
+              a.shape[1].intValue == E.frames, a.shape[2].intValue == E.pitches else { return false }
+        let s1 = a.strides[1].intValue, s2 = a.strides[2].intValue
+        if a.dataType == .float32 {
+            let p = a.dataPointer.bindMemory(to: Float.self, capacity: a.count)
+            for f in 0..<E.frames { for q in 0..<E.pitches { notes[f * E.pitches + q] = p[f * s1 + q * s2] } }
+        } else {
+            // Not on the CPU (the model's outputs are float32 there); slower, but any type.
+            for f in 0..<E.frames { for q in 0..<E.pitches { notes[f * E.pitches + q] = a[f * s1 + q * s2].floatValue } }
+        }
+        return true
+    }
+
     private func makeConverter(rate: Int) {
         converterRate = rate
         guard let from = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate), channels: 1, interleaved: false),
@@ -246,12 +330,9 @@ private final class BasicPitchWorker: @unchecked Sendable {
     }
 
     private func runModel() {
-        guard let session else { return }
         for i in 0..<E.windowSamples { linear[i] = window[(windowWrite + i) % E.windowSamples] }
         let t0 = Date()
-        let ok = linear.withUnsafeBufferPointer { a in
-            notes.withUnsafeMutableBufferPointer { basicpitch_ort_predict(session, a.baseAddress!, $0.baseAddress!) }
-        } == 0
+        let ok = predict()
         let took = Date().timeIntervalSince(t0)
         if adaptive { runEvery = max(Self.minRunEvery, Int(took / Self.maxDuty * E.sampleRate)) }
         guard ok else { return }

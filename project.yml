@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "6"
+    CURRENT_PROJECT_VERSION: "7"
     DEVELOPMENT_TEAM: C9LBGZNZ6P
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
@@ -33,6 +33,9 @@ targetTemplates:
         SWIFT_OPTIMIZATION_LEVEL: "-O"
         SWIFT_COMPILATION_MODE: wholemodule
         SKIP_INSTALL: YES
+        # No ONNX Runtime in the apps (since 14.12.2026): Basic Pitch runs on Core ML; the tools keep ONNX Runtime
+        # (Solitito, comparisons: SongFollowEval --ort).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PEDALBEAT_NO_ORT
     info:
       path: Extension/Info.plist
       properties:
@@ -176,14 +179,6 @@ targets:
   PedalBeatAU-macOS:
     templates: [AUExtension]
     platform: macOS
-    sources:
-      - path: Core/BassFollow/SolititoORT.cpp
-      - path: Core/BassFollow/SolititoORT.h
-        buildPhase: none
-    dependencies:
-      - framework: ThirdParty/onnxruntime/lib/libonnxruntime.dylib
-        embed: true
-        codeSign: true
     postCompileScripts:
       # Shared with PedalBeatAU-iOS (*embedSolitito / *embedPercKits).
       # The Solitito chord model (31 MB) isn't built in: it is downloaded when the Solitito Guitar profile first
@@ -226,29 +221,19 @@ targets:
           else
             echo "warning: ${KIT} is missing, so no sampled bass is built in (see project.yml)"
           fi
+      # Basic Pitch (Apache 2.0) as a Core ML model, compiled here into BasicPitch/nmp.mlmodelc, with its license.
+      # Core ML runs it (since 14.12.2026); an earlier build's ONNX version and ONNX Runtime's notices go.
       - &embedBasicPitch
         name: Embed Basic Pitch Model
         basedOnDependencyAnalysis: false
-        inputFiles:
-          - $(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx
-          - $(SRCROOT)/Extension/Resources/BasicPitch/LICENSE
-          - $(SRCROOT)/ThirdParty/onnxruntime/LICENSE
-          - $(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt
-        outputFiles:
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE
-          - $(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt
         script: |
           set -euo pipefail
           SRC="${SRCROOT}/Extension/Resources/BasicPitch"
-          DEST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch"
-          mkdir -p "${DEST}"
-          cp -f "${SRC}/nmp.onnx" "${SRC}/LICENSE" "${DEST}/"
-          # ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.
-          ORT="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime"
-          mkdir -p "${ORT}"
-          cp -f "${SRCROOT}/ThirdParty/onnxruntime/LICENSE" "${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt" "${ORT}/"
+          RES="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          rm -rf "${RES}/BasicPitch" "${RES}/ONNXRuntime"
+          mkdir -p "${RES}/BasicPitch"
+          xcrun coremlcompiler compile "${SRC}/nmp.mlpackage" "${RES}/BasicPitch" > /dev/null
+          cp -f "${SRC}/LICENSE" "${RES}/BasicPitch/"
       - &embedPercKits
         name: Embed Percussion Layer Kits
         basedOnDependencyAnalysis: false
@@ -288,11 +273,8 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
-        HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
-        LIBRARY_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/lib
-        OTHER_LDFLAGS: $(inherited) -lonnxruntime -lc++
+        HEADER_SEARCH_PATHS: $(inherited) Core Core/BassFollow
         LD_RUNPATH_SEARCH_PATHS: $(inherited) @loader_path/../Frameworks @executable_path/../Frameworks
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
     entitlements:
       path: Extension/PedalBeatAU-macOS.entitlements
       properties:
@@ -317,6 +299,7 @@ targets:
           - "*.entitlements"
       - path: Core
         excludes:
+          - BassFollow/SolititoORT.cpp
           - BassFollow/SolititoORT.h
           - PedalBeat-Bridging-Header.h
       - path: Extension
@@ -328,17 +311,12 @@ targets:
     dependencies:
       - target: PedalBeatAU-iOS
         embed: true
-      # ONNX Runtime as a dynamic framework (Tools/make-ort-dynamic-ios.sh): embedded once, here; the plug-in links
-      # this copy. Statically, the app and the plug-in each carried it (the app builds PedalBeat too).
-      - framework: ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework
-        embed: true
-        codeSign: true
     settings:
       base:
         SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
-        HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
-        OTHER_LDFLAGS: $(inherited) -lc++
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        HEADER_SEARCH_PATHS: $(inherited) Core Core/BassFollow
+        # As the plug-in (AUExtension): no ONNX Runtime.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PEDALBEAT_NO_ORT
         SWIFT_OPTIMIZATION_LEVEL: "-O"
         PRODUCT_NAME: PedalBeat
         PRODUCT_BUNDLE_IDENTIFIER: com.pedalbeat.app
@@ -398,14 +376,6 @@ targets:
   PedalBeatAU-iOS:
     templates: [AUExtension]
     platform: iOS
-    sources:
-      - path: Core/BassFollow/SolititoORT.cpp
-      - path: Core/BassFollow/SolititoORT.h
-        buildPhase: none
-    dependencies:
-      # ONNX Runtime: the app's embedded copy (onnxruntime-dynamic.xcframework, LD_RUNPATH_SEARCH_PATHS below).
-      - framework: ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework
-        embed: false
     postCompileScripts:
       - *embedPercKits
       - *embedBassKits
@@ -440,11 +410,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_OBJC_BRIDGING_HEADER: Core/PedalBeat-Bridging-Header.h
-        HEADER_SEARCH_PATHS: $(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow
-        OTHER_LDFLAGS: $(inherited) -lc++
-        # The containing app's Frameworks (PedalBeat.app/PlugIns/PedalBeatAU.appex → PedalBeat.app/Frameworks).
-        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        HEADER_SEARCH_PATHS: $(inherited) Core Core/BassFollow
     # iCloud key-value storage: the setlists, shared with the app (SetlistCloud).
     entitlements:
       path: Extension/PedalBeatAU-iOS.entitlements
