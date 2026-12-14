@@ -206,6 +206,10 @@ final class ChordDetector: @unchecked Sendable {
         /// energy onset to count as a harmonic one: re-strumming the same chord is no onset.
         /// 0.4 (with temperature 6): wrong changes −76 % on a GuitarSet tuning set, ~0.2 s slower.
         var novelty: Float = 0.4
+        /// A clear change at a strum locks on the first run: the new chord this sure (0…1, `applyPriors`).
+        /// 0.6 (13.12.2026, docs/bass-follow.md 7.8): a strummed change heard in 0.20 s instead of 0.36 s; with a
+        /// melody played too, about two more wrong changes a minute. Above 1: off.
+        var fastConfidence: Float = 0.6
     }
     nonisolated(unsafe) static var basicPitchTuning = BasicPitchTuning()
     /// Default Basic Pitch: the best on every measurement (docs/bass-follow.md, 7).
@@ -896,6 +900,10 @@ final class ChordDetector: @unchecked Sendable {
         return 1
     }
 
+    /// The chord locked last came clearly: the first one, or a change at a strum with the new chord well ahead
+    /// (`BasicPitchTuning.fastConfidence`). Bass Follow takes a clear change at once (Instant), others on the beat.
+    private(set) var lastLockClear = true
+
     private func stabilize(_ incoming: ChordScore, nearOnset: Bool) -> LiveChord? {
         let same = locked.map { $0.root == incoming.chord.root && $0.minor == incoming.chord.minor } ?? false
 
@@ -907,6 +915,7 @@ final class ChordDetector: @unchecked Sendable {
                 candidateCount = 1
             }
             if candidateCount >= 2, incoming.chord.confidence >= minConfidence {
+                lastLockClear = true
                 lock(incoming.chord)
             }
             return locked
@@ -946,10 +955,17 @@ final class ChordDetector: @unchecked Sendable {
         }
         // Clear new bass root at a strum → allow faster leave (all styles).
         var needHops = nearOnset ? Self.confirmHops : Self.confirmHops + 2
+        var clear = false
         if isFrameModelActive {
             needHops = nearOnset ? Self.solititoConfirm : Self.solititoConfirm + 1
             if isBasicPitchActive {
-                needHops = nearOnset ? Self.basicPitchTuning.confirmOnset : Self.basicPitchTuning.confirmSustain
+                let t = Self.basicPitchTuning
+                needHops = nearOnset ? t.confirmOnset : t.confirmSustain
+                // A clear change at a strum: at once.
+                if nearOnset, incoming.chord.confidence >= t.fastConfidence {
+                    needHops = 1
+                    clear = true
+                }
             }
         } else if nearOnset, hangBass[incoming.chord.root] > 0.14,
                   hangBass[incoming.chord.root] > hangBass[locked!.root] * 1.15 {
@@ -965,7 +981,10 @@ final class ChordDetector: @unchecked Sendable {
         if let w = songWeight(incoming.chord) {
             if w >= 0.25 { needHops = max(1, needHops - 1) } else if w < 0.02 { needHops += 1 }
         }
-        if candidateCount >= needHops { lock(incoming.chord) }
+        if candidateCount >= needHops {
+            lastLockClear = clear
+            lock(incoming.chord)
+        }
         return locked
     }
 

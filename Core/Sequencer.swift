@@ -39,7 +39,15 @@ public enum PedalCommand: Int, Sendable {
 struct OutEvent { var offset: Int32; var note: UInt8; var velocity: UInt8 }
 
 /// A bass note-off still to send (MIDI out), `samples` after the start of the current chunk.
-private struct PendingOff { var note: UInt8; var samples: Int }
+/// A bass note still sounding: its pitch, the samples until it ends, and the note it was written as (with the chord it
+/// was written over and its velocity), so Bass Follow can move it to a chord that changes while it sounds.
+private struct PendingOff {
+    var note: UInt8
+    var samples: Int
+    var written: UInt8 = 0
+    var chord: BassChord? = nil
+    var velocity: UInt8 = 100
+}
 
 /// Preview commands share the command queue: `previewBase + pattern * 2 + loop`, plus
 /// `(bass pattern + 1) * bassUnit` when a bass line plays along.
@@ -772,7 +780,11 @@ final class Sequencer {
         }
     }
 
+    /// Bass notes started so far (tools: when a changed chord is heard, not only taken over).
+    private(set) var bassNotesStarted = 0
+
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
+        bassNotesStarted &+= 1
         let note = bassFollow.transposed(e.note, chord: e.chord)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)
@@ -780,8 +792,27 @@ final class Sequencer {
         sendBassOffs(through: offset, pitch: note)
         guard bassOffCount < bassOffCapacity else { return }
         pushBassOut(offset: chunkOffset + offset, note: note, velocity: max(e.velocity, 1))
-        bassOffs[bassOffCount] = PendingOff(note: note, samples: offset + length)
+        bassOffs[bassOffCount] = PendingOff(note: note, samples: offset + length, written: e.note, chord: e.chord,
+                                            velocity: max(e.velocity, 1))
         bassOffCount += 1
+    }
+
+    /// Notes sounding for at least another `minRetuneSeconds` move to the chord just applied: the new pitch starts now
+    /// for the rest of the note (the sampled bass may slide into it), the old one ends.
+    static let minRetuneSeconds = 0.08
+    private func retuneSoundingBass() {
+        let minLeft = Int(Self.minRetuneSeconds * sampleRate)
+        for k in 0..<bassOffCount {
+            let o = bassOffs[k]
+            guard o.samples >= minLeft else { continue }
+            let note = bassFollow.transposed(o.written, chord: o.chord)
+            guard note != o.note else { continue }
+            bassNotesStarted &+= 1
+            bass.noteOn(note, velocity: Float(o.velocity) / 127 * 0.9, delay: 0, length: o.samples)
+            pushBassOut(offset: chunkOffset, note: o.note, velocity: 0)
+            pushBassOut(offset: chunkOffset, note: note, velocity: o.velocity)
+            bassOffs[k].note = note
+        }
     }
 
     private func pushBassOut(offset: Int, note: UInt8, velocity: UInt8) {
@@ -839,6 +870,8 @@ final class Sequencer {
             return
         }
         guard state != .stopped && state != .paused && pattern >= 0 else { return }
+        // Bass Follow, Instant: a chord heard between beats moves the bass notes still sounding to it now.
+        if bassFollow.followsBeats && bassFollow.takeChangeBetweenBeats() { retuneSoundingBass() }
         let tps = max(tempo, 1) / 60.0 * Double(PPQN) / sampleRate
         let endSample = Double(frames)
         var samplePos = 0.0

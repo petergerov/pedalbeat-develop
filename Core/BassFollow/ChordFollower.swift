@@ -50,17 +50,22 @@ public struct LiveChord: Equatable, Sendable {
 public enum ChordCommitGrid: Int, CaseIterable, Sendable {
     /// Every beat line (legacy / tight tracking).
     case everyBeat = 0
-    /// Beats 1 and 3 in 4/4 (beat 1 only in 3/4). Default — kills mid-bar chatter. A chord the song
-    /// plays a lot (song chord profile) may change on every beat.
+    /// Beats 1 and 3 in 4/4 (beat 1 only in 3/4) — kills mid-bar chatter. A chord the song plays a lot (song chord
+    /// profile) may change on every beat. The default until 13.12.2026.
     case strongBeats = 1
     /// Downbeat only.
     case bar = 2
+    /// The default: a chord that comes clearly (a clear strum, the chord the chart has now or next, MIDI) changes the
+    /// bass the moment it is sure, and a note still sounding moves to it (the sequencer retunes it); any other on the
+    /// next beat, where a slip of the detector has often been corrected already. The fastest Bass Follow.
+    case instant = 3
 
     public var name: String {
         switch self {
         case .everyBeat: "Every Beat"
         case .strongBeats: "Strong Beats"
         case .bar: "Bar"
+        case .instant: "Instant"
         }
     }
 }
@@ -72,8 +77,8 @@ final class ChordFollower: @unchecked Sendable {
     var enabled = false
     /// Pitch class the written bass line is in (Bass & Drums demos = E = 4).
     var songRoot = 4
-    /// Musical-time commit policy. Default: strong beats only.
-    var commitGrid: ChordCommitGrid = .strongBeats
+    /// Musical-time commit policy. Default: Instant (a clear change at once, any other on the next beat).
+    var commitGrid: ChordCommitGrid = .instant
     /// Consecutive matching observations before audio may change `pending` (dual timescale).
     /// MIDI bypasses this and promotes immediately.
     var slowConfirmCount = 4
@@ -98,6 +103,13 @@ final class ChordFollower: @unchecked Sendable {
     private(set) var midiChord: LiveChord?
     /// The applied chord came from the prediction (true) or from what was heard (tools: where changes come from).
     private(set) var appliedByPrediction = false
+    /// Instant: a chord was applied between beats; the sequencer moves the notes still sounding to it.
+    private var changedBetweenBeats = false
+    /// Instant: the pending chord came clearly (a clear strum, the chart's chord, MIDI): it is taken at once; any other
+    /// waits for the next beat, where a slip of the detector has often been corrected already.
+    private var pendingClear = true
+    /// Tools: Instant takes every chord at once, clear or not.
+    nonisolated(unsafe) static var instantTakesAll = false
     /// UI / tests: last applied chord name code (root + (minor?12:0)), or -1.
     private let published = Atomic<Int>(-1)
 
@@ -130,6 +142,7 @@ final class ChordFollower: @unchecked Sendable {
         graceBeats = 0
         correctionBeats = 0
         midiChord = nil
+        changedBetweenBeats = false
         slowCandidate = nil
         slowCount = 0
         pendingReady = false
@@ -138,7 +151,7 @@ final class ChordFollower: @unchecked Sendable {
 
     /// Audio path: fast observations feed a slow accumulator; only the slow path updates
     /// `pending`, so brief detector flickers never reach the bass commit stage.
-    func setLiveChord(_ chord: LiveChord, inSong: Bool = false) {
+    func setLiveChord(_ chord: LiveChord, inSong: Bool = false, clear: Bool = true) {
         if graceBeats > 0, let f = predictedFrom, f.root == chord.root, f.minor == chord.minor { return }
         // Refresh confidence while the pending chord is confirmed again.
         if let p = pending, p.root == chord.root, p.minor == chord.minor {
@@ -168,6 +181,22 @@ final class ChordFollower: @unchecked Sendable {
         pending = chord
         pendingReady = true
         pendingInSong = inSong
+        pendingClear = clear
+        commitInstantly()
+    }
+
+    /// Instant: the pending chord becomes the bass's chord now, not on a beat.
+    private func commitInstantly() {
+        guard commitGrid == .instant, enabled, let p = pending, applied != p, pendingClear || Self.instantTakesAll else { return }
+        commit(p)
+        changedBetweenBeats = true
+    }
+
+    /// Instant (sequencer, audio thread): true once after a chord was applied between beats.
+    func takeChangeBetweenBeats() -> Bool {
+        guard changedBetweenBeats else { return false }
+        changedBetweenBeats = false
+        return true
     }
 
     func noteOn(_ note: UInt8) {
@@ -218,6 +247,8 @@ final class ChordFollower: @unchecked Sendable {
             return b == 0 || b == beatsPerBar / 2
         case .bar:
             return b == 0
+        case .instant:
+            return true
         }
     }
 
@@ -255,6 +286,8 @@ final class ChordFollower: @unchecked Sendable {
             pendingInSong = false   // MIDI keeps the commit grid as set
             slowCandidate = chord
             slowCount = max(slowConfirmCount, 8)
+            pendingClear = true
+            commitInstantly()
         }
     }
 
