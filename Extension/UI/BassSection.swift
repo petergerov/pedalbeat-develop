@@ -158,10 +158,6 @@ struct BassSection: View {
                             // Where the song is (section, its chords in order, the lock state) is in the display
                             // above, under the parts (`SongPositionView`).
                             FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
-                            // The full input check (once the guitar is heard; until then it shows above).
-                            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                                if model.followCheck().ready { FollowCheckView(model: model) }
-                            }
                         }
                     }
                     .transition(.opacity)
@@ -291,19 +287,39 @@ private struct AdvancedDisclosure: View {
     }
 }
 
-/// Bass Follow on: one line while the guitar is heard; the input check (what is missing, How to Connect) when not.
+/// Bass Follow on: one line, what it hears or the first thing missing; the whole input check (each step, How to
+/// Connect) only when asked for, in a floating window.
 private struct FollowStatusLine: View {
     @ObservedObject var model: PedalViewModel
+    @State private var showCheck = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            if model.followCheck().ready {
-                Label("Hears your guitar", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Theme.lcdText)
-                    .font(.caption)
-            } else {
-                FollowCheckView(model: model)
+        HStack(spacing: 8) {
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let check = model.followCheck()
+                if check.ready {
+                    Label("Hears your guitar", systemImage: FollowCheck.Mark.ok.symbol)
+                        .foregroundStyle(FollowCheck.Mark.ok.color)
+                } else if let issue = check.items.first(where: { $0.mark == .fail || $0.mark == .warn })
+                            ?? check.items.last {
+                    Label(issue.title, systemImage: issue.mark.symbol)
+                        .foregroundStyle(issue.mark.color)
+                }
             }
+            .font(.caption)
+            .lineLimit(1)
+            Button("Input check…") { showCheck = true }
+                .font(.caption)
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                .help("Whether the guitar reaches Bass Follow, step by step, and How to Connect for your host.")
+                .popover(isPresented: $showCheck) {
+                    FollowCheckView(model: model)
+                        .frame(width: 440)
+                        .padding(8)
+                        .presentationCompactAdaptation(.popover)
+                }
+            Spacer(minLength: 0)
         }
         LearnedChordsLine(engine: model.engine)
     }

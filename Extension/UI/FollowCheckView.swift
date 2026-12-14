@@ -115,7 +115,7 @@ private struct FollowCheckRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 14)
+            Image(systemName: item.mark.symbol).foregroundStyle(item.mark.color).frame(width: 14)
             Text(item.title).fontWeight(.semibold)
             Text(item.detail).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -123,9 +123,11 @@ private struct FollowCheckRow: View {
         .font(.caption)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var symbol: String {
-        switch item.mark {
+extension FollowCheck.Mark {
+    var symbol: String {
+        switch self {
         case .ok: "checkmark.circle.fill"
         case .warn: "exclamationmark.triangle.fill"
         case .fail: "xmark.circle.fill"
@@ -133,8 +135,8 @@ private struct FollowCheckRow: View {
         }
     }
 
-    private var color: Color {
-        switch item.mark {
+    var color: Color {
+        switch self {
         case .ok: Theme.lcdText
         case .warn: Theme.accent
         case .fail: .pink

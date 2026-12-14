@@ -178,12 +178,15 @@ private struct LiveDisplay: View {
             }
             if status.bassFollow {
                 HStack(spacing: 10) {
-                    Text("FOLLOW \(status.followChord)")
+                    // Stopped: the chord heard now (playing: the one the bass follows); the guitar's level always.
+                    let chord = status.state == .stopped
+                        ? (model.engine.bassFollowHeard?.chord.name ?? "—") : status.followChord
+                    Text("FOLLOW \(chord)")
                         .font(.system(size: compact ? 20 : 26, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.accent)
-                    if status.guitarLevel > 0.02 {
-                        LevelMeter(level: status.guitarLevel).frame(width: 60, height: 10)
-                    } else {
+                    LevelMeter(level: status.guitarLevel, label: "Guitar level", color: Theme.accent)
+                        .frame(width: 60, height: 10)
+                    if status.guitarLevel <= 0.02 {
                         Text("no guitar").font(.system(size: 14, design: .monospaced)).foregroundStyle(Theme.dim)
                     }
                     Spacer()

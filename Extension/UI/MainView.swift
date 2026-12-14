@@ -858,7 +858,7 @@ struct StatusDisplay: View {
                 BeatDots(status: status, size: 14, spacing: 6)
                 Spacer()
                 if status.bassFollow {
-                    Text("FOLLOW \(status.followChord)")
+                    Text("FOLLOW \(followChord(status))")
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.accent)
                     let input = model.au.inputStatus
@@ -869,15 +869,17 @@ struct StatusDisplay: View {
                             .help(input.source == .trackInput
                                   ? "Bass Follow hears this track's own audio."
                                   : "Bass Follow hears the Side Chain.")
-                        LevelMeter(level: status.guitarLevel, label: "Guitar level").frame(width: 40, height: 8)
                     } else {
                         Text(noGuitarHint(input))
                             .font(.system(size: Theme.small(11), design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .help("Bass Follow needs guitar audio or MIDI chord notes. The check under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
+                            .help("Bass Follow needs guitar audio or MIDI chord notes. Input check… under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
                     }
+                    // The guitar's level, also while stopped (tune, check the input).
+                    LevelMeter(level: status.guitarLevel, label: "Guitar level", color: Theme.accent)
+                        .frame(width: 40, height: 8)
                 }
                 if status.state != .stopped {
                     Text("BAR \(status.bar + 1)/\(max(status.barsInPattern, 1))")
@@ -893,6 +895,13 @@ struct StatusDisplay: View {
         .padding(14)
         .background(Theme.lcd, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lcdText.opacity(0.18)))
+    }
+
+    /// Playing: the chord the bass follows. Stopped: the chord heard now (guitar or MIDI), so it can be checked
+    /// before the song starts.
+    private func followChord(_ status: EngineStatus) -> String {
+        guard status.state == .stopped else { return status.followChord }
+        return model.engine.bassFollowHeard?.chord.name ?? "—"
     }
 
     private func noGuitarHint(_ input: InputStatus) -> String {
@@ -936,11 +945,12 @@ struct BeatDots: View {
 struct LevelMeter: View {
     let level: Float
     var label = "Level"
+    var color = Theme.lcdText
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.lcdText.opacity(0.12))
-                Capsule().fill(level > 0.95 ? Color.red : Theme.lcdText)
+                Capsule().fill(color.opacity(0.12))
+                Capsule().fill(level > 0.95 ? Color.red : color)
                     .frame(width: g.size.width * CGFloat(min(level, 1)))
             }
         }
