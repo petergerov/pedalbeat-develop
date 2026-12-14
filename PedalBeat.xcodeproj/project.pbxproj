@@ -22,6 +22,7 @@
 		108458C38C9A8416F2B71C2E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 14F46AB5A3D1FF188288110C /* PrivacyInfo.xcprivacy */; };
 		11B747282E5CF71D46BFDD79 /* MIDISongSplitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1F40E065B620217E50D95A /* MIDISongSplitter.swift */; };
 		12476A9E8558D6D5F08C32A9 /* BassSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B460CA4E267295434D1E14E /* BassSynth.swift */; };
+		125F0B0E6F4CEE7020D1882D /* ChordMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */; };
 		13320BD51DD3F5E0235AEAFC /* DrumEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */; };
 		1399518018607887301AB1AE /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		168A5D7160BE60F52B84ACE3 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7901E6746E98660472C07D7 /* MainView.swift */; };
@@ -161,6 +162,7 @@
 		A36D45E43B8D9DD8855F10B0 /* ShakerStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */; };
 		A4300E5BEDDDA9290522CE3C /* ChordMLWeights+Trained.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */; };
 		A4F0BB73CF928C70BBD03F61 /* PedalBeatHostUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */; };
+		A6A44790D37E0C97082E09A9 /* ChordMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */; };
 		A7D1F221D34B1DDE0206B826 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 14F46AB5A3D1FF188288110C /* PrivacyInfo.xcprivacy */; };
 		A9371C3A210A786FF0D3B47E /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
 		AA6931F49C32E12884D4752D /* Drum.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4226508DB2BF382654F7690 /* Drum.swift */; };
@@ -170,6 +172,7 @@
 		AC9B77D4BDED088113327B37 /* BasicPitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */; };
 		AC9EE8A6447E5632C6568DAB /* CWP2MIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423C84C6597ECAE1951F9868 /* CWP2MIDI.swift */; };
 		B2FCDC4FAB034A7D522C888A /* Atomic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08351B40E8DAD95BD1D9B6C2 /* Atomic.swift */; };
+		B42A721BCDF6334EFC926538 /* ChordMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */; };
 		B49F9E8F47CDBCAC1CAD1777 /* ExportImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E920CF338B386382C07ACD /* ExportImport.swift */; };
 		B4BE96F4A0FB5732525B3127 /* LiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A464649A354F7AE15F0924E1 /* LiveView.swift */; };
 		B88685B8BEEF5AB492652F23 /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
@@ -376,6 +379,7 @@
 		DA2CF5463DAB783FBCC9DDF4 /* SongIndexData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongIndexData.swift; sourceTree = "<group>"; };
 		DC388BFEC89DFD8624072B38 /* MIDISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDISettingsView.swift; sourceTree = "<group>"; };
 		E4A6F32E1469B073F01B5DB3 /* ShakerStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShakerStack.swift; sourceTree = "<group>"; };
+		E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordMemory.swift; sourceTree = "<group>"; };
 		E4D75D7D03A044E91AF0DEE5 /* BasicPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicPitch.swift; sourceTree = "<group>"; };
 		EA4329151496033C4674AED6 /* Sequencer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sequencer.swift; sourceTree = "<group>"; };
 		F591C3E11AFBF971BFE3705F /* SetlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetlistView.swift; sourceTree = "<group>"; };
@@ -516,6 +520,7 @@
 				4250F311ACEA1FC6A6A0ED20 /* BassFollow.swift */,
 				33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */,
 				F92CEB9958EF12221731D711 /* ChordFollower.swift */,
+				E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */,
 				3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */,
 				B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */,
 				D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */,
@@ -1021,6 +1026,7 @@
 				F5F2B521C28682328D0E736F /* ChordFollower.swift in Sources */,
 				47C7E582D33E83FCC0A07E65 /* ChordML.swift in Sources */,
 				92649CB9002844FF2EEAFA15 /* ChordMLWeights+Trained.swift in Sources */,
+				125F0B0E6F4CEE7020D1882D /* ChordMemory.swift in Sources */,
 				232B40794651444AEBCD57F7 /* ChordPredictor.swift in Sources */,
 				9CDEC0BDCCA8278F7307D7B9 /* ChordVerifier.swift in Sources */,
 				4222FE6F7902003D1040FB63 /* ContentPack.swift in Sources */,
@@ -1100,6 +1106,7 @@
 				0EB395E67695A3CD42ADBFC8 /* ChordFollower.swift in Sources */,
 				9DD6BC9D99F46CD2AB3B70AF /* ChordML.swift in Sources */,
 				16ACD24FBFFA185A666793BF /* ChordMLWeights+Trained.swift in Sources */,
+				A6A44790D37E0C97082E09A9 /* ChordMemory.swift in Sources */,
 				3458DC11052EB3ED479E1BD9 /* ChordPredictor.swift in Sources */,
 				21D04CECE828778C1FAA5AA7 /* ChordVerifier.swift in Sources */,
 				3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */,
@@ -1172,6 +1179,7 @@
 				BD186C81F002E343E6485F91 /* ChordFollower.swift in Sources */,
 				EF10AEBDADC80FD159FD3B5C /* ChordML.swift in Sources */,
 				A4300E5BEDDDA9290522CE3C /* ChordMLWeights+Trained.swift in Sources */,
+				B42A721BCDF6334EFC926538 /* ChordMemory.swift in Sources */,
 				32594F81F58F5870F39BECB6 /* ChordPredictor.swift in Sources */,
 				A0A70553C8E4342C943D3359 /* ChordVerifier.swift in Sources */,
 				E683267D23FAA154F506DD53 /* ContentPack.swift in Sources */,
@@ -1348,7 +1356,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = C9LBGZNZ6P;
@@ -1472,7 +1480,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = C9LBGZNZ6P;

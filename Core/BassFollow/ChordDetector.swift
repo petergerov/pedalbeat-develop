@@ -135,6 +135,13 @@ final class ChordDetector: @unchecked Sendable {
     // strength while the locked chords fit the song (`songFit`).
     private var songChords = [Float](repeating: 0, count: 24)
     private var hasSongChords = false
+    /// The song chords were learned from the playing (`setLearnedChords`): in the key they are played in, so no
+    /// key shift is learned from them.
+    private var chordsLearned = false
+    /// Learned chords: a chord not played yet is neither favoured nor held back (a song's new chords come in its
+    /// first verse, its chorus, its bridge). False (tools): held back like a chord a song never plays; measured
+    /// (docs/bass-follow.md 7.9) that made new chords slower (strummed: 90 % within 0.62 s instead of 0.48 s).
+    nonisolated(unsafe) static var learnedNewNeutral = true
     /// Semitones the player is above the song's written key.
     private(set) var songShift = 0 { didSet { shiftPub.value = songShift } }
     private let shiftPub = AtomicInt(0)
@@ -161,10 +168,14 @@ final class ChordDetector: @unchecked Sendable {
     /// comes) ×1.2, others down to ×0.9, scaled by the trust.
     private func predictionBoost(_ c: LiveChord) -> Float {
         guard expectTrust > 0 else { return 1 }
-        func fits(_ e: Int16) -> Bool { e >= 0 && Int(e % 12) == c.root && (e / 12 == 2 || (e / 12 == 1) == c.minor) }
-        if fits(expectedNow) { return 1 + 0.3 * expectTrust }
-        if fits(expectedNext) { return 1 + 0.2 * expectTrust }
+        if Self.fits(expectedNow, c) { return 1 + 0.3 * expectTrust }
+        if Self.fits(expectedNext, c) { return 1 + 0.2 * expectTrust }
         return 1 - 0.1 * expectTrust
+    }
+
+    /// `c` is the expected chord `e` (root + 12 × quality: 0 major, 1 minor, 2 either; -1 none).
+    private static func fits(_ e: Int16, _ c: LiveChord) -> Bool {
+        e >= 0 && Int(e % 12) == c.root && (e / 12 == 2 || (e / 12 == 1) == c.minor)
     }
     private var shiftScore = [Float](repeating: 0, count: 12)
     private var songLocks = 0
@@ -348,7 +359,30 @@ final class ChordDetector: @unchecked Sendable {
         fixedShift = nil
         songLocks = 0
         songFit = 0.5
+        chordsLearned = false
         for k in 0..<12 { shiftScore[k] = 0 }
+    }
+
+    /// The chords played so far in a song without chords of its own (Bass Follow's memory), shares per chord as
+    /// heard (root + 12 for minor): favoured like a song's chords, and they change a run sooner. Audio thread.
+    func setLearnedChords(_ profile: UnsafePointer<Float>) {
+        var peak: Float = 0
+        for i in 0..<24 { peak = max(peak, profile[i]) }
+        guard peak > 1e-6 else { return }
+        for i in 0..<24 { songChords[i] = max(profile[i], 0) / peak }
+        hasSongChords = true
+        chordsLearned = true
+    }
+
+    /// The song brings chords of its own (not learned ones).
+    var hasOwnSongChords: Bool { hasSongChords && !chordsLearned }
+
+    /// The learned chords are forgotten (a song's own chords stay). Audio thread.
+    func clearLearnedChords() {
+        guard chordsLearned else { return }
+        chordsLearned = false
+        hasSongChords = false
+        for i in 0..<24 { songChords[i] = 0 }
     }
 
     /// The player's key shift (0…11 semitones above the written key), nil = learn it from the chords.
@@ -378,6 +412,10 @@ final class ChordDetector: @unchecked Sendable {
     /// key shift; nil without a song profile.
     func songWeight(_ c: LiveChord) -> Float? {
         guard hasSongChords else { return nil }
+        if chordsLearned {
+            let w = songChords[c.root + (c.minor ? 12 : 0)]
+            return Self.learnedNewNeutral && w <= 0 ? nil : w
+        }
         return songChords[(((c.root - songShift) % 12) + 12) % 12 + (c.minor ? 12 : 0)]
     }
 
@@ -398,7 +436,7 @@ final class ChordDetector: @unchecked Sendable {
 
     /// After a lock: learn the key shift (the shift under which the recent chords are most the song's).
     func learnSongShift(_ c: LiveChord) {
-        guard hasSongChords else { return }
+        guard hasSongChords, !chordsLearned else { return }
         songLocks += 1
         for k in 0..<12 {
             let w = songChords[(((c.root - k) % 12) + 12) % 12 + (c.minor ? 12 : 0)]

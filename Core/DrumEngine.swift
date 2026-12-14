@@ -67,7 +67,8 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          percShaker, percTambourine, percClap,
          /// Appended: Maracas switch, and Auto Percussion (generated layers for beats without their own, default off).
          percMaracas, percAuto,
-         /// Bass Follow: when pending chords may become the sounding harmony (strong beats default).
+         /// Bass Follow: when a heard chord becomes the bass's (`ChordCommitGrid`). Tools and tests only: the app always
+         /// changes at once (Instant), and it is no plug-in parameter (since 14.12.2026).
          chordCommitGrid,
          /// Sample kit for percussion layers (`PercLayerKit`: Drum Kit / FreePats / World).
          percKit,
@@ -697,6 +698,9 @@ public final class DrumEngine: @unchecked Sendable {
         let names = store.formNames(song: status.song)
         return (s.index < names.count ? names[s.index] : "Part", s.bar, s.bars)
     }
+    /// Bass Follow learns the song's chords as they are played (the song has no chart): `followPrediction` is then
+    /// the chord it learned to expect next (in 0 beats: due now).
+    public var followLearning: Bool { bassFollow.isOn && bassFollow.isLearning }
     public var followPrediction: (next: String, inBeats: Int, trust: Int)? {
         let p = bassFollow.predictedNext
         guard p.code >= 0 else { return nil }

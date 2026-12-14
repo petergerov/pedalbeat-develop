@@ -13,9 +13,42 @@ final class BassFollow: @unchecked Sendable {
     let detector: ChordDetector
     /// Tests and tools: false skips the prediction (no chart following, no expectations).
     var predictionEnabled = true
+    /// Tools: false ignores the song's chord charts (as for a song without chords).
+    var useCharts = true
+    /// Where the song has no chart: the chords played so far, learned as they come (`ChordMemory`).
+    let memory = ChordMemory()
+    /// Tools: false switches the learning off.
+    var learns = true
+    /// The beat clock for the memory: samples since the last beat, a beat's length in samples, and the beats counted
+    /// since the song was loaded (on through stops and starts of the same song, so its chords keep their places).
+    private var samplesSinceBeat = 0
+    private var beatSamples: Double = 0
+    private var lastSongBeat = -1
+    /// The song the memory learned (another one: it starts over).
+    private var learnedSong = -1
+    /// Set from any thread (Bass Follow off, another song): the audio thread forgets the learned chords before it
+    /// next touches them (`forgetIfAsked`), so the memory is only ever used on the audio thread.
+    private let forgetAsked = AtomicInt(0)
+    /// The chord last heard (memory code: root + 12 for minor), -1 none.
+    private var lastHeardCode = -1
+    /// The chords played so far (shares, `ChordMemory.shares`).
+    private let learnedShares = UnsafeMutablePointer<Float>.allocate(capacity: 24)
+    /// The chords played so far stand in for the song's chords where it has none (`ChordDetector.setLearnedChords`:
+    /// the ones played most favoured, a run sooner; new ones neutral). False: tools.
+    nonisolated(unsafe) static var learnsChords = true
+    /// How late a chord is heard after it was struck (Basic Pitch, docs/bass-follow.md 7.8): moved back by this.
+    static let heardLagSeconds = 0.15
+    /// Tools: print what the memory hears and expects.
+    nonisolated(unsafe) static var debugMemory = false
+    /// The memory may change the bass on a guessed beat by itself (when sure, with Predict on). Off: measured
+    /// (docs/bass-follow.md 7.9) it added wrong changes (strummed chords 0 → 1.8 a minute) and no speed; the memory's
+    /// guess only makes the expected chord favoured and taken at once.
+    nonisolated(unsafe) static var memoryCommits = false
 
     /// `offlineModels`: the model front ends run on the caller's thread (tools, tests).
     init(offlineModels: Bool = false) { detector = ChordDetector(offline: offlineModels) }
+
+    deinit { learnedShares.deallocate() }
     private let on = AtomicInt(0)
     // Root learning: the UI arms it, the next note (MIDI) or ~¼ s of steady sound (audio) gives the root.
     private let learnArmed = AtomicInt(0)
@@ -58,6 +91,8 @@ final class BassFollow: @unchecked Sendable {
     /// Beats in a row nothing was heard (`onPartBeat`).
     private var silentBeatsHeard = 0
     private let nextPub = AtomicInt(-1), nextInPub = AtomicInt(0), trustPub = AtomicInt(0)
+    /// UI: 1 while the song has no chart and Bass Follow learns its chords as they are played (`ChordMemory`).
+    private let learningPub = AtomicInt(0)
     /// 1 when the prediction is sure (`isPredictionSure`), 2 when it is and the player is silent, so the bass plays
     /// on by itself (`isPlayingOn`); UI / tools read this off the audio thread.
     private let lockPub = AtomicInt(0)
@@ -70,7 +105,31 @@ final class BassFollow: @unchecked Sendable {
     func setOn(_ isOn: Bool) {
         on.value = isOn ? 1 : 0
         follower.enabled = isOn
-        if !isOn { follower.reset() }
+        if !isOn { follower.reset(); forgetAsked.value = 1 }
+    }
+
+    /// Audio thread: the learned chords start over when asked (another song, Bass Follow off).
+    private func forgetIfAsked() {
+        guard forgetAsked.value != 0 else { return }
+        forgetAsked.value = 0
+        memory.reset()
+        lastHeardCode = -1
+        lastSongBeat = -1
+        detector.clearLearnedChords()
+    }
+
+    /// A chord heard (audio thread): into the memory, on the beat it was struck on (`lagSeconds` before now).
+    private func remember(_ c: LiveChord, lagSeconds: Double) {
+        let code = c.root + (c.minor ? 12 : 0)
+        // Only while the beats run: a chord played while stopped has no place in the song (it is taken when the
+        // beats come, if it still sounds).
+        guard learns, code != lastHeardCode, beatSamples > 0, lastSongBeat >= 0,
+              Double(samplesSinceBeat) < 2 * beatSamples else { return }
+        lastHeardCode = code
+        let t = Double(lastSongBeat) + (Double(samplesSinceBeat) - lagSeconds * learnSampleRate) / beatSamples
+        // Changes come on a beat and are never heard early, often later than the lag: towards the beat before.
+        memory.heard(code: code, at: Int(floor(t + 0.3)))
+        if Self.debugMemory { print(String(format: "  heard %@ at beat %.2f → %d (hits %d)", c.name, t, Int(floor(t + 0.3)), memory.hits)) }
     }
 
     /// Chord model for guitar audio.
@@ -142,6 +201,8 @@ final class BassFollow: @unchecked Sendable {
 
     /// Guitar audio. Always updates the input meter; when on, a detected chord becomes pending.
     func feedAudio(left: UnsafePointer<Float>, right: UnsafePointer<Float>?, frames: Int) {
+        forgetIfAsked()
+        samplesSinceBeat += frames
         detector.songRoot = follower.songRoot
         let chord = detector.process(left: left, right: right, frames: frames)
         publishHeard()
@@ -158,6 +219,7 @@ final class BassFollow: @unchecked Sendable {
         // The detector holds its last chord through silence: while nothing sounds, that chord is no news for the
         // bass (with the autopilot it would pull the bass back to the chord from before the stop).
         guard isOn, let chord, detector.inputLevel > 0.02 else { return }
+        remember(chord, lagSeconds: Self.heardLagSeconds)
         // Chord Check: the chart's current chord still sounds, so another heard chord is a slip of the detector.
         if checksChords, nowHeld, expectedNowCode >= 0,
            chord.root != expectedNowCode % 12 || (expectedNowCode / 12 != 2 && (expectedNowCode / 12 == 1) != chord.minor) {
@@ -216,7 +278,12 @@ final class BassFollow: @unchecked Sendable {
     func takeMIDINote(command: UInt8, channel: UInt8, note: UInt8, velocity: UInt8) -> Bool {
         guard isOn, channel != 9 else { return false }
         if command == 0x90 && velocity > 0 && learnArmed.value != 0 { learn(Int(note)); return true }
-        if command == 0x90 && velocity > 0 { follower.noteOn(note); publishHeard(); return true }
+        if command == 0x90 && velocity > 0 {
+            follower.noteOn(note); publishHeard()
+            forgetIfAsked()
+            if let c = follower.midiChord { remember(c, lagSeconds: 0) }
+            return true
+        }
         if command == 0x80 || (command == 0x90 && velocity == 0) { follower.noteOff(note); publishHeard(); return true }
         return false
     }
@@ -255,8 +322,16 @@ final class BassFollow: @unchecked Sendable {
     /// the whole song (counted in song beats); else the part's progression (counted from the part's start).
     func onPartBeat(song: Int, part: Int, beat partBeat: Int, songBeat: Int, beatsPerBar: Int,
                     chords: UnsafeBufferPointer<ChordStep>) {
+        forgetIfAsked()
+        // The beat clock (a beat's length from the last ones; a pause or a jump in between is not a beat).
+        let s = Double(samplesSinceBeat)
+        if s > 0, s < 3 * learnSampleRate {
+            beatSamples = beatSamples == 0 || abs(s - beatSamples) > 0.5 * beatSamples ? s : 0.7 * beatSamples + 0.3 * s
+        }
+        samplesSinceBeat = 0
+        lastSongBeat += 1
         guard isOn, predictionEnabled else { return }
-        let sections = store?.formCount(song: song) ?? 0
+        let sections = useCharts ? (store?.formCount(song: song) ?? 0) : 0
         let beat: Int
         if sections > 0, let store {
             beat = songBeat
@@ -270,18 +345,17 @@ final class BassFollow: @unchecked Sendable {
             beat = partBeat
             if song != predSong || part != predPart {
                 predSong = song; predPart = part
-                predictor.load(chords, beatsPerBar: beatsPerBar)
+                predictor.load(useCharts ? chords : UnsafeBufferPointer(start: nil, count: 0), beatsPerBar: beatsPerBar)
             } else if partBeat == 0 {
                 predictor.reset()
             }
         }
         guard predictor.length > 0 else {
-            expectedNowCode = -1; expectedNextCode = -1; predictionSure = false
-            detector.setExpectation(now: -1, next: -1, trust: 0)
-            nextPub.value = -1; trustPub.value = 0; lockPub.value = 0
             sectionPub.value = -1; chartBeatPub.value = -1
-            return
+            learningPub.value = learns ? 1 : 0
+            return memoryBeat(lastSongBeat)
         }
+        learningPub.value = 0
         chartSongPub.value = predictor.songMode ? 1 : 0
         chartPartPub.value = part
         chartBarPub.value = predictor.beatsPerBar
@@ -323,6 +397,45 @@ final class BassFollow: @unchecked Sendable {
         }
     }
 
+    /// A beat of a song without a chart: what the chords played so far say comes next (`ChordMemory`). The expected
+    /// chord is favoured by the detector and taken the moment it is heard (Instant); on a guess alone the bass does
+    /// not change (`memoryCommits`).
+    private func memoryBeat(_ beat: Int) {
+        // The chords played so far stand in for the song's own chords.
+        if learns, Self.learnsChords, !detector.hasOwnSongChords, memory.shares(into: learnedShares, at: beat) {
+            detector.setLearnedChords(learnedShares)
+        }
+        guard learns, let g = memory.guess() else {
+            expectedNowCode = -1; expectedNextCode = -1; predictionSure = false
+            detector.setExpectation(now: -1, next: -1, trust: 0)
+            nextPub.value = -1; trustPub.value = 0; lockPub.value = 0
+            return
+        }
+        memory.noteGuess(g)
+        let ahead = max(g.beat - beat, 0)
+        if Self.debugMemory {
+            print("beat \(beat): now \(LiveChord(root: g.now % 12, minor: g.now >= 12).name) next \(LiveChord(root: g.next % 12, minor: g.next >= 12).name) at \(g.beat) matched \(g.matched) hits \(memory.hits) applied \(follower.appliedChord?.name ?? "-")")
+        }
+        // With context the trust grows with the guesses that came true; a guess from the chord alone is a hint.
+        let trust: Float = g.matched >= 2 ? min(1, 0.4 + 0.2 * Float(memory.hits)) : 0.2
+        expectedNowCode = g.now
+        expectedNextCode = ahead <= 2 && g.next != g.now ? g.next : -1
+        // A learned guess is no chart: a chord heard against it is not held back (`predictionSure` stays false).
+        // With `memoryCommits` (tools) it changes the bass by itself once sure, where every earlier passage went on
+        // the same way.
+        predictionSure = false
+        let sure = Self.memoryCommits && g.matched >= 2 && memory.hits >= 2 && g.unanimous && predictOn.value != 0
+        detector.setExpectation(now: Int16(g.now), next: Int16(expectedNextCode), trust: trust)
+        if sure, ahead == 0, g.next != g.now {
+            follower.commitPredicted(LiveChord(root: g.next % 12, minor: g.next >= 12, confidence: 0.9))
+        }
+        nextPub.value = g.next != g.now ? g.next : -1
+        nextInPub.value = ahead              // 0: due now (or late)
+        // The UI's "locked" means the bass changes by itself: below that unless the memory commits.
+        trustPub.value = sure ? 100 : min(Int(trust * 100), 99)
+        lockPub.value = sure ? 1 : 0
+    }
+
     /// UI: where in the chart the playing is: the song's form or the part's progression, the chart beat
     /// (-1 = not known yet) and its beats per bar.
     var chartPosition: (songForm: Bool, part: Int, beat: Int, beatsPerBar: Int) {
@@ -338,6 +451,8 @@ final class BassFollow: @unchecked Sendable {
     /// UI: the next chord the chart expects (player's key; root + 12 × quality, -1 none), in how many
     /// beats, and the trust (0…100; 100 = the bass changes on predicted beats).
     var predictedNext: (code: Int, inBeats: Int, trust: Int) { (nextPub.value, nextInPub.value, trustPub.value) }
+    /// The song has no chart: the chords are learned as they are played, `predictedNext` is what was learned.
+    var isLearning: Bool { learningPub.value != 0 }
 
     // MARK: Status (UI)
 
@@ -358,6 +473,13 @@ final class BassFollow: @unchecked Sendable {
     func setSongChords(_ profile: UnsafeBufferPointer<Float>) {
         detector.setSongChords(profile)
         songLoaded.value = 1
+    }
+
+    /// Sequencer (under its lock): song `index` is loaded (on every start too): another song's chords are forgotten.
+    func songLoaded(_ index: Int) {
+        guard index != learnedSong else { return }
+        learnedSong = index
+        forgetAsked.value = 1
     }
 
     /// True while chords should be applied on beat lines.
