@@ -67,7 +67,8 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          percShaker, percTambourine, percClap,
          /// Appended: Maracas switch, and Auto Percussion (generated layers for beats without their own, default off).
          percMaracas, percAuto,
-         /// Bass Follow: when pending chords may become the sounding harmony (strong beats default).
+         /// Bass Follow: when a heard chord becomes the bass's (`ChordCommitGrid`). Tools and tests only: the app always
+         /// changes at once (Instant), and it is no plug-in parameter (since 14.12.2026).
          chordCommitGrid,
          /// Sample kit for percussion layers (`PercLayerKit`: Drum Kit / FreePats / World).
          percKit,

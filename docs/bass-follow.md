@@ -153,8 +153,8 @@ neutral). On a guess alone the bass never changes. Kept through stops and starts
 ## 6. UI (bass section, Bass Follow on)
 
 - **Predict** (the model is fixed: Basic Pitch).
-- **Bass changes** (Advanced, AU parameter "Bass Changes"): Instantly (default, 7.8) / On the beat / On beats 1 and 3 /
-  On the bar: when a heard chord takes over.
+- **Bass changes**: always at once (Instant, 7.8). The choice of On the beat / On beats 1 and 3 / On the bar (Advanced,
+  AU parameter "Bass Changes") was removed on 14.12.2026 (see 9); the tools keep it (`--grid`).
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
 - **Root**: Auto / C … B / Learn; the song's key next to it.
@@ -336,7 +336,7 @@ Goal: the bass takes a chord the moment it is played, also with Predict and Chor
 note already sounding kept the old chord to its end.
 
 What changed:
-- **Instant** (`ChordCommitGrid.instant`, the new default; Bass Follow › Advanced › "Bass changes"): a chord that comes
+- **Instant** (`ChordCommitGrid.instant`, the default; since 14.12.2026 the only one in the app): a chord that comes
   clearly changes the bass the moment it is sure, between beats, and the bass note still sounding moves to it
   (`Sequencer.retuneSoundingBass`: the rest of the note on the new pitch, the sampled bass may slide into it; the old
   MIDI note ends). Clearly: a clear strum (below), the chord the chart has now or next (the prediction runs in the
@@ -347,7 +347,8 @@ What changed:
 - **A clear change at a strum locks on the first run** (`BasicPitchTuning.fastConfidence` 0.6): at a harmonic onset,
   when the new chord is well ahead (confidence ≥ 0.6, `applyPriors`).
 - The AU parameter is now `bassChanges` ("Bass Changes", was `chordCommitGrid` / "Follow Timing", Strong Beats and not
-  shown): projects saved before take Instant instead of the value they kept without anyone choosing it.
+  shown): projects saved before take Instant instead of the value they kept without anyone choosing it. Removed on
+  14.12.2026: the app always changes at once (see 9).
 
 `SongFollowEval --config=nopredict` (as the plug-in with Predict off) and `--config=full` (Predict on); 24 songs
 (`--songs=24`, about 50 min each way); "arr": the song's arrangement with its melody on one guitar, "strum": only the
@@ -372,8 +373,8 @@ of it sounding ("heard", counts retuned notes):
 | **Now** | arr | **80.8 %** | 4.77 | **0.35 s** |
 
 The price: with a melody in the playing, about two more wrong changes a minute (a melody note at a strum taken for a
-new chord). Players of single notes or riffs set "Bass changes" to "On the beat" (steadier: the detector's slips are
-mostly gone by the next beat). Tried and left out (same 24 songs): every strum on the first run (strum 0.17 s, arr
+new chord). (Until 14.12.2026, players of single notes or riffs could make the bass wait for the beat; see 9.) Tried
+and left out (same 24 songs): every strum on the first run (strum 0.17 s, arr
 9.1 wrong/min); the follower's own grid kept but 2 runs without a strum (arr 6.0/min); confidence 0.5 (7.7/min) or 0.7
 (0.34 s, no faster than Instant alone); the new root also the loudest bass note (no change: it always was); a larger
 note change at the strum (novelty ≥ 0.7: no longer fast for real changes either); Basic Pitch every 0.05 s (0.03 s
@@ -455,6 +456,9 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 - Prior multiplicative and soft, strength by fit: it does no harm with a wrong profile.
 - Instant over the beat grid (7.8): the bass the moment a chord is clear, a sounding note moved to it; unclear chords
   still wait for a beat, which filters the detector's slips.
+- Instant only (14.12.2026): waiting for the beat (On the beat, beats 1 and 3, the bar) was a choice few would make
+  knowingly (every real change up to a beat later, for a few fewer slips with a melody) and confused; removed from the
+  UI and the AU parameters (projects keep nothing of it), kept for the tools.
 - Learning without a chart (7.9) only expects: the expected chord is favoured and taken at once, but the bass never
   changes on a guess alone (a song may go on differently the second time; a chart's Predict has the whole form).
 - Prediction: offsets only in whole bars, lag tolerated; only active after confirmed changes; only when

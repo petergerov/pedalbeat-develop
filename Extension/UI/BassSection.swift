@@ -26,8 +26,6 @@ final class BassControls {
     private(set) var chordCheck = false
     /// The bass line: Auto, Simple or Advanced (`BassLineChoice`), per song.
     private(set) var bassLine = BassLineChoice.auto
-    /// When a chord heard becomes the bass's: at once (Instant) or on the beat (`ChordCommitGrid`).
-    private(set) var timing = ChordCommitGrid.instant
 
     /// Writes a parameter (set by the view model once it can observe the tree).
     @ObservationIgnored var send: (ParamAddress, Double) -> Void = { _, _ in }
@@ -42,7 +40,6 @@ final class BassControls {
         predict = engine.parameter(.followPredict) >= 0.5
         chordCheck = engine.parameter(.followChordCheck) >= 0.5
         bassLine = BassLineChoice(rawValue: Int(engine.parameter(.bassLine))) ?? .auto
-        timing = ChordCommitGrid(rawValue: Int(engine.parameter(.chordCommitGrid).rounded())) ?? .instant
     }
 
     func setBassLine(_ c: BassLineChoice) {
@@ -61,11 +58,6 @@ final class BassControls {
     func setChordCheck(_ on: Bool) {
         chordCheck = on
         send(.followChordCheck, on ? 1 : 0)
-    }
-
-    func setTiming(_ g: ChordCommitGrid) {
-        timing = g
-        send(.chordCommitGrid, Double(g.rawValue))
     }
 
     func setFollowKey(_ k: Int) {
@@ -163,7 +155,6 @@ struct BassSection: View {
                         BassLineRow(bass: bass, engine: model.engine)
                         if bass.follow {
                             FollowOptionsRow(bass: bass)
-                            FollowTimingRow(bass: bass)
                             // Where the song is (section, its chords in order, the lock state) is in the display
                             // above, under the parts (`SongPositionView`).
                             FollowRootRow(engine: model.engine, bass: bass, selectedSong: model.selectedSong)
@@ -259,42 +250,6 @@ private struct FollowOptionsRow: View {
                 .fixedSize()
                 .help("A second way to listen (to compare): besides recognising any chord, it checks whether the chord the song's chart expects now, or next, sounds, by its tones and their overtones. A next chord heard clearly changes the bass sooner; while the current chord sounds, a misheard one is ignored. Needs a song with chords. After guitarist.tools (MIT).")
             Spacer(minLength: 0)
-        }
-    }
-}
-
-/// Advanced: when a chord heard becomes the bass's. Instant (the default) changes the bass the moment the chord is sure,
-/// also in the middle of a note; the others wait for a beat (steadier when single notes or a melody are played).
-private struct FollowTimingRow: View {
-    let bass: BassControls
-    private let choices: [ChordCommitGrid] = [.instant, .everyBeat, .strongBeats, .bar]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("Bass changes").foregroundStyle(Theme.dim)
-            Menu {
-                ForEach(choices, id: \.rawValue) { g in
-                    Button { bass.setTiming(g) } label: {
-                        if g == bass.timing { Label(Self.title(g), systemImage: "checkmark") } else { Text(Self.title(g)) }
-                    }
-                }
-            } label: {
-                Text(Self.title(bass.timing)).menuAccessibility("Bass changes", value: Self.title(bass.timing))
-            }
-            .menuStyle(.button)
-            .buttonStyle(PanelButtonStyle())
-            .fixedSize()
-            .help("When the bass takes a chord you play: Instantly (the fastest: the moment the chord is sure, a note already sounding moves to it), on the next beat, on beats 1 and 3, or on the bar. The later, the steadier when you play single notes or a melody.")
-            Spacer(minLength: 0)
-        }
-    }
-
-    static func title(_ g: ChordCommitGrid) -> String {
-        switch g {
-        case .instant: "Instantly"
-        case .everyBeat: "On the beat"
-        case .strongBeats: "On beats 1 and 3"
-        case .bar: "On the bar"
         }
     }
 }

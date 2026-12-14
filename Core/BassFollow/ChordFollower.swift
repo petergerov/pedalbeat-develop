@@ -46,7 +46,8 @@ public struct LiveChord: Equatable, Sendable {
     }
 }
 
-/// When the bass is allowed to adopt a new live chord (anti-flicker grid).
+/// When the bass is allowed to adopt a new live chord. The app always uses `.instant` (since 14.12.2026, no choice in
+/// the UI or the plug-in's parameters); the beat grids stay for the tools (`SongFollowEval --grid`) and tests.
 public enum ChordCommitGrid: Int, CaseIterable, Sendable {
     /// Every beat line (legacy / tight tracking).
     case everyBeat = 0

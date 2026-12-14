@@ -501,11 +501,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
             p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count + DrumEngine.maxBassKits - 1), .indexed,
               strings: bassKitNames),
-            // "bassChanges" since 13.12.2026 (was "chordCommitGrid", Strong Beats, not shown): projects saved before
-            // take the new default, Instant, instead of the old value they kept without anyone choosing it.
-            p("bassChanges", "Bass Changes", .chordCommitGrid,
-              0, Float(ChordCommitGrid.allCases.count - 1), .indexed,
-              strings: ChordCommitGrid.allCases.map(\.name)),
+            // No "Bass Changes" (`chordCommitGrid`) since 14.12.2026: Bass Follow always changes at once (Instant);
+            // projects saved with it keep nothing of it.
             p("followPredict", "Follow Predict", .followPredict, 0, 1, .boolean),
             p("followChordCheck", "Follow Chord Check", .followChordCheck, 0, 1, .boolean),
             p("drumsVolume", "Drums Level", .drumsVolume, 0, 1.5, .linearGain),
@@ -598,7 +595,6 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             case .bassKit:
                 let i = Int(v.rounded())
                 return BassKit(rawValue: i)?.name ?? kits.bassKits.dropFirst(max(i - BassKit.count, 0)).first?.name ?? "Bass"
-            case .chordCommitGrid: return ChordCommitGrid(rawValue: Int(v.rounded()))?.name ?? "Strong Beats"
             case .percKit: return PercLayerKit(rawValue: Int(v.rounded()))?.name ?? "Drum Kit"
             case .shakerFeel: return ShakerFeel(rawValue: Int(v.rounded()))?.name ?? "Grid"
             case .shakerPocket: return String(format: "%+.0f ms", v)
