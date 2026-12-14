@@ -25,8 +25,8 @@ Marketing: partner links for Bluetooth footswitches on the website.
 ## Build
 
 `./Tools/archive-ios-appstore.sh` archives `PedalBeat-iOS` with `PEDALBEAT_FREE=YES` from an empty build folder and
-checks it: no song pack (MIDI Songs, bb Songs), only CC0 / CC BY kits, both privacy manifests, ONNX Runtime's
-license. `UPLOAD=1` uploads it (the app record must exist). Version and build come from `project.yml`
+checks it: no song pack (MIDI Songs, bb Songs), only CC0 / CC BY kits, both privacy manifests, Basic Pitch's
+Core ML model and license, no ONNX Runtime (since 14.12.2026). `UPLOAD=1` uploads it (the app record must exist). Version and build come from `project.yml`
 (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`): raise the build number for every upload.
 
 ## Still to do before the first submission
@@ -40,7 +40,7 @@ license. `UPLOAD=1` uploads it (the app record must exist). Version and build co
 | Support page with a way to reach you (the App Store asks for one) | **user: which contact to publish** |
 | Screenshots from the App Store build (no MIDI Songs / bb content in them) | to make |
 | Song index (`docs/rights.md`): rebuild from own data | open, before charging money |
-| Acknowledgements page in the app (ONNX Runtime, Basic Pitch, kit credits) | open |
+| Acknowledgements page in the app (Basic Pitch, kit credits) | open |
 | Test on an Apple Silicon Mac through TestFlight | after the first upload |
 | The Mac installer's plug-in has the same id as the iPad app's (`com.pedalbeat.app.au`): one Mac with both shows it twice | decide |
 

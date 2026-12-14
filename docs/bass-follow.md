@@ -50,8 +50,8 @@ for it (the app wasn't released, so no projects depend on it). The other models 
 | Model | What it is | Notes |
 |---|---|---|
 | Mixed / Guitar / Keys / Voice | Goertzel chroma + small MLP/CNN ensemble + HMM | trained almost only on synthetic chroma vectors and `BeatBudyTest.wav`; weak on real guitar |
-| Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow |
-| **Basic Pitch** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.onnx`, 230 KB): polyphonic note transcription, 88 pitches | **the one the plugin uses**; chords from the notes heard instead of filter-bank chroma. Not tied to an instrument (trained on many, piano and voice among them); tuned and measured here on guitar only. Named "Guitar (Basic Pitch)" until 2026-11-30 |
+| Guitar (Solitito) | ready-made ONNX model (MIT, greblus/solitito-ai) | solid, rather slow; tools only since 14.12.2026 (the apps carry no ONNX Runtime, 7.10) |
+| **Basic Pitch** | Spotify Basic Pitch (Apache 2.0, `Extension/Resources/BasicPitch/nmp.mlpackage`, 270 KB, run by Core ML on the CPU since 14.12.2026, 7.10; the same model as `nmp.onnx`, which the tools can still run): polyphonic note transcription, 88 pitches | **the one the plugin uses**; chords from the notes heard instead of filter-bank chroma. Not tied to an instrument (trained on many, piano and voice among them); tuned and measured here on guitar only. Named "Guitar (Basic Pitch)" until 2026-11-30 |
 
 Basic Pitch in detail (`BasicPitchEngine`, `ChordDetector.processBasicPitch`):
 - Runs on its own thread (the audio thread only writes into a ring), resamples to 22.05 kHz, runs every
@@ -436,13 +436,54 @@ Tried and left out:
 Songs with a chart are not touched by the learning: `--config=full` on the 24 songs gives the same numbers to the
 last digit.
 
+### 7.10 Core ML instead of ONNX Runtime (14.12.2026)
+
+Goal: a smaller app (and a faster model). Basic Pitch was the only model the apps ran with ONNX Runtime, a 16 MB
+library for a 230 KB model. Spotify publishes the same model as a Core ML package (`nmp.mlpackage`, float32; their
+`nmp.onnx` is byte for byte ours); Core ML is part of the system.
+
+One run on a 2 s window (M2 Pro), and the largest difference of the 172 × 88 note activations to ONNX Runtime:
+
+| Basic Pitch on | Median | Notes differ by |
+|---|---:|---:|
+| ONNX Runtime (one thread, as before) | 32.9 ms | |
+| **Core ML, CPU** | **9.6 ms** | 3e-6 |
+| Core ML, CPU + GPU | 3.4 ms | 4e-6 |
+| Core ML, CPU + Neural Engine | 10.8 ms | 3e-6 |
+| Core ML, all | 4.8 ms | 4e-6 |
+
+- **CPU only** (`computeUnits = .cpuOnly`): iOS does not let an app use the GPU while it runs in the background (a
+  host with the screen locked), and the Neural Engine is no faster for this float32 model. 6 ms more than the GPU
+  are nothing against Basic Pitch's own delay (about 0.2 s).
+- **The same recognition**: `SongFollowEval` on the 24 songs gives the same numbers (`--config=learn` to the last
+  digit; `--config=full` with a melody 80.8 → 80.7 % right, 4.77 → 4.74 wrong changes a minute, heard 0.35 → 0.34 s;
+  strummed the same).
+- **Live**: a result is there 23 ms sooner, and a run takes 13.6 ms of CPU time instead of 32.9 ms (Core ML uses a
+  little more than one core: 10.6 ms on the clock). On a slower device the worker ran less often once a run took
+  more than 40 ms (it uses at most 40 % of a core): Core ML keeps the 0.1 s cadence there (not measured on an iPhone
+  yet).
+- **The App Store build: 51 → 34 MB** (ONNX Runtime and its notices gone; the compiled model is 270 KB).
+- Core ML allocated new output buffers on every run; under load (9 eval processes, a run every 0.05 s) that failed
+  ("Failed to allocate E5 buffer object … IOSurface", an Objective-C exception that ends the process: 13 of 32
+  runs). The worker gives Core ML fixed buffers for all three outputs (`outputBackings`): no allocation per run, no
+  crash in the same 32 runs.
+- Left out: a run every 0.05 s, which Core ML would make cheaper than ONNX Runtime every 0.1 s: with a melody more
+  wrong changes (learned 5.4 → 8.3 a minute; with a chart 4.7 → 7.0 and 80.7 → 75.9 % right, heard 0.34 → 0.42 s),
+  strummed no faster.
+
+Build: `Extension/Resources/BasicPitch/nmp.mlpackage` is compiled into the plug-in (`BasicPitch/nmp.mlmodelc`, the
+"Embed Basic Pitch Model" phase); tools and tests compile it on the fly (`MLModel.compileModel`). The app targets
+build with `PEDALBEAT_NO_ORT` (no `SolititoORT.cpp`, no ONNX Runtime; the Solitito model cannot run there). The tools
+(`swiftc … -lonnxruntime`) keep ONNX Runtime: Solitito, and `SongFollowEval --ort` runs Basic Pitch as before. The
+eval runs 3× faster too.
+
 ## 8. Tools
 
 | Tool | Purpose |
 |---|---|
 | `Tools/ChordEval` | recognition on labeled recordings: single file or `--batch=list.txt`; models inline (reproducible); `--bp=…` Basic Pitch tuning, `--prior-only`, `--shift`, `--profile` |
 | `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
-| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full/nopredict`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time), `--strum` (only the chart's chords), speed (7.8): `--grid=0…3`, `--fconfirm=`, `--dconfirm=`, `--lag=`, `--avg=`, `--hop=`, `--novelty=`, `--fastconf=`, `--instantall`, `--latfile=` (every change's latency); learning (7.9): `--config=learn`, `--nomemory`, `--nolearnedchords`, `--learnedheld`, `--memcommit`, `--debugmemory`, `--nochart`; also scores the song map's section kind and the "heard" latency |
+| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full/nopredict`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time), `--strum` (only the chart's chords), speed (7.8): `--grid=0…3`, `--fconfirm=`, `--dconfirm=`, `--lag=`, `--avg=`, `--hop=`, `--novelty=`, `--fastconf=`, `--instantall`, `--latfile=` (every change's latency), `--ort` (Basic Pitch on ONNX Runtime, 7.10); learning (7.9): `--config=learn`, `--nomemory`, `--nolearnedchords`, `--learnedheld`, `--memcommit`, `--debugmemory`, `--nochart`; also scores the song map's section kind and the "heard" latency |
 | `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
 | `Tools/laneextract` (`songpack`) | produces `chords`, `bassChords` (on the key's root), part `chords`, `form` (old way, `USE_LANEEXTRACT=1`) |
 
@@ -459,6 +500,8 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 - Instant only (14.12.2026): waiting for the beat (On the beat, beats 1 and 3, the bar) was a choice few would make
   knowingly (every real change up to a beat later, for a few fewer slips with a melody) and confused; removed from the
   UI and the AU parameters (projects keep nothing of it), kept for the tools.
+- Basic Pitch on Core ML, on the CPU (7.10): the same notes, 3.4× faster, 16 MB smaller; the GPU is not allowed in
+  the background on iOS.
 - Learning without a chart (7.9) only expects: the expected chord is favoured and taken at once, but the bass never
   changes on a guess alone (a song may go on differently the second time; a chart's Predict has the whole form).
 - Prediction: offsets only in whole bars, lag tolerated; only active after confirmed changes; only when

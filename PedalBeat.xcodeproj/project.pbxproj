@@ -10,7 +10,6 @@
 		031137354D199B45BAE20979 /* PercussionGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B65EE707A7F7D7B66B6FE9AC /* PercussionGenerator.swift */; };
 		0390D3ADCB982EDA71C4128C /* FeedbackButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */; };
 		03F3537432FC7FB695A4D38A /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
-		0441C10E88D641AC9E2327A6 /* libonnxruntime.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		053F235CCF7AC6FF889EA353 /* PercussionGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B65EE707A7F7D7B66B6FE9AC /* PercussionGenerator.swift */; };
 		0711FC1BC8A6698F4A967F8F /* MIDIWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */; };
 		0852AE0AF6B4D37593A3B6D2 /* HostModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24F25298BB0AF37923AEF31 /* HostModel.swift */; };
@@ -49,7 +48,6 @@
 		2A584311B4362D58540B9BD8 /* HostModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24F25298BB0AF37923AEF31 /* HostModel.swift */; };
 		2B8F56CF246D7EEF21E21912 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64CBA290A03A981C1F54D126 /* SetupView.swift */; };
 		2BA4131233CD8EB6E9C49DE0 /* SetlistCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61F71E84BD9E21CF15BA3E75 /* SetlistCloud.swift */; };
-		2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		2D8BEDFEAF8E856D4CA0D4C6 /* ProAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69EE535490D911FB952A9779 /* ProAccess.swift */; };
 		2E5898513134D1C375D5A78A /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
 		2EEAD5B1B15ECF544F0256E4 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
@@ -64,9 +62,7 @@
 		3737E5F0F9875DF1BCEF1DFB /* ContentPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE1CC96F51187EDDC4608FD /* ContentPack.swift */; };
 		37CDDA04E80F77A2E19A9CC4 /* PedalBeatHostUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F1295C3F2DC08414440EC0 /* PedalBeatHostUnit.swift */; };
 		37FF8E1CC0E52540301360CA /* SongPositionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472CF053683E74476AAF4EB /* SongPositionView.swift */; };
-		3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		3954D340C25A2CB3901B15A6 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64CBA290A03A981C1F54D126 /* SetupView.swift */; };
-		3AD47CEDBD2931DB9662CCB1 /* libonnxruntime.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */; };
 		3CA031F6BD568C8A79EA0545 /* SolititoChord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */; };
 		402B89CF3C3318D7BCB6D5BD /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7901E6746E98660472C07D7 /* MainView.swift */; };
 		4183F12EBE465F8FDD501B8B /* DrumEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */; };
@@ -90,7 +86,6 @@
 		54522C9EBD75B8E61B726332 /* BassSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A439ECA3D0A3C0942F91E667 /* BassSampler.swift */; };
 		5453FB642C0350283814CCD2 /* BassSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6B3BC3B58821D01C8A859C /* BassSection.swift */; };
 		54A0E9EB689741937AA3341B /* MIDIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43DF6A410CDC471080E98F64 /* MIDIControl.swift */; };
-		56A6682F7273B880A15F0187 /* onnxruntime-dynamic.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */; };
 		56C9AC598145670A96D5C5E3 /* KitDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C14B4995FC15AA32A121A0C /* KitDownloads.swift */; };
 		5879832B7BA14D27E557B095 /* SampleKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D96DB03A8626D986BC7989 /* SampleKit.swift */; };
 		5B14469D7B68E6A8124028E4 /* Percussion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D497A303A2E1B3E1D2C8736 /* Percussion.swift */; };
@@ -100,7 +95,6 @@
 		5DC1CA949E51B56E09A08DFB /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A919DBA405E47697C655F97 /* Feedback.swift */; };
 		5E2FF764FA08CB8A7A0CBB9D /* Atomic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08351B40E8DAD95BD1D9B6C2 /* Atomic.swift */; };
 		5E750242A17F81B123C96A17 /* KitDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C14B4995FC15AA32A121A0C /* KitDownloads.swift */; };
-		5FE903BCCC6D970286DABAF6 /* onnxruntime-dynamic.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		602F6091545A9141D454B360 /* MIDIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43DF6A410CDC471080E98F64 /* MIDIControl.swift */; };
 		617C89848DE149A45B7DC550 /* MIDIClockPort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49639D5710B93907994F1D44 /* MIDIClockPort.swift */; };
 		64E456954001E7D31B1D9152 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 009283424CD34CDFD1339365 /* PrivacyInfo.xcprivacy */; };
@@ -108,7 +102,6 @@
 		664D36BBE7232C3D551FFFA3 /* SongLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A8D173E503BAAC48554017 /* SongLibrary.swift */; };
 		6659B3C265DC4B544D47F801 /* KitComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B84E885C89E7681D6852FD6 /* KitComposer.swift */; };
 		6961F7E97C82EAC08A9E1DBD /* MIDIFolderImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7910D05A7E119DD2D317EA5D /* MIDIFolderImport.swift */; };
-		6D481E3BDA5670BD36007679 /* onnxruntime-dynamic.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */; };
 		6E39254853AFC75F065A92ED /* BBSImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D99974787381F977C2522907 /* BBSImport.swift */; };
 		6F3F2EBBA9F4EFED7ABEF9E1 /* BassGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C295C1D703CB24493EFC4D /* BassGenerator.swift */; };
 		6F4ECFF641D80EFA1CFAE25C /* BassSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B460CA4E267295434D1E14E /* BassSynth.swift */; };
@@ -129,7 +122,6 @@
 		81B52D6A0F51774E1849A3C8 /* MIDIClockPort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49639D5710B93907994F1D44 /* MIDIClockPort.swift */; };
 		81BE0718BC4325C84D641983 /* SectionKindModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC7008DB6882687BFA412E53 /* SectionKindModel.swift */; };
 		826A5189C62E867CF4B2D350 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7901E6746E98660472C07D7 /* MainView.swift */; };
-		829C581C368C483CDA60253C /* SolititoORT.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */; };
 		8344DE92379FEAFE00055BAF /* Atomic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08351B40E8DAD95BD1D9B6C2 /* Atomic.swift */; };
 		8386E25AA31EF2193E18F1B8 /* ResourceBundles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 093ABB91B59004707A8B178C /* ResourceBundles.swift */; };
 		8405ECADDE6A3F88D81C9BCA /* FactoryLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CBF9EE074D2082860F6E85 /* FactoryLibrary.swift */; };
@@ -256,28 +248,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		07F7D94FE843420947CA4029 /* Embed Frameworks */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 10;
-			files = (
-				0441C10E88D641AC9E2327A6 /* libonnxruntime.dylib in Embed Frameworks */,
-			);
-			name = "Embed Frameworks";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		3595D95EC51115407247CF94 /* Embed Frameworks */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 10;
-			files = (
-				5FE903BCCC6D970286DABAF6 /* onnxruntime-dynamic.xcframework in Embed Frameworks */,
-			);
-			name = "Embed Frameworks";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		8EF84176835751CFB307619E /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -324,7 +294,6 @@
 		32D96DB03A8626D986BC7989 /* SampleKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleKit.swift; sourceTree = "<group>"; };
 		33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordDetector.swift; sourceTree = "<group>"; };
 		3B6F3F184F77DB297E8BCDE8 /* AudioIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioIO.swift; sourceTree = "<group>"; };
-		3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "onnxruntime-dynamic.xcframework"; path = "ThirdParty/onnxruntime/ios/onnxruntime-dynamic.xcframework"; sourceTree = "<group>"; };
 		3D5326F7AC086E06B2D0B7D0 /* ChordML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordML.swift; sourceTree = "<group>"; };
 		3DC2371AE943319A35283504 /* HostMixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMixer.swift; sourceTree = "<group>"; };
 		3DEF5249D90094CEA5FB9D51 /* FeedbackButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackButton.swift; sourceTree = "<group>"; };
@@ -362,12 +331,10 @@
 		B61EE7B91181D0E205CD5270 /* PedalBeatAU-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "PedalBeatAU-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B65EE707A7F7D7B66B6FE9AC /* PercussionGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PercussionGenerator.swift; sourceTree = "<group>"; };
 		B70BE826BB029B92A7DA4798 /* ChordMLWeights+Trained.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChordMLWeights+Trained.swift"; sourceTree = "<group>"; };
-		BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libonnxruntime.dylib; path = ThirdParty/onnxruntime/lib/libonnxruntime.dylib; sourceTree = "<group>"; };
 		C1EE47D872E0F4A8219286A3 /* DrumEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrumEngine.swift; sourceTree = "<group>"; };
 		C24F25298BB0AF37923AEF31 /* HostModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostModel.swift; sourceTree = "<group>"; };
 		C35E5263DA0BB305AE86308A /* PedalBeatAU-iOS.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "PedalBeatAU-iOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C4FF081C476DE704B786A295 /* MixerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixerView.swift; sourceTree = "<group>"; };
-		C586B48632CE31E70A88E2A5 /* SolititoORT.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SolititoORT.h; sourceTree = "<group>"; };
 		C8E25748B16910C49DAC3541 /* SongChords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongChords.swift; sourceTree = "<group>"; };
 		CC1BBCF042F59416E3FE6855 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
 		CC7008DB6882687BFA412E53 /* SectionKindModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionKindModel.swift; sourceTree = "<group>"; };
@@ -384,38 +351,10 @@
 		EA4329151496033C4674AED6 /* Sequencer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sequencer.swift; sourceTree = "<group>"; };
 		F591C3E11AFBF971BFE3705F /* SetlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetlistView.swift; sourceTree = "<group>"; };
 		F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIWriter.swift; sourceTree = "<group>"; };
-		F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SolititoORT.cpp; sourceTree = "<group>"; };
 		F8DD00898955B722C52805B5 /* ChordVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordVerifier.swift; sourceTree = "<group>"; };
 		F8F4C8764B7F2AF50E62F270 /* SongEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongEditorView.swift; sourceTree = "<group>"; };
 		F92CEB9958EF12221731D711 /* ChordFollower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordFollower.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
-
-/* Begin PBXFrameworksBuildPhase section */
-		714AD864729FE95F322594A4 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				56A6682F7273B880A15F0187 /* onnxruntime-dynamic.xcframework in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		BD81F682856D2ECFA756883C /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6D481E3BDA5670BD36007679 /* onnxruntime-dynamic.xcframework in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E6F21AC831278B58A6322F09 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				3AD47CEDBD2931DB9662CCB1 /* libonnxruntime.dylib in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		10E2C5B99C6BC34869A82005 = {
@@ -424,7 +363,6 @@
 				CF1160C2315A38CB332E1AB3 /* App */,
 				1AE98CA0FC7F248C73DC3BB1 /* Core */,
 				569D29350D083DB31480F003 /* Extension */,
-				C4D39F398382465F409F6096 /* Frameworks */,
 				3DC3403128D0AE0E264C5367 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -526,8 +464,6 @@
 				D66AB294C10A571EDE972DD1 /* ChordPredictor.swift */,
 				F8DD00898955B722C52805B5 /* ChordVerifier.swift */,
 				7F37C0A4F638E357B05D8F6F /* SolititoChord.swift */,
-				F77ACFA8577B38F8752387C8 /* SolititoORT.cpp */,
-				C586B48632CE31E70A88E2A5 /* SolititoORT.h */,
 				C8E25748B16910C49DAC3541 /* SongChords.swift */,
 			);
 			path = BassFollow;
@@ -553,15 +489,6 @@
 				8472CF053683E74476AAF4EB /* SongPositionView.swift */,
 			);
 			path = UI;
-			sourceTree = "<group>";
-		};
-		C4D39F398382465F409F6096 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				BDAFE9465C066FE3EE0F123E /* libonnxruntime.dylib */,
-				3B8CAD4AD30175CC5029DB50 /* onnxruntime-dynamic.xcframework */,
-			);
-			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		CF1160C2315A38CB332E1AB3 /* App */ = {
@@ -616,7 +543,6 @@
 				94284FE601ED7A161D886741 /* Remove Built-in Solitito Model */,
 				C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */,
 				A3A4643E3F142501797D233E /* Resources */,
-				714AD864729FE95F322594A4 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -640,8 +566,6 @@
 				A02AA21A990CEF449A030B0D /* Embed Basic Pitch Model */,
 				902141384D8871F5AD35744A /* Embed Percussion Layer Kits */,
 				2D6A896849C20430342EF900 /* Resources */,
-				E6F21AC831278B58A6322F09 /* Frameworks */,
-				07F7D94FE843420947CA4029 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -660,9 +584,7 @@
 			buildPhases = (
 				3BB56FACDC0729AF24046A5D /* Sources */,
 				F25E3B545492CA354623A391 /* Resources */,
-				BD81F682856D2ECFA756883C /* Frameworks */,
 				8EF84176835751CFB307619E /* Embed Foundation Extensions */,
-				3595D95EC51115407247CF94 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -894,23 +816,15 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
-				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
-				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
-				"$(SRCROOT)/ThirdParty/onnxruntime/LICENSE",
-				"$(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt",
 			);
 			name = "Embed Basic Pitch Model";
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n# ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.\nORT=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime\"\nmkdir -p \"${ORT}\"\ncp -f \"${SRCROOT}/ThirdParty/onnxruntime/LICENSE\" \"${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt\" \"${ORT}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nRES=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nrm -rf \"${RES}/BasicPitch\" \"${RES}/ONNXRuntime\"\nmkdir -p \"${RES}/BasicPitch\"\nxcrun coremlcompiler compile \"${SRC}/nmp.mlpackage\" \"${RES}/BasicPitch\" > /dev/null\ncp -f \"${SRC}/LICENSE\" \"${RES}/BasicPitch/\"\n";
 		};
 		C73499132254C72FE92B8C16 /* Embed Basic Pitch Model */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -921,23 +835,15 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
-				"$(SRCROOT)/Extension/Resources/BasicPitch/nmp.onnx",
-				"$(SRCROOT)/Extension/Resources/BasicPitch/LICENSE",
-				"$(SRCROOT)/ThirdParty/onnxruntime/LICENSE",
-				"$(SRCROOT)/ThirdParty/onnxruntime/ThirdPartyNotices.txt",
 			);
 			name = "Embed Basic Pitch Model";
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/nmp.onnx",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BasicPitch/LICENSE",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/LICENSE",
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ONNXRuntime/ThirdPartyNotices.txt",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nDEST=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BasicPitch\"\nmkdir -p \"${DEST}\"\ncp -f \"${SRC}/nmp.onnx\" \"${SRC}/LICENSE\" \"${DEST}/\"\n# ONNX Runtime (MIT) runs the models: its license and third-party notices go with it.\nORT=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ONNXRuntime\"\nmkdir -p \"${ORT}\"\ncp -f \"${SRCROOT}/ThirdParty/onnxruntime/LICENSE\" \"${SRCROOT}/ThirdParty/onnxruntime/ThirdPartyNotices.txt\" \"${ORT}/\"\n";
+			shellScript = "set -euo pipefail\nSRC=\"${SRCROOT}/Extension/Resources/BasicPitch\"\nRES=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nrm -rf \"${RES}/BasicPitch\" \"${RES}/ONNXRuntime\"\nmkdir -p \"${RES}/BasicPitch\"\nxcrun coremlcompiler compile \"${SRC}/nmp.mlpackage\" \"${RES}/BasicPitch\" > /dev/null\ncp -f \"${SRC}/LICENSE\" \"${RES}/BasicPitch/\"\n";
 		};
 		C7E5BA4030C3ED7AA3A7A289 /* Embed Song Pack */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1075,7 +981,6 @@
 				2B8F56CF246D7EEF21E21912 /* SetupView.swift in Sources */,
 				5C165D1B8E81B17DCD78152B /* ShakerStack.swift in Sources */,
 				C3A265AFA101F9FCBDA0095C /* SolititoChord.swift in Sources */,
-				829C581C368C483CDA60253C /* SolititoORT.cpp in Sources */,
 				70559FED87D8CF3350205821 /* SongChords.swift in Sources */,
 				F498AC99C1896AF5A3E49288 /* SongEditorView.swift in Sources */,
 				DEF36034B1DA0353A4F75DA4 /* SongIndex.swift in Sources */,
@@ -1148,7 +1053,6 @@
 				3954D340C25A2CB3901B15A6 /* SetupView.swift in Sources */,
 				D1B4825BEDC688C44DB160D8 /* ShakerStack.swift in Sources */,
 				3CA031F6BD568C8A79EA0545 /* SolititoChord.swift in Sources */,
-				2D0EB70E8A0DAD2664F7C363 /* SolititoORT.cpp in Sources */,
 				50DFBCB47DAF6159B0E9ECCA /* SongChords.swift in Sources */,
 				FAF652F9F495FFDE8134A1D4 /* SongEditorView.swift in Sources */,
 				4F28CE4D5F9332A7E090BC1A /* SongIndex.swift in Sources */,
@@ -1221,7 +1125,6 @@
 				8C787F7FEA79AF917C3E415B /* SetupView.swift in Sources */,
 				A36D45E43B8D9DD8855F10B0 /* ShakerStack.swift in Sources */,
 				C06596EB61A9E0169F6E85F6 /* SolititoChord.swift in Sources */,
-				3840BBE4550E09903854AA84 /* SolititoORT.cpp in Sources */,
 				23CF6E99BAC3F3081FB5F463 /* SongChords.swift in Sources */,
 				BD9EDB09F626C866FD762335 /* SongEditorView.swift in Sources */,
 				E8405E85FCF1D1B61C89DF12 /* SongIndex.swift in Sources */,
@@ -1270,22 +1173,21 @@
 		2D378D7ABAB9D60DA03CE638 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "Extension/PedalBeatAU-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/ios\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = Extension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				OTHER_LDFLAGS = "$(inherited) -lc++";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app.au;
 				PRODUCT_NAME = PedalBeatAU;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -1298,24 +1200,19 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "App/PedalBeat-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/ios\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = "App/Info-iOS.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				OTHER_LDFLAGS = "$(inherited) -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app;
 				PRODUCT_NAME = PedalBeat;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1393,27 +1290,21 @@
 		4D83BCC732B9848B9748794D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "Extension/PedalBeatAU-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/lib\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = Extension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/lib";
-				OTHER_LDFLAGS = "$(inherited) -lonnxruntime -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app.au;
 				PRODUCT_NAME = PedalBeatAU;
 				PROVISIONING_PROFILE_SPECIFIER = "$(PEDALBEAT_PROFILE_AU)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -1423,22 +1314,21 @@
 		698F5C378F1FB0359038EC84 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "Extension/PedalBeatAU-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/ios\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = Extension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				OTHER_LDFLAGS = "$(inherited) -lc++";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app.au;
 				PRODUCT_NAME = PedalBeatAU;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -1531,27 +1421,21 @@
 		A90FA7CB839671366A2BAB79 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "Extension/PedalBeatAU-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/lib\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = Extension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/lib";
-				OTHER_LDFLAGS = "$(inherited) -lonnxruntime -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app.au;
 				PRODUCT_NAME = PedalBeatAU;
 				PROVISIONING_PROFILE_SPECIFIER = "$(PEDALBEAT_PROFILE_AU)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -1584,24 +1468,19 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = "App/PedalBeat-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\"ThirdParty/onnxruntime/ios\"",
-				);
-				HEADER_SEARCH_PATHS = "$(inherited) ThirdParty/onnxruntime/include Core Core/BassFollow";
+				HEADER_SEARCH_PATHS = "$(inherited) Core Core/BassFollow";
 				INFOPLIST_FILE = "App/Info-iOS.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				OTHER_LDFLAGS = "$(inherited) -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.pedalbeat.app;
 				PRODUCT_NAME = PedalBeat;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PEDALBEAT_NO_ORT";
 				SWIFT_OBJC_BRIDGING_HEADER = "Core/PedalBeat-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				TARGETED_DEVICE_FAMILY = "1,2";

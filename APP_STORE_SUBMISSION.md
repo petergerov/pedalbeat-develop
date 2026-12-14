@@ -13,7 +13,8 @@ Mac outside the store keeps the Developer ID installers (GitHub releases of `pet
    `MARKETING_VERSION` stays 1.0.0. A new `MARKETING_VERSION` also raises the Audio Unit's `version` in `project.yml`
    (`major << 16 | minor << 8 | patch`, 1.0.0 = 65536): hosts re-scan the plug-in when it changes.
 2. `./Tools/archive-ios-appstore.sh` — archives with `PEDALBEAT_FREE=YES` from an empty build folder and checks it
-   (no song pack, only CC0 / CC BY kits, both privacy manifests, ONNX Runtime's license). It stops on any finding.
+   (no song pack, only CC0 / CC BY kits, both privacy manifests, Basic Pitch's model and license, no ONNX Runtime).
+   It stops on any finding.
 3. `UPLOAD=1 ./Tools/archive-ios-appstore.sh` — uploads it (the app record must exist).
 4. In App Store Connect: wait for the build (processing ~15 min), TestFlight it on an iPhone, an iPad **and an Apple
    silicon Mac** (TestFlight for Mac installs the iPad app), then attach it to version 1.0.0.
@@ -43,7 +44,8 @@ necessary rights.** What that third-party content is (all of it may be shipped, 
 
 - Sampled kits from CC0 and CC BY sample libraries (Karoryfer Samples, Versilian Studios, FreePats; Studio Acoustic
   from Naked Drums © Wilkinson Audio, CC BY 4.0), credits in the app (Manage Kits) and on the website.
-- Basic Pitch by Spotify (Apache 2.0) and ONNX Runtime by Microsoft (MIT), their licenses in the plug-in.
+- Basic Pitch by Spotify (Apache 2.0), run by Apple's Core ML; its license in the plug-in. No ONNX Runtime since
+  14.12.2026.
 - The App Store build has **no** MIDI Songs, no bb content and no kits with BeatBuddy samples (`PEDALBEAT_FREE=YES`,
   checked by the archive script). Open point: the song index (`docs/rights.md`) — rebuild it from own data before
   charging money.

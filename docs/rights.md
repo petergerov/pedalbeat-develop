@@ -15,8 +15,8 @@ Status: 30.11.2026. This is a technical inventory with a risk assessment, **not 
 | Studio Acoustic | Kits installer | Naked Drums, © Wilkinson Audio 2016 | CC BY 4.0 | **OK with attribution** (done: credits in the kit, Manage Kits, README) |
 | Shaker "Virtuosity (Strokes)" | plug-in (`PercKits/`) | Virtuosity Drums | CC0 1.0 | **OK** |
 | Basic Pitch model | plug-in | Spotify | Apache 2.0 | **OK**, license file is shipped |
-| Solitito model | plug-in | greblus/solitito-ai | MIT | **OK**, license file is shipped |
-| ONNX Runtime | app and plug-in | Microsoft | MIT (+ third-party notices) | **OK**: `LICENSE` and `ThirdPartyNotices.txt` in the plug-in (`ONNXRuntime/`, since 1.0.0 of 13.12.2026); no Acknowledgements page yet |
+| Solitito model | tools only (since 14.12.2026; before: downloaded on demand) | greblus/solitito-ai | MIT | **OK** |
+| ONNX Runtime | tools only (since 14.12.2026: Basic Pitch runs on Core ML) | Microsoft | MIT (+ third-party notices) | **OK**: not in the apps any more; 1.0.0 builds up to (6) shipped its `LICENSE` and `ThirdPartyNotices.txt` |
 | **bb Songs** (240 bb beats, 851 bb versions) | bb Songs installer; iOS: in the plug-in | BeatBuddy default content | © Singular Sound | **Do not ship** |
 | **bb Kits** (12 kits) | bb Kits installer | decoded BeatBuddy default drumsets | © Singular Sound | **Do not ship** |
 | **Hand Percussion, Cajón 3 WP, Layer World, Shaker "World Plus"** | Kits installer; Layer World and World Plus **in the plug-in** | BeatBuddy drumsets "World Percussion" / "World Percussion Plus" (`Tools/BBKitBuilder/build-cajon3-kits.py`) | © Singular Sound / GoranGrooves | **Do not ship** |
@@ -73,8 +73,9 @@ page whose `song_collection` maps songs to default-library beats. The 114 beat s
 
 ### Models
 
-- Basic Pitch (`nmp.onnx`, 230 KB): Apache 2.0, © Spotify AB; license shipped.
-- Solitito (28 MB ONNX + DSP weights): MIT; license shipped.
+- Basic Pitch (`nmp.mlpackage`, Core ML, 270 KB; the same model as `nmp.onnx`): Apache 2.0, © Spotify AB; license
+  shipped.
+- Solitito (28 MB ONNX + DSP weights): MIT; tools only since 14.12.2026 (the apps carry no ONNX Runtime).
 - The older chroma models (`ChordMLWeights+Trained.swift`): trained on synthetic chroma and an own test
   recording; own.
 - Basic Pitch's tuning values were measured on GuitarSet (CC BY 4.0); no GuitarSet data ships.
@@ -175,7 +176,8 @@ of the own selection, or PedalBeat's MIDI files.
 
 The kits are sorted by the license in each kit's manifest (`Tools/kit-license.py`), and the script stops if
 the free app holds a kit under another license. `EDITIONS=free ./Tools/package-macos.sh` builds only one.
-Still in the free app: the song index (see above). ONNX Runtime's license and notices ship since 1.0.0 (13.12.2026).
+Still in the free app: the song index (see above). ONNX Runtime is not in the apps since 14.12.2026 (Basic Pitch runs
+on Core ML).
 
 ## Before a release
 
@@ -187,7 +189,8 @@ Still in the free app: the song index (see above). ONNX Runtime's license and no
    installer copies every `.pbkit` in `pedalbeat-data/kits`, so delete or move them there).
 4. Decide on the MIDI Songs after legal advice. At the least, take the bass lines out.
 5. Replace the song index with an own one.
-6. ~~Ship ONNX Runtime's license and third-party notices~~ (done in 1.0.0); add an Acknowledgements page.
+6. ~~Ship ONNX Runtime's license and third-party notices~~ (done in 1.0.0; ONNX Runtime left the apps on
+   14.12.2026); add an Acknowledgements page.
 7. Then rename or remove the "bb" labels.
 
 ## Sources

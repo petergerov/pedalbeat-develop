@@ -28,7 +28,8 @@ import AudioToolbox
 // confirmations of a model chord), --dconfirm=onset,sustain (detector runs), --lag=frames --avg=frames (Basic Pitch
 // frames reported), --hop=seconds (Basic Pitch run cadence), --novelty=0…2 (how much the notes must change at a
 // strum for a quick change), --fastconf=0…1 (a clear change at a strum locks on the first run; above 1 off),
-// --instantall (Instant takes every chord at once, not only clear ones). "heard" latency: until a bass note of the
+// --instantall (Instant takes every chord at once, not only clear ones), --ort (Basic Pitch on ONNX Runtime, as before
+// 14.12.2026, instead of Core ML). "heard" latency: until a bass note of the
 // new chord sounds (not only taken over).
 // Needs Extension/Resources/Content/SongPack.pbcp and ../pedalbeat-data/midi-songs (midi_map.json, midis/).
 // The labels come from the same MIDIs as the audio: this checks recognition and following through real
@@ -54,6 +55,7 @@ if let a = option("avg").flatMap(Int.init) { BasicPitchEngine.averageFrames = a 
 if let h = option("hop").flatMap(Double.init) { BasicPitchEngine.minRunEvery = Int(h * BasicPitchEngine.sampleRate) }
 if let v = option("novelty").flatMap(Float.init) { ChordDetector.basicPitchTuning.novelty = v }
 if let v = option("fastconf").flatMap(Float.init) { ChordDetector.basicPitchTuning.fastConfidence = v }
+if CommandLine.arguments.contains("--ort") { BasicPitchEngine.onnxRuntime = true }
 if CommandLine.arguments.contains("--instantall") { ChordFollower.instantTakesAll = true }
 if CommandLine.arguments.contains("--debugmemory") { BassFollow.debugMemory = true }
 if CommandLine.arguments.contains("--memcommit") { BassFollow.memoryCommits = true }
