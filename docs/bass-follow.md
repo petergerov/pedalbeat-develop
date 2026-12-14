@@ -23,7 +23,7 @@ Song form / part progression ─► ChordPredictor (position) ──────
                                                                   Bass line (scale degrees) ─► bass
 ```
 
-Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor`, `BasicPitch`,
+Key files: `Core/BassFollow/` (`ChordDetector`, `ChordFollower`, `ChordPredictor`, `ChordMemory`, `BasicPitch`,
 `SolititoChord`, `SongChords`, `BassFollow`), `Core/Sequencer.swift` (beats, simple bass),
 `Core/DrumEngine.swift` (parameters), `Extension/UI/BassSection.swift` (UI).
 
@@ -122,6 +122,13 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 - Display: the next chord ("→ G in 2 · sure/likely/listening") and the song map (section strip + bar
   grid, see 6).
 
+**Learning as it is played** (`ChordMemory`, 7.9): where the song has no chart (PedalBeat's beats, own songs
+without chords), Bass Follow writes down the chords heard with the beat each began on. When the latest chords
+repeat an earlier passage (the second round of the verse's progression, the second verse), the chord that
+followed there is expected, at the beat it came there: the detector favours it and Instant takes it the moment it
+is heard. The chords played so far also stand in for the song's chords (the ones played most favoured; new ones
+neutral). On a guess alone the bass never changes. Kept through stops and starts of the same song.
+
 ## 5. Bass line
 
 - **Each note moves from the chord it was played over** (`BassChord`, since 03.12.2026). The song's lines are
@@ -151,6 +158,9 @@ versions of a title) or **Learn** (play the root once, guitar or MIDI). AU param
 - **Song chords**: the song's chords in your key, the one heard lit, the expected next one outlined, plus
   "→ G in 2 · sure".
 - **Root**: Auto / C … B / Learn; the song's key next to it.
+- **Learned** (a song without a chart, 7.9): under "Hears your guitar", "Learning your chords" until a progression
+  comes again, then the chord it learned to expect next ("Learned → D in 2 · likely"; "guess" while its guesses have
+  not come true yet).
 - **Song map**: the kinds of sections the song has, each once in the order they first come (Intro ·
   Verse · Chorus · Bridge · Outro, no numbers or repeats), the one being played lit. Below it only that
   section's chord progression, one round of it ("Verse ×4 · bar 2 of 4 · hearing Am"), the current bar
@@ -369,13 +379,69 @@ mostly gone by the next beat). Tried and left out (same 24 songs): every strum o
 note change at the strum (novelty ≥ 0.7: no longer fast for real changes either); Basic Pitch every 0.05 s (0.03 s
 faster for twice the CPU); the frames 2 before the window's end (less right, not faster).
 
+### 7.9 Learning the song as it is played (14.12.2026)
+
+Goal (in the player's words): learn the chords of the first verse; when they come again, do not think long. Where a
+song brings no chart (PedalBeat's beats, own songs without chords), the prediction had nothing to go on.
+
+What it does (`Core/BassFollow/ChordMemory.swift`, audio thread, fixed storage):
+- Every chord heard goes down with the song beat it began on (Basic Pitch's lag of 0.15 s taken off, rounded
+  towards the beat before; MIDI chords as they come). A chord that did not last a beat (a slip of the detector, a
+  keyboard chord's notes coming one by one) takes no place. Chords played while stopped are not written down.
+- On every beat: the longest earlier passage that matches the latest chords (same chords, each as long within a
+  beat, up to 16 chords back) says which chord comes next and on which beat. Trust 0.2 from the chord alone; with
+  context 0.4 + 0.2 for every guess in a row that came true (a wrong one: back to 0.4).
+- The guess is the expectation, as a chart's (`ChordDetector.setExpectation`): the expected chord is favoured and
+  counts as clear for Instant, so the bass takes it the moment it is heard.
+- The chords played so far stand in for the song's chords (`ChordDetector.setLearnedChords`, from two chords over
+  eight beats): the chords played most are favoured and lock a run sooner; a chord not played yet is neither
+  favoured nor held back (`learnedNewNeutral`).
+- The memory is kept through stops and starts of the same song; another song or Bass Follow off forgets it (on the
+  audio thread, `forgetIfAsked`).
+
+`SongFollowEval --config=learn` (no chart, no chord knowledge, Predict on), the 24 songs of 7.8. Latency: "taken"
+median and 90th percentile, "heard" median (until a bass note of the new chord sounds):
+
+| Strummed chords | Right | Wrong/min | Taken | Taken p90 | Heard |
+|---|---:|---:|---:|---:|---:|
+| Before Instant (Strong Beats, no learning) | 54.5 % | 0.27 | 0.85 s | 1.48 s | 0.90 s |
+| Instant, no learning (`--nomemory`) | 84.0 % | 0.00 | 0.16 s | 0.69 s | 0.23 s |
+| + the next chord expected (`--nolearnedchords`) | 86.2 % | 0.00 | 0.16 s | 0.51 s | 0.22 s |
+| + the chords played favoured, new ones held back (`--learnedheld`) | 86.2 % | 0.00 | 0.16 s | 0.62 s | 0.21 s |
+| **+ the chords played favoured, new ones neutral** | **87.2 %** | **0.00** | 0.16 s | **0.48 s** | **0.21 s** |
+
+| With a melody on the same guitar | Right | Wrong/min | Taken | Taken p90 | Heard |
+|---|---:|---:|---:|---:|---:|
+| Before Instant | 38.7 % | 1.47 | 0.91 s | 1.89 s | 0.92 s |
+| Instant, no learning | 56.8 % | 4.33 | 0.46 s | 1.54 s | 0.60 s |
+| + the next chord expected | 59.2 % | 4.55 | 0.43 s | 1.50 s | 0.46 s |
+| + the chords played favoured, new ones held back | 61.9 % | 4.88 | 0.36 s | 1.38 s | 0.46 s |
+| **+ the chords played favoured, new ones neutral** | **61.5 %** | 5.39 | **0.35 s** | **1.38 s** | **0.46 s** |
+
+New chords held back filter a melody's notes a little better (0.5 fewer wrong changes a minute) but make every new
+chord of the song (its first verse, chorus, bridge) slower: strummed, 90 % within 0.62 s instead of 0.48 s.
+
+Tried and left out:
+- The bass changing on the guessed beat by itself once two guesses in a row came true and every earlier passage went
+  on the same way, as Predict does with a chart (`--memcommit`): strummed 0 → 1.9 wrong changes a minute, with a
+  melody 4.7 → 6.2, and not faster heard (a chord is heard 0.2 s after it is struck anyway; a verse that goes on
+  differently the second time costs a wrong bass for a beat or more).
+- The chord expected next locking on the detector's first run at a strum (expectation trusted ≥ 0.6): no change,
+  learned (heard 0.22 → 0.21 s) or with a chart (`--config=full`: 0.35 → 0.34 s, right and wrong the same). A clear
+  strum locks on the first run already (7.8), and 0.2 s is about Basic Pitch's own delay.
+- Once the memory is sure, a chord it does not expect needing 1 or 3 more confirmations (to keep a melody's notes
+  out): with a melody 5.4 → 5.3 / 5.2 wrong changes a minute, a little less right (61.5 → 61.4 / 61.2 %).
+
+Songs with a chart are not touched by the learning: `--config=full` on the 24 songs gives the same numbers to the
+last digit.
+
 ## 8. Tools
 
 | Tool | Purpose |
 |---|---|
 | `Tools/ChordEval` | recognition on labeled recordings: single file or `--batch=list.txt`; models inline (reproducible); `--bp=…` Basic Pitch tuning, `--prior-only`, `--shift`, `--profile` |
 | `Tools/ChordEval/guitarset_labels.py` | GuitarSet annotations → labels + list (`pedalbeat-data/datasets/guitarset`) |
-| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full/nopredict`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time), `--strum` (only the chart's chords), speed (7.8): `--grid=0…3`, `--fconfirm=`, `--dconfirm=`, `--lag=`, `--avg=`, `--hop=`, `--novelty=`, `--fastconf=`, `--instantall`, `--latfile=` (every change's latency); also scores the song map's section kind and the "heard" latency |
+| `Tools/SongFollowEval` | bass through whole songs (see 7.2): `--config=old/bp/prior/full/nopredict`, `--songs=N`, `--names=…`, `--list`, `--fast=`, `--cautious=`, `--decay=`, `--move=`, `--start=S` (come in S s into the song), `--live` (Basic Pitch threaded, real time), `--strum` (only the chart's chords), speed (7.8): `--grid=0…3`, `--fconfirm=`, `--dconfirm=`, `--lag=`, `--avg=`, `--hop=`, `--novelty=`, `--fastconf=`, `--instantall`, `--latfile=` (every change's latency); learning (7.9): `--config=learn`, `--nomemory`, `--nolearnedchords`, `--learnedheld`, `--memcommit`, `--debugmemory`, `--nochart`; also scores the song map's section kind and the "heard" latency |
 | `Tools/RenderTest` | all functional tests (data, prior, prediction, root, bass line, Basic Pitch …) |
 | `Tools/laneextract` (`songpack`) | produces `chords`, `bassChords` (on the key's root), part `chords`, `form` (old way, `USE_LANEEXTRACT=1`) |
 
@@ -389,6 +455,8 @@ you check on (GuitarSet: `tune15.txt` for tuning, `subset30.txt` for checking).
 - Prior multiplicative and soft, strength by fit: it does no harm with a wrong profile.
 - Instant over the beat grid (7.8): the bass the moment a chord is clear, a sounding note moved to it; unclear chords
   still wait for a beat, which filters the detector's slips.
+- Learning without a chart (7.9) only expects: the expected chord is favoured and taken at once, but the bass never
+  changes on a guess alone (a song may go on differently the second time; a chart's Predict has the whole form).
 - Prediction: offsets only in whole bars, lag tolerated; only active after confirmed changes; only when
   all nearly as good readings agree; once sure, the position stays.
 - Simple line in the genre's style (not always rock), so factory beats sound as before.
@@ -410,6 +478,8 @@ See also the product plan [`bass-ahead.md`](bass-ahead.md).
 6. Measure CPU on iOS devices with Basic Pitch.
 7. Bass Ahead approach (chromatic walk-in on the last beat while locked) is in
    `BassFollow.transposed`; keep Wrong-jumps flat on SongFollowEval after pack rebuild.
+8. Learning without a chart (7.9): show what was learned where a song has no chart (the next-chord badge only
+   appears with a song map); measure it on real guitar recordings, where a verse is never played exactly alike.
 
 ## 11. Bass Ahead (04.12.2026)
 

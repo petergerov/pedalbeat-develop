@@ -697,6 +697,9 @@ public final class DrumEngine: @unchecked Sendable {
         let names = store.formNames(song: status.song)
         return (s.index < names.count ? names[s.index] : "Part", s.bar, s.bars)
     }
+    /// Bass Follow learns the song's chords as they are played (the song has no chart): `followPrediction` is then
+    /// the chord it learned to expect next (in 0 beats: due now).
+    public var followLearning: Bool { bassFollow.isOn && bassFollow.isLearning }
     public var followPrediction: (next: String, inBeats: Int, trust: Int)? {
         let p = bassFollow.predictedNext
         guard p.code >= 0 else { return nil }

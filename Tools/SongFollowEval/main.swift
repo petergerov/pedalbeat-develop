@@ -19,13 +19,17 @@ import AudioToolbox
 //
 // --config: old (chroma guitar model, no song knowledge), bp (Basic Pitch, none), prior (Basic Pitch + the
 // song's chords), full (Basic Pitch + chords + prediction along the song's form), nopredict (as the plug-in with
-// Predict off: the prediction helps the detection, but never changes the bass by itself).
+// Predict off: the prediction helps the detection, but never changes the bass by itself), learn (no chart and no
+// chord knowledge, as PedalBeat's beats: Bass Follow learns the chords as they are played, docs/bass-follow.md 7.9;
+// --predict=0 as with Predict off, --nomemory without the learning, --nolearnedchords without the chords played
+// standing in for the song's, --learnedheld new chords held back, --memcommit the bass changing on a guess by itself,
+// --debugmemory prints what is learned and expected). --nochart: any config without the song's charts.
 // Timing (Bass Follow speed): --grid=0…3 (Every Beat, Strong Beats, Bar, Instant), --fconfirm=N (follower
 // confirmations of a model chord), --dconfirm=onset,sustain (detector runs), --lag=frames --avg=frames (Basic Pitch
 // frames reported), --hop=seconds (Basic Pitch run cadence), --novelty=0…2 (how much the notes must change at a
-// strum for a quick change), --fastconf=0…1 (a clear change at a strum locks on the first run; above 1 off), --instantall (Instant
-// takes every chord at once, not only clear ones). "heard" latency: until a bass note of the new chord
-// sounds (not only taken over).
+// strum for a quick change), --fastconf=0…1 (a clear change at a strum locks on the first run; above 1 off),
+// --instantall (Instant takes every chord at once, not only clear ones). "heard" latency: until a bass note of the
+// new chord sounds (not only taken over).
 // Needs Extension/Resources/Content/SongPack.pbcp and ../pedalbeat-data/midi-songs (midi_map.json, midis/).
 // The labels come from the same MIDIs as the audio: this checks recognition and following through real
 // song forms, not real guitar playing. Real guitar: see docs/bass-ahead-real-guitar.md.
@@ -51,6 +55,10 @@ if let h = option("hop").flatMap(Double.init) { BasicPitchEngine.minRunEvery = I
 if let v = option("novelty").flatMap(Float.init) { ChordDetector.basicPitchTuning.novelty = v }
 if let v = option("fastconf").flatMap(Float.init) { ChordDetector.basicPitchTuning.fastConfidence = v }
 if CommandLine.arguments.contains("--instantall") { ChordFollower.instantTakesAll = true }
+if CommandLine.arguments.contains("--debugmemory") { BassFollow.debugMemory = true }
+if CommandLine.arguments.contains("--memcommit") { BassFollow.memoryCommits = true }
+if CommandLine.arguments.contains("--nolearnedchords") { BassFollow.learnsChords = false }
+if CommandLine.arguments.contains("--learnedheld") { ChordDetector.learnedNewNeutral = false }
 let dataDir = URL(fileURLWithPath: "../pedalbeat-data/midi-songs")
 // --latfile=path: every chord change's latency (taken over, heard, the chord's length) appended, one per line.
 let latFile: FileHandle? = option("latfile").flatMap { p in
@@ -412,11 +420,16 @@ for (info, midi, formStart) in picked {
     engine.setParameter(.bassOn, 1)
     engine.setParameter(.bassFollow, 1)
     engine.setParameter(.chordTimbre, Float(timbre.rawValue))
-    engine.setParameter(.followPredict, config == "full" ? 1 : 0)
+    // learn: a song without a chart or chord knowledge, Bass Follow learning the chords as they are played
+    // (ChordMemory); --predict=0 as with Predict off, --nomemory without the learning.
+    let learnPredict = option("predict").flatMap(Int.init) ?? 1
+    engine.setParameter(.followPredict, config == "full" || (config == "learn" && learnPredict != 0) ? 1 : 0)
+    engine.bassFollow.useCharts = config != "learn" && !CommandLine.arguments.contains("--nochart")
+    engine.bassFollow.learns = !CommandLine.arguments.contains("--nomemory")
     if let g = option("grid").flatMap(Int.init) { engine.setParameter(.chordCommitGrid, Float(g)) }
     // --check=comb: Chord Check on (ChordVerifier), to compare with the detector alone.
     engine.setParameter(.followChordCheck, option("check") == "comb" ? 1 : 0)
-    engine.bassFollow.predictionEnabled = config == "full" || config == "nopredict"
+    engine.bassFollow.predictionEnabled = config == "full" || config == "nopredict" || config == "learn"
     let n = 512
     let L = UnsafeMutablePointer<Float>.allocate(capacity: n), R = UnsafeMutablePointer<Float>.allocate(capacity: n)
     let silence = [Float](repeating: 0, count: n)

@@ -350,6 +350,33 @@ private struct FollowStatusLine: View {
                 FollowCheckView(model: model)
             }
         }
+        LearnedChordsLine(engine: model.engine)
+    }
+}
+
+/// A song without a chord chart: Bass Follow learns its chords as they are played (`ChordMemory`). Until a progression
+/// comes again, "Learning your chords"; then the chord it learned to expect next, in how many beats, and how sure.
+private struct LearnedChordsLine: View {
+    let engine: DrumEngine
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            if engine.followLearning && engine.status.state != .stopped {
+                HStack(spacing: 4) {
+                    Image(systemName: "repeat")
+                    if let p = engine.followPrediction {
+                        Text("Learned → \(p.next)" + (p.inBeats > 0 ? " in \(p.inBeats)" : ""))
+                        Text(p.trust >= 50 ? "· likely" : "· guess").foregroundStyle(Theme.dim)
+                    } else {
+                        Text("Learning your chords").foregroundStyle(Theme.dim)
+                    }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.lcdText.opacity(0.85))
+                .lineLimit(1)
+                .help("This song has no chord chart, so Bass Follow learns the chords as you play them. When a progression comes again, it expects the next chord and takes it the moment you play it. Likely: its last guesses came true.")
+            }
+        }
     }
 }
 

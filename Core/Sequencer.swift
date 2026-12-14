@@ -244,6 +244,7 @@ final class Sequencer {
         lastBeatPattern = -1
         bassFollow.setSongRoot(Int(rec.bassRoot))
         bassFollow.setSongChords(store.chordProfile(song: index))
+        bassFollow.songLoaded(index)
         return true
     }
 

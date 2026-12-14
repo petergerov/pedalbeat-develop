@@ -1677,6 +1677,104 @@ do {
     print("Bass Follow Instant: a chord between beats retunes the sounding bass note")
 } catch { check(false, "instant tests threw \(error)") }
 
+// 10c. Bass Follow learns the chords played (ChordMemory): a progression played again is expected, on its beat.
+do {
+    let m = ChordMemory()
+    // A D E F#m, four beats each (codes: root, + 12 for minor), then the round again.
+    for (code, beat) in [(9, 0), (2, 4), (4, 8), (18, 12), (9, 16), (2, 20)] { m.heard(code: code, at: beat) }
+    if let g = m.guess() {
+        check(g.now == 2 && g.next == 4 && g.beat == 24 && g.matched >= 2 && g.unanimous,
+              "ChordMemory: after A D again, E expected on beat 24 (got next \(g.next) at \(g.beat), matched \(g.matched))")
+        m.noteGuess(g)
+    } else { check(false, "ChordMemory: no guess for a progression played again") }
+    m.heard(code: 4, at: 24)
+    check(m.hits == 1, "ChordMemory: a guess that came true counts (hits \(m.hits))")
+    if let g = m.guess() { m.noteGuess(g) }       // F#m expected on beat 28
+    m.heard(code: 7, at: 28)                      // G instead
+    check(m.hits == 0, "ChordMemory: a wrong guess ends the run (hits \(m.hits))")
+    m.heard(code: 7, at: 29)
+    check(m.count == 8, "ChordMemory: the chord playing again is no news (count \(m.count))")
+    // A verse that once went on to D and once to G: the guess after it is not unanimous.
+    let fork = ChordMemory()
+    for (code, beat) in [(9, 0), (4, 4), (2, 8), (9, 12), (4, 16), (7, 20), (9, 24), (4, 28)] { fork.heard(code: code, at: beat) }
+    check(fork.guess().map { !$0.unanimous } ?? false, "ChordMemory: two ways on from the same passage are not unanimous")
+    // The chords played, by their share of the beats (G counted up to beat 30).
+    let shares = UnsafeMutablePointer<Float>.allocate(capacity: 24)
+    defer { shares.deallocate() }
+    check(m.shares(into: shares, at: 30) && abs(shares[9] - 8.0 / 30) < 0.01 && abs(shares[7] - 2.0 / 30) < 0.01,
+          "ChordMemory: shares of the beats (A \(shares[9]), G \(shares[7]))")
+    // A slip within a beat (Gm for a moment, then G again) leaves no trace; a keyboard chord's notes one by one
+    // (A, then F#m from A + C#, then A) leave only the chord.
+    m.heard(code: 19, at: 31); m.heard(code: 7, at: 31)
+    check(m.count == 8, "ChordMemory: a slip within a beat is forgotten (count \(m.count))")
+    m.heard(code: 9, at: 32); m.heard(code: 18, at: 32); m.heard(code: 9, at: 32)
+    check(m.count == 9, "ChordMemory: a chord's notes one by one count once (count \(m.count))")
+    m.reset()
+    check(m.count == 0 && m.guess() == nil, "ChordMemory: reset forgets")
+
+    // In the engine: a song without chords, A D E played by MIDI twice; on the third round's A the next chord
+    // shown is D, three beats ahead, and likely (two guesses came true).
+    engine.setParameter(.hostSync, 0)
+    engine.setParameter(.tempo, 120)
+    let kick = PatternData(events: [SeqEvent(tick: 0, drum: UInt8(Drum.kick.rawValue), velocity: 80)], length: 1920)
+    let sid = try store.add(SongData(name: "Learn", genre: "Bass Test", tempo: 120, timeSignature: "4/4",
+                                     barTicks: 1920, beatTicks: 480, intro: nil,
+                                     parts: [PartData(main: kick, fill: nil, bass: nil)],
+                                     transition: nil, outro: nil))
+    engine.setParameter(.song, Float(sid))
+    engine.setParameter(.bassOn, 1)
+    engine.setParameter(.bassFollow, 1)
+    engine.send(.stop)
+    // The guitar input as the AU feeds it (silence): it runs Bass Follow's beat clock.
+    let quiet = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+    quiet.initialize(repeating: 0, count: frames)
+    defer { quiet.deallocate() }
+    func renderBeats(_ beats: Double) {
+        for _ in 0..<Int(beats * 0.5 * sr / Double(frames)) {
+            engine.feedGuitarInput(left: quiet, right: quiet, frames: frames)
+            engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        }
+    }
+    renderBeats(0.1)
+    engine.send(.start)
+    renderBeats(0.1)
+    let chords: [[UInt8]] = [[57, 61, 64], [50, 54, 57], [52, 56, 59]]   // A, D, E
+    var held: [UInt8] = []
+    for round in 0..<3 {
+        for (i, notes) in chords.enumerated() {
+            for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+            for n in notes { engine.handleMIDI(0x90, n, 100, offset: 0) }
+            held = notes
+            if round == 2 && i == 0 { break }
+            renderBeats(4)
+        }
+    }
+    renderBeats(1)
+    let p = engine.bassFollow.predictedNext
+    check(p.code == 2 && (2...4).contains(p.inBeats) && p.trust >= 50 && p.trust < 100,
+          "Learned: D expected next, about 3 beats ahead, likely (got code \(p.code) in \(p.inBeats), trust \(p.trust))")
+    check(engine.followLearning && engine.followPrediction?.next == "D",
+          "Learned: the bass section shows D learned next (\(engine.followPrediction?.next ?? "none"))")
+    for n in held { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    // Stopped and started again, the same song keeps what was learned; another song starts over.
+    engine.send(.stop)
+    renderBeats(1)
+    let kept = engine.bassFollow.memory.count
+    engine.send(.start)
+    renderBeats(1)
+    check(kept >= 7 && engine.bassFollow.memory.count == kept,
+          "Learned: the same song started again keeps its chords (\(kept) → \(engine.bassFollow.memory.count))")
+    engine.send(.stop)
+    engine.setParameter(.song, 0)
+    renderBeats(0.1)                              // the song chosen reaches the sequencer, as in the app
+    engine.send(.start)
+    renderBeats(1)
+    check(engine.bassFollow.memory.count == 0, "Learned: another song starts over (\(engine.bassFollow.memory.count) chords)")
+    engine.send(.stop)
+    engine.setParameter(.bassFollow, 0)
+    print("Bass Follow learns: a progression played again is expected (D in \(p.inBeats), trust \(p.trust))")
+} catch { check(false, "learning tests threw \(error)") }
+
 // 11. Audio Chord Follow: synthetic A major triad → detector → bass transpose.
 do {
     let sr = 48000.0
