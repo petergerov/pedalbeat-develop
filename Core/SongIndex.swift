@@ -114,6 +114,13 @@ public enum SongIndex {
               searchText: normalize(title + " " + artist), titleText: normalize(title))
     }
 
+    /// A Songs-tab row for a song of a song pack's index (the bb Songs pack): its beat style, played with that bb beat.
+    public static func entry(id: Int, _ e: ContentPack.IndexEntry) -> Entry {
+        Entry(id: id, title: e.title, artist: e.artist, bpm: e.bpm, genre: e.genre, style: e.style,
+              target: Target(genre: e.grooveGenre, groove: e.groove),
+              searchText: normalize(e.title + " " + e.artist), titleText: normalize(e.title))
+    }
+
     /// Song name of a bb version: the title and the beat, since a song can be matched to several beats.
     public static func bbSongName(title: String, beat: String) -> String { "\(title) · \(beat)" }
 

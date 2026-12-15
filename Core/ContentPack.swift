@@ -82,8 +82,32 @@ public enum ContentPack {
     public struct Contents: Sendable {
         public var songs: [SongData]
         public var percussion: [Layer]
-        public init(songs: [SongData], percussion: [Layer]) { self.songs = songs; self.percussion = percussion }
+        /// The bb Songs pack only (licensed content, docs/rights.md): the song index, each song with the bb beat
+        /// style that fits it. The Songs tab lists them next to the song charts, played with that bb beat (≈).
+        public var index: [IndexEntry]
+        public init(songs: [SongData], percussion: [Layer], index: [IndexEntry] = []) {
+            self.songs = songs; self.percussion = percussion; self.index = index
+        }
     }
+
+    /// A song of the song index: its tempo, genre, the bb beat style that fits it, and the closest PedalBeat groove.
+    public struct IndexEntry: Sendable, Hashable {
+        public var title: String
+        public var artist: String
+        public var bpm: Double
+        public var genre: String
+        public var style: String
+        public var grooveGenre: String
+        public var groove: String
+        public init(title: String, artist: String, bpm: Double, genre: String, style: String, grooveGenre: String, groove: String) {
+            self.title = title; self.artist = artist; self.bpm = bpm; self.genre = genre; self.style = style
+            self.grooveGenre = grooveGenre; self.groove = groove
+        }
+    }
+
+    /// Marks the song index after the percussion layers. Appended without a new version: older readers stop
+    /// after the layers and so still read a pack that has it.
+    static let indexMagic: [UInt8] = Array("PBSI".utf8)
 
     public enum PackError: Error { case notAPack, unsupportedVersion(Int), truncated, badValue }
 
@@ -148,6 +172,14 @@ public enum ContentPack {
                 w.pattern(p.main)
                 w.u32(UInt32(p.fills.count))
                 for f in p.fills { w.pattern(f) }
+            }
+        }
+        if !c.index.isEmpty {
+            w.bytes(indexMagic)
+            w.u32(UInt32(c.index.count))
+            for e in c.index {
+                w.string(e.title); w.string(e.artist); w.f64(e.bpm); w.string(e.genre); w.string(e.style)
+                w.string(e.grooveGenre); w.string(e.groove)
             }
         }
         return w.data
@@ -245,7 +277,15 @@ public enum ContentPack {
                 layers.append(Layer(genre: genre, name: name,
                                     data: PercussionData(instrument: inst, intro: intro, parts: parts, transition: transition, outro: outro)))
             }
-            return Contents(songs: songs, percussion: layers)
+            var index: [IndexEntry] = []
+            if r.raw.count - r.pos >= 4, try r.bytes(4) == indexMagic {
+                for _ in 0..<(try r.count()) {
+                    let title = try r.string(), artist = try r.string(), bpm = try r.f64()
+                    let genre = try r.string(), style = try r.string(), gg = try r.string(), g = try r.string()
+                    index.append(IndexEntry(title: title, artist: artist, bpm: bpm, genre: genre, style: style, grooveGenre: gg, groove: g))
+                }
+            }
+            return Contents(songs: songs, percussion: layers, index: index)
         }
     }
 

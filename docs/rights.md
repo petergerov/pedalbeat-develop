@@ -22,7 +22,7 @@ Status: 30.11.2026. This is a technical inventory with a risk assessment, **not 
 | **Hand Percussion, Cajón 3 WP, Layer World, Shaker "World Plus"** | Kits installer; Layer World and World Plus **in the plug-in** | BeatBuddy drumsets "World Percussion" / "World Percussion Plus" (`Tools/BBKitBuilder/build-cajon3-kits.py`) | © Singular Sound / GoranGrooves | **Do not ship** |
 | **MIDI Songs** (≈ 930 popular songs: drums, bass lines, percussion, chord profiles, form) | MIDI Songs installer; iOS: in the plug-in | MIDI files from freemidi.org and the Lakh MIDI Dataset | compositions © their publishers; files of unknown transcribers | **Risky**: bass lines no; drums only after legal advice |
 | **Song charts** (1021 songs: tempo, meter, key, chord shares, each part's chords, form, the PedalBeat groove) | the plug-in, every edition (`Content/SongCharts.json`; plays for everyone, the song map is PedalBeat Pro) | worked out by PedalBeat from the MIDI Songs' files (see there) | facts about the songs; no notes, no drums, no bass | **OK** by the assessment below (chords and form are facts); to confirm with a lawyer. Lakh credited in the Songs tab (CC BY 4.0) |
-| **Song index** (1926 songs: title, artist, BPM, genre, beat style) | tools only since 15.12.2026 (`Core/SongIndexData.swift`, matching the song charts to grooves); the apps list the song charts instead (`PEDALBEAT_NO_SONG_INDEX`) | scraped from a song-to-beat web page that names BeatBuddy default beats | the compiler's database | **Risky**: rebuild from own data |
+| **Song index** (1926 songs: title, artist, BPM, genre, beat style) | tools only since 15.12.2026 (`Core/SongIndexData.swift`, matching the song charts to grooves); the apps list the song charts instead (`PEDALBEAT_NO_SONG_INDEX`). Since 15.12.2026 also in the **bb Songs pack** (`ContentPack.Contents.index`, licensed content like the bb beats: license edition and own imports only), so the Songs tab lists these songs (≈) with the bb beat that fits where bb content is | scraped from a song-to-beat web page that names BeatBuddy default beats | the compiler's database | **Risky**: rebuild from own data |
 | Groove Monkee loops, World Grooves | not shipped (only in `pedalbeat-data`) | purchased Groove Monkee packs | Groove Monkee license | **Do not ship** |
 | GuitarSet | not shipped (measuring only) | GuitarSet | CC BY 4.0 | OK as it is |
 | What users import (their own MIDI, .BBS SD cards, kits) | stays on their device | the user | the user's own | **OK** |
@@ -182,7 +182,7 @@ of the own selection, or PedalBeat's MIDI files.
 
 The kits are sorted by the license in each kit's manifest (`Tools/kit-license.py`), and the script stops if
 the free app holds a kit under another license. `EDITIONS=free ./Tools/package-macos.sh` builds only one.
-The song index left the apps on 15.12.2026 (the Songs tab lists the song charts). ONNX Runtime is not in the apps since 14.12.2026 (Basic Pitch runs
+The song index left the apps on 15.12.2026 (the Songs tab lists the song charts); it travels only in the bb Songs pack, never in the App Store or free builds. ONNX Runtime is not in the apps since 14.12.2026 (Basic Pitch runs
 on Core ML).
 
 ## Before a release

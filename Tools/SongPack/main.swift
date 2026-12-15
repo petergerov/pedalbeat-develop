@@ -99,8 +99,16 @@ if args.count == 4 {
     }
 }
 
+// 2c. A pack with bb content (the bb Songs pack, licensed, docs/rights.md) carries the song index: each song with
+// the bb beat style that fits it, so the Songs tab can list them where the bb beats are (≈). The apps have no index.
+let hasBB = songs.contains { $0.genre.hasPrefix(BBSImport.packName + " › ") || ContentPack.bbSongKey(genre: $0.genre, name: $0.name) != nil }
+let index: [ContentPack.IndexEntry] = hasBB ? SongIndex.entries.map {
+    .init(title: $0.title, artist: $0.artist, bpm: $0.bpm, genre: $0.genre, style: $0.style,
+          grooveGenre: $0.target.genre, groove: $0.target.groove)
+} : []
+
 // 3. Write, then read back and load into a fresh library like the plug-in does.
-let data = ContentPack.encode(.init(songs: songs, percussion: layers))
+let data = ContentPack.encode(.init(songs: songs, percussion: layers, index: index))
 try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try data.write(to: outURL, options: .atomic)
 
@@ -127,6 +135,7 @@ Song pack \(outURL.path)
   \(String(format: "%.1f", Double(data.count) / 1_000_000)) MB, \(packSongs.count) songs (\(withBass) with bass), \(back.songs.count - packSongs.count) bb beats, \
 \(back.percussion.count) percussion layers \(perInst.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
   bass files read back: \(bassFilesRead) of \(bassFiles); fill bass: \(fillBassLines) fills in \(withFillBass) songs
+  song index: \(back.index.count) songs (bb beat styles)
   loaded \(loaded) songs, \(withPerc) of them with percussion; decode \(Int(decodeMS)) ms, load into the library \(Int(loadMS)) ms
   store after factory + pack: \(events) of \(store.eventCapacity) drum events, \(store.patternCountPublished) of \(store.patternCapacity) patterns, \
 \(store.count) songs, \(store.percussionCountPublished) percussion layers
@@ -135,4 +144,4 @@ if !problems.isEmpty {
     print("  \(problems.count) notes:")
     for p in problems.prefix(30) { print("    - \(p)") }
 }
-exit(back.songs.count == songs.count && back.percussion.count == layers.count && loaded == songs.count ? 0 : 1)
+exit(back.songs.count == songs.count && back.percussion.count == layers.count && loaded == songs.count && back.index.count == index.count && (library.packIndex.count > 0) == !index.isEmpty ? 0 : 1)
