@@ -350,3 +350,87 @@ enum BassGenerator {
         min(max(n, 28), 55)
     }
 }
+
+// MARK: - Along a chord progression
+
+extension BassGenerator {
+    /// A line along `chords` (one cycle of a part's progression from the part's start), locked to `drums`: the
+    /// rhythm and steps of `pattern(for:)`, each note on the chord sounding at its tick (a minor chord's third minor,
+    /// an approach leading into the next chord's root), the root wherever a chord starts without a note, and every note
+    /// knows its chord (Bass Follow moves it from there). Its length holds whole cycles of both the chords and the
+    /// drums, so the two stay together. Nil without chords.
+    static func pattern(alongChords chords: [ChordStep], drums: PatternData, barTicks: Int, beatTicks: Int,
+                        style: Style, role: PartRole, seed: Int = 0) -> BassPattern? {
+        let steps = chords.filter { $0.beats > 0 }
+        guard steps.contains(where: { $0.root >= 0 }) else { return nil }
+        let beat = max(beatTicks, 1)
+        var starts: [Int] = []
+        var cycle = 0
+        for s in steps { starts.append(cycle); cycle += Int(s.beats) * beat }
+        let template = pattern(for: drums, barTicks: barTicks, beatTicks: beatTicks, style: style, role: role,
+                               root: defaultRoot, seed: seed)
+        let drumLength = max(template.length, 1)
+        func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+        var length = cycle / gcd(cycle, drumLength) * drumLength
+        if length > 64 * max(barTicks, 1) { length = cycle }        // odd lengths: the chords' cycle alone
+
+        // The chord at a tick (a step without a chord keeps the one before), and the next different one after it.
+        func stepIndex(_ tick: Int) -> Int { let p = tick % cycle; return starts.lastIndex { $0 <= p } ?? 0 }
+        func chord(at tick: Int) -> ChordStep? {
+            let i = stepIndex(tick)
+            for k in 0..<steps.count { let s = steps[(i - k + steps.count) % steps.count]; if s.root >= 0 { return s } }
+            return nil
+        }
+        func nextChange(after tick: Int) -> Int {
+            let i = stepIndex(tick)
+            let base = tick - tick % cycle
+            return i + 1 < starts.count ? base + starts[i + 1] : base + cycle
+        }
+        func rootNote(_ c: ChordStep) -> Int { 28 + ((Int(c.root) - 4) % 12 + 12) % 12 }    // E1 … D#2
+        func note(interval: Int, on c: ChordStep, next: ChordStep) -> UInt8 {
+            let r = rootNote(c)
+            let n: Int
+            switch interval {
+            case -1, 11: n = rootNote(next) - 1                                     // approach from below
+            case 1, 13: n = rootNote(next) + 1                                      // approach from above
+            case 4, 16: n = r + (c.quality == .minor ? interval - 1 : c.quality == .power ? interval + 3 : interval)
+            case 9, 21: n = r + (c.quality == .minor ? interval - 2 : interval)
+            default: n = r + interval
+            }
+            return UInt8(min(max(n, 24), 52))
+        }
+
+        var events: [BassEvent] = []
+        for rep in 0..<max(length / drumLength, 1) {
+            for e in template.events {
+                let tick = rep * drumLength + Int(e.tick)
+                guard tick < length, let c = chord(at: tick) else { continue }
+                let next = chord(at: nextChange(after: tick)) ?? c
+                events.append(BassEvent(tick: Int32(tick), note: note(interval: Int(e.note) - Int(defaultRoot), on: c, next: next),
+                                        velocity: e.velocity, durationTicks: e.durationTicks,
+                                        chord: BassChord(root: Int(c.root), quality: c.quality)))
+            }
+        }
+        // A chord that starts without a note on it gets its root there.
+        let tol = max(beat / 8, 1)
+        for rep in 0..<max(length / cycle, 1) {
+            for (i, s) in steps.enumerated() where s.root >= 0 {
+                let t = rep * cycle + starts[i]
+                guard t < length, !events.contains(where: { abs(Int($0.tick) - t) <= tol }) else { continue }
+                events.append(BassEvent(tick: Int32(t), note: UInt8(rootNote(s)), velocity: 96, durationTicks: Int32(beat),
+                                        chord: BassChord(root: Int(s.root), quality: s.quality)))
+            }
+        }
+        // No note rings into the next one or across a chord change.
+        events.sort { $0.tick < $1.tick }
+        let gap = max(beat / 8, 1)
+        for i in events.indices {
+            let t = Int(events[i].tick)
+            var end = t + Int(events[i].durationTicks)
+            if i + 1 < events.count { end = min(end, Int(events[i + 1].tick) - gap) }
+            end = min(end, nextChange(after: t) - gap, length)
+            events[i].durationTicks = Int32(max(end - t, 1))
+        }
+        return BassPattern(events: events, length: length)
+    }
+}

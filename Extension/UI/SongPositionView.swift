@@ -14,6 +14,20 @@ struct SongPositionView: View {
     var large = false
 
     var body: some View {
+        // A song from its chart: Bass Follow follows it for everyone; the map is PedalBeat Pro.
+        if isChartSong && !model.pro.isPro {
+            ChartMapTeaser(model: model, large: large)
+        } else {
+            map
+        }
+    }
+
+    private var isChartSong: Bool {
+        let i = shownSong(model.engine, selected: model.selectedSong)
+        return model.au.library.song(at: i)?.key.hasPrefix(SongLibrary.chartKeyPrefix) ?? false
+    }
+
+    @ViewBuilder private var map: some View {
         let engine = model.engine
         let song = shownSong(engine, selected: model.selectedSong)
         let form = displayForm(engine.songForm(song))
@@ -99,6 +113,24 @@ struct SongPositionView: View {
 
 }
 
+/// A song from its chart without Pro: one line in place of the song map (Bass Follow follows the song anyway).
+private struct ChartMapTeaser: View {
+    @ObservedObject var model: PedalViewModel
+    let large: Bool
+
+    var body: some View {
+        Button { _ = model.requirePro(.songCharts) } label: {
+            Label("Song map with sections and chords: PedalBeat Pro", systemImage: "music.note.list")
+                .font(.system(size: large ? 15 : 12, design: .monospaced))
+                .foregroundStyle(Theme.lcdText.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .buttonStyle(.plain)
+        .help("Bass Follow follows this song's chords and form already. PedalBeat Pro shows where you are, the sections, the chords and what comes next.")
+    }
+}
+
 /// The song's sections in order, each as wide as it is long; the one playing lit with a playhead, the others of the
 /// same kind a little brighter (a verse comes back). Without a place: the sections of the drums' part lit.
 private struct SongTimeline: View {
@@ -114,6 +146,10 @@ private struct SongTimeline: View {
         GeometryReader { g in
             let gap: CGFloat = 2
             let usable = g.size.width - gap * CGFloat(max(form.count - 1, 0))
+            if usable / CGFloat(max(form.count, 1)) < 22 {
+                // Too narrow for every section (an iPhone, a long song): the section playing and the next, readable.
+                compact
+            } else {
             HStack(spacing: gap) {
                 ForEach(form.indices, id: \.self) { i in
                     let w = max(4, usable * CGFloat(form[i].beats) / CGFloat(total))
@@ -138,8 +174,47 @@ private struct SongTimeline: View {
                     .help(form[i].name)
                 }
             }
+            }
         }
         .frame(height: large ? 26 : 18)
+    }
+
+    /// The section playing (lit, with its progress) and the next one; not placed: how many sections, of which kinds.
+    private var compact: some View {
+        HStack(spacing: 6) {
+            if let i = current {
+                Text(form[i].name)
+                    .font(.system(size: large ? 13 : 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.lcd)
+                    .padding(.horizontal, 6)
+                    .frame(maxHeight: .infinity)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 3))
+                    .lineLimit(1)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.lcdText.opacity(0.15))
+                        Capsule().fill(Theme.accent).frame(width: g.size.width * CGFloat(min(max(progress, 0), 1)))
+                    }
+                    .frame(height: 4)
+                    .frame(maxHeight: .infinity)
+                }
+                if i + 1 < form.count {
+                    Text("→ \(form[i + 1].name)")
+                        .font(.system(size: large ? 13 : 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Theme.lcdText.opacity(0.85))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            } else {
+                var seen = Set<String>()
+                let kinds = form.map { sectionKind($0.name) }.filter { seen.insert($0).inserted }
+                Text("\(form.count) sections · \(kinds.joined(separator: " · "))")
+                    .font(.system(size: large ? 13 : 11, design: .monospaced))
+                    .foregroundStyle(Theme.lcdText.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
     }
 
     /// The name, or short when the section is narrow: "Verse 2" → "V2", "Instrumental" → "S", "Part B" → "B".

@@ -24,7 +24,9 @@ struct FollowCheck {
     ///   - input: the plugin's inputs (Side Chain, track input).
     ///   - isEffect: PedalBeat Drums FX (hears its own track) rather than the instrument.
     ///   - heard: the chord heard now and whether from the guitar.
-    static func make(secondsSinceRender: Double, input: InputStatus, isEffect: Bool,
+    ///   - ownApp: PedalBeat runs in its own app (the guitar comes from the audio input chosen there, not a host's
+    ///     Side Chain).
+    static func make(secondsSinceRender: Double, input: InputStatus, isEffect: Bool, ownApp: Bool = false,
                      heard: (chord: LiveChord, fromGuitar: Bool)?) -> FollowCheck {
         var items: [Item] = []
         let running = secondsSinceRender < 1
@@ -53,6 +55,8 @@ struct FollowCheck {
         } else if running {
             let (title, detail): (String, String)
             switch (isEffect, input.sideChainResult) {
+            case _ where ownApp:
+                (title, detail) = ("No guitar input", "Choose the input your guitar is plugged into: Audio… at the bottom of the screen. Then play.")
             case (true, _):
                 (title, detail) = ("No guitar audio", "This track is silent: arm it or turn on input monitoring, and play.")
             case (false, nil):
@@ -81,7 +85,7 @@ extension PedalViewModel {
     /// The input check, now.
     func followCheck() -> FollowCheck {
         FollowCheck.make(secondsSinceRender: au.secondsSinceRender, input: au.inputStatus,
-                         isEffect: au.isGuitarEffect, heard: engine.bassFollowHeard)
+                         isEffect: au.isGuitarEffect, ownApp: hostHasMixer, heard: engine.bassFollowHeard)
     }
 }
 

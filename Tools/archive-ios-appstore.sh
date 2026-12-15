@@ -42,12 +42,26 @@ for f in "${APP}/PrivacyInfo.xcprivacy" "${AU}/PrivacyInfo.xcprivacy" "${AU}/Bas
          "${AU}/BasicPitch/nmp.mlmodelc/coremldata.bin"; do
   [[ -f "$f" ]] || { echo "error: missing ${f#${ARCHIVE}/}"; fail=1; }
 done
+# The song charts (PedalBeat Pro): only facts about the songs (tempo, meter, key, chords, form, the groove), no notes.
+CHARTS="${AU}/Content/SongCharts.json"
+if [[ ! -f "${CHARTS}" ]]; then
+  echo "error: missing ${CHARTS#${ARCHIVE}/}"; fail=1
+elif ! python3 -I -c '
+import json, sys
+allowed = {"artist", "title", "bpm", "timeSignature", "barTicks", "beatTicks", "root", "profile", "parts", "form",
+           "grooveGenre", "groove"}
+charts = json.load(open(sys.argv[1]))
+bad = [c.get("title", "?") for c in charts if set(c) != allowed or any(set(s) != {"name", "part", "chords"} for s in c["form"])]
+sys.exit(1 if bad or not charts else 0)' "${CHARTS}"; then
+  echo "error: SongCharts.json holds more than the charts' facts"; fail=1
+fi
 # Basic Pitch runs on Core ML (since 14.12.2026): no ONNX Runtime, no ONNX models.
 if find "${APP}" \( -iname "*onnxruntime*" -o -name "*.onnx" \) | grep -q .; then
   echo "error: ONNX Runtime or ONNX models in the build:"; find "${APP}" \( -iname "*onnxruntime*" -o -name "*.onnx" \); fail=1
 fi
 [[ "${fail}" == 0 ]] || exit 1
 echo "    no song packs; kits: $(find "${APP}" -name "*.pbkit" -exec basename {} \; | sort | tr '\n' ' ')"
+echo "    song charts: $(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${CHARTS}")"
 echo "    version $(plutil -extract CFBundleShortVersionString raw "${APP}/Info.plist") ($(plutil -extract CFBundleVersion raw "${APP}/Info.plist"))"
 
 if [[ "${UPLOAD:-0}" == "1" ]]; then

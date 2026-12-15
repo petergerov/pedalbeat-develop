@@ -30,6 +30,38 @@ struct ContentView: View {
     @ObservedObject var host: HostModel
     @State private var showAudio = false
 
+    /// MIDI in, Audio…, Audio Mixer, Feedback: with their names, or as icons.
+    private func bottomBar(labels: Bool) -> some View {
+        HStack {
+            Image(systemName: "pianokeys")
+            Text(host.midiSources.isEmpty ? (labels ? "No MIDI inputs" : "No MIDI") : "MIDI in: " + host.midiSources.joined(separator: ", "))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Group {
+                Button {
+                    host.refreshDevices()
+                    showAudio = true
+                } label: {
+                    Label(host.audio.inputChannels.map { "Side Chain: \($0.name)" } ?? "Audio…",
+                          systemImage: "waveform")
+                }
+                .buttonStyle(.borderless)
+                .help("Audio interface and the Side Chain input for Bass Follow")
+                .fixedSize()
+                Button {
+                    host.openMixer()
+                } label: {
+                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
+                }
+                .buttonStyle(.borderless)
+                .help("Drums, Percussion, Bass and your audio inputs, with plugins, Reverb and Delay")
+                .fixedSize()
+                FeedbackButton().fixedSize()
+            }
+            .labelStyle(DynamicLabel(text: labels))
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let vc = host.viewController {
@@ -51,28 +83,10 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            HStack {
-                Image(systemName: "pianokeys")
-                Text(host.midiSources.isEmpty ? "No MIDI inputs" : "MIDI in: " + host.midiSources.joined(separator: ", "))
-                    .lineLimit(1)
-                Spacer()
-                Button {
-                    host.refreshDevices()
-                    showAudio = true
-                } label: {
-                    Label(host.audio.inputChannels.map { "Side Chain: \($0.name)" } ?? "Audio…",
-                          systemImage: "waveform")
-                }
-                .buttonStyle(.borderless)
-                .help("Audio interface and the Side Chain input for Bass Follow")
-                Button {
-                    host.openMixer()
-                } label: {
-                    Label("Audio Mixer", systemImage: "slider.horizontal.below.square.and.square.filled")
-                }
-                .buttonStyle(.borderless)
-                .help("Drums, Percussion, Bass and your audio inputs, with plugins, Reverb and Delay")
-                FeedbackButton()
+            // Narrow (an iPhone): the buttons as icons, so the row fits.
+            ViewThatFits(in: .horizontal) {
+                bottomBar(labels: true)
+                bottomBar(labels: false)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -311,5 +325,13 @@ struct InputInterfacePicker: View {
                 ForEach(choices) { Text($0.name).tag(String?.some($0.id)) }
             }
         }
+    }
+}
+
+/// A label with its title, or its icon alone (the bottom bar on an iPhone).
+private struct DynamicLabel: LabelStyle {
+    let text: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if text { Label(configuration) } else { configuration.icon }
     }
 }

@@ -145,6 +145,9 @@ private struct LiveDisplay: View {
             HStack(alignment: .center) {
                 Text(place?.title ?? Self.title(shown))
                     .font(.system(size: compact ? 28 : 40, weight: .semibold, design: .monospaced))
+                    .onTapGesture { model.showSongs = true }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the beats and songs")
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Spacer()
                 StateBadge(status: status, size: compact ? 16 : 20)
@@ -258,7 +261,7 @@ private struct LiveSongButton: View {
         return Button { model.step(delta) } label: {
             VStack(spacing: 6) {
                 Image(systemName: delta < 0 ? "backward.end.fill" : "forward.end.fill").font(.system(size: 26))
-                Text(name ?? "—")
+                Text(name ?? " ")
                     .font(.system(size: 14, weight: .medium, design: .monospaced))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
             }

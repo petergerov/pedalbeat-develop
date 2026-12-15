@@ -441,7 +441,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
     /// The library song a setlist entry plays (a Songs-tab song with a .BBS beat is built here, as
     /// the Songs tab does). Nil when it is no longer in the library.
     public func song(for entry: SetlistEntry) -> SongInfo? {
-        guard let i = library.index(forKey: entry.key), let base = library.song(at: i) else { return nil }
+        guard let i = library.index(forKeyBuilding: entry.key), let base = library.song(at: i) else { return nil }
         guard let layerKey = entry.layerKey else { return base }
         guard let j = library.index(forKey: layerKey), let layer = library.song(at: j) else { return base }
         return library.beat(base, withBassAndPercussionOf: layer) ?? base
@@ -910,7 +910,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 }
             }
             if let imports = s[importsKey] as? [[String: Any]] { library.restoreImports(imports) }
-            if let key = s[songKey] as? String, let idx = library.index(forKey: key) {
+            if let key = s[songKey] as? String, let idx = library.index(forKeyBuilding: key) {
                 parameter(.song)?.value = Float(idx)
             }
             // Sample kits are referenced by id: indices change as kits are added or removed.

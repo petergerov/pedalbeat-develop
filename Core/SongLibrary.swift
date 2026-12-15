@@ -53,6 +53,8 @@ public final class SongLibrary: @unchecked Sendable {
     private var builtInPercussion: [String: [PercussionInstrument: PercLayer]] = [:]
     /// Beats with another song's bass and percussion on top (`beat(_:withBassAndPercussionOf:)`), by pair.
     private var layered: [String: SongInfo] = [:]
+    /// The song charts (`charts`), read on first use.
+    private var _charts: [String: SongChart]?
     /// Parts of a layered beat whose bass was generated from the beat's kick (the song's did not fit).
     private var layeredGenerated: [Int: Int] = [:]
     public var onChange: (() -> Void)?
@@ -84,6 +86,16 @@ public final class SongLibrary: @unchecked Sendable {
         lock.lock(); let gone = superseded; lock.unlock()
         return songs.last { $0.key == key && !gone.contains($0.id) }?.id
     }
+
+    /// `index(forKey:)`, and a song of the song charts ("charts/…") built when it isn't yet (a setlist, a project).
+    public func index(forKeyBuilding key: String) -> Int? {
+        if let i = index(forKey: key) { return i }
+        guard key.hasPrefix(Self.chartKeyPrefix), let chart = charts[String(key.dropFirst(Self.chartKeyPrefix.count))] else { return nil }
+        return chartSong(chart)?.id
+    }
+
+    /// Key prefix of a song built from its chart (`chartSong`).
+    public static let chartKeyPrefix = "charts/"
 
     /// A song of the Songs tab (its own drums, or a beat layered with a song's bass and percussion),
     /// as opposed to a beat (factory groove, bb beat, the user's own import).
@@ -530,6 +542,89 @@ public final class SongLibrary: @unchecked Sendable {
         layeredGenerated[info.id] = generated
         if let link { songsByLink[link, default: []].append(info.id) }   // later percussion imports follow
         lock.unlock()
+        return info
+    }
+
+    // MARK: Song charts
+
+    /// The song charts this build ships (`SongCharts`), by artist and title (`SongIndex.songKey`); read once.
+    public var charts: [String: SongChart] {
+        lock.lock()
+        if let c = _charts { lock.unlock(); return c }
+        lock.unlock()
+        let c = SongCharts.bundled()
+        lock.lock(); _charts = c; lock.unlock()
+        return c
+    }
+
+    public func chart(artist: String, title: String) -> SongChart? {
+        charts[SongIndex.songKey(artist: artist, title: title)]
+    }
+
+    /// A song from its chart: the drums of its groove (a factory beat; a chart with more parts repeats the groove's
+    /// last), in each part a bass line along that part's chords, and the chords and form for Bass Follow, at the
+    /// song's tempo. Built once per chart and hidden from the lists. Nil when the groove is missing or its meter
+    /// differs.
+    public func chartSong(_ chart: SongChart) -> SongInfo? {
+        let key = Self.chartKeyPrefix + chart.key
+        lock.lock()
+        if let s = layered[key] { lock.unlock(); return s }
+        lock.unlock()
+        guard let groove = song(for: chart.target), var data = storedSong(groove), !data.parts.isEmpty,
+              SongCharts.fits(grooveBar: data.barTicks, grooveBeat: data.beatTicks, grooveMeter: data.timeSignature,
+                              songBar: chart.barTicks, songBeat: chart.beatTicks, songMeter: chart.timeSignature) else { return nil }
+        // The same meter written with other ticks (a 12/8 bar of 2880 or 1920, 6/8 in beats of 480 or 720): the
+        // groove's drums stretched to the chart's bar, counted in its beats.
+        if data.barTicks != chart.barTicks || data.beatTicks != chart.beatTicks {
+            let r = Double(chart.barTicks) / Double(max(data.barTicks, 1))
+            func stretched(_ p: PatternData) -> PatternData {
+                PatternData(events: p.events.map { var e = $0; e.tick = Int32((Double(e.tick) * r).rounded()); return e },
+                            length: Int((Double(p.length) * r).rounded()))
+            }
+            for i in data.parts.indices {
+                data.parts[i].main = stretched(data.parts[i].main)
+                data.parts[i].fills = data.parts[i].fills.map(stretched)
+            }
+            data.intro = data.intro.map(stretched)
+            data.transition = data.transition.map(stretched)
+            data.outro = data.outro.map(stretched)
+            data.barTicks = chart.barTicks
+            data.beatTicks = chart.beatTicks
+            data.timeSignature = chart.timeSignature
+        }
+        let partChords = chart.parts.map(ChordStep.parse)
+        let count = max(data.parts.count, partChords.count)
+        while data.parts.count < count { data.parts.append(data.parts[data.parts.count - 1]) }
+        let style = BassGenerator.style(forBeatGenre: groove.genre)
+        let bar = data.barTicks, beat = data.beatTicks
+        let root = BassGenerator.root(pitchClass: chart.root)
+        for i in data.parts.indices {
+            let chords = partChords.isEmpty ? [] : partChords[min(i, partChords.count - 1)]
+            let role = BassGenerator.PartRole(rawValue: min(i, 2)) ?? .verse
+            data.parts[i].chords = chords
+            data.parts[i].bass = BassGenerator.pattern(alongChords: chords, drums: data.parts[i].main, barTicks: bar,
+                                                       beatTicks: beat, style: style, role: role, seed: i &* 17)
+                ?? BassGenerator.pattern(for: data.parts[i].main, barTicks: bar, beatTicks: beat, style: style,
+                                         role: role, root: root, seed: i &* 17)
+            data.parts[i].fillBass = []          // the part's line plays on under its fills
+        }
+        // The groove's own intro and transition lines are on its root, not the song's: none (the intro is drums
+        // only, a transition keeps the part's line); the ending lands on the song's root.
+        data.introBass = nil
+        data.transitionBass = nil
+        data.outroBass = data.outro.map {
+            BassGenerator.pattern(for: $0, barTicks: bar, beatTicks: beat, style: style, role: .outro, root: root, seed: 91)
+        }
+        data.bassEnabled = true
+        data.bassRootPitchClass = chart.root
+        data.chordProfile = chart.profile.count == 24 ? chart.profile : []
+        data.form = chart.form.map { SongSection(name: $0.name, part: $0.part, chords: ChordStep.parse($0.chords)) }
+        data.tempo = chart.bpm
+        data.name = chart.title
+        data.isUser = true                   // not an import: hidden from the lists
+        data.key = key
+        guard let info = add(data) else { return nil }
+        lock.lock(); layered[key] = info; lock.unlock()
         return info
     }
 
