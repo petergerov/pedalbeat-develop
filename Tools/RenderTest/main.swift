@@ -2575,6 +2575,23 @@ do {
     check((try? ContentPack.decode(data.prefix(data.count / 2))) == nil && (try? ContentPack.decode(Data("PBCP".utf8))) == nil
           && (try? ContentPack.decode(Data("nope, not a pack".utf8))) == nil, "damaged song packs are rejected")
 
+    // The bb Songs pack's song index: appended after the layers, read back; without it a pack ends as before (so
+    // older readers, which stop after the layers, read both).
+    do {
+        let e = ContentPack.IndexEntry(title: "Autumn Leaves", artist: "Eric Clapton", bpm: 83, genre: "Blues",
+                                       style: "Brushes 3- Half time shuffle", grooveGenre: "Blues", groove: "Slow Shuffle")
+        let withIndex = ContentPack.encode(.init(songs: [s1, s2], percussion: [layer], index: [e, e]))
+        let ib = try ContentPack.decode(withIndex)
+        check(ib.index == [e, e] && ib.songs.count == 2 && ib.percussion.count == 1 && withIndex.prefix(data.count) == data
+              && back.index.isEmpty, "song pack: the song index round trip, appended after the layers")
+        let url = URL(fileURLWithPath: outDir).appendingPathComponent("index.pbcp")
+        try withIndex.write(to: url)
+        let ilib = SongLibrary(store: DrumEngine().store)
+        check(ilib.loadContentPack(at: url) == 2 && ilib.packIndex.count == 1
+              && ilib.packIndex[SongIndex.songKey(artist: "Eric Clapton", title: "Autumn Leaves")]?.style == e.style,
+              "song pack: its song index in the library, by artist and title")
+    }
+
     // Loaded like the plug-in does: built-in songs, not saved with the imports; percussion linked.
     let packURL = URL(fileURLWithPath: outDir).appendingPathComponent("test.pbcp")
     try data.write(to: packURL)

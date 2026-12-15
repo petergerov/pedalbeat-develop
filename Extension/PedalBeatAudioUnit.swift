@@ -147,7 +147,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             try data.write(to: dest, options: .atomic)
         }
         let added = library.loadContentPack(at: dest)
-        if added > 0 { library.onChange?() }
+        if added > 0 || !contents.index.isEmpty { library.onChange?() }
         Self.log.notice("Imported song pack \(name, privacy: .public): \(added) of \(contents.songs.count) songs added")
         return (added, contents.songs.count, replaces)
     }

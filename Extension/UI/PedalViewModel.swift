@@ -114,8 +114,12 @@ final class PedalViewModel: ObservableObject {
     private var bbSongsBySong: [String: SongInfo] = [:]
     /// "own songs": the user's own version of a song (e.g. a Cakewalk project), keyed by `SongIndex.songKey`.
     private var ownSongs: [String: SongInfo] = [:]
-    /// Songs-tab rows for own songs, and imported bb and MIDI songs, that aren't in the list (the song charts).
+    /// Songs-tab rows for own songs, and imported bb and MIDI songs, that aren't in the list (the song charts); and
+    /// the songs of the bb Songs pack's index (≈, with the bb beat that fits).
     private var ownEntries: [SongIndex.Entry] = []
+    /// The bb beat style of each song in the bb Songs pack's index (`SongLibrary.packIndex`), by `SongIndex.songKey`:
+    /// also for the song charts, whose entries have none.
+    private var packStyles: [String: String] = [:]
     private static let indexKeys = Set(SongIndex.entries.map { SongIndex.songKey(artist: $0.artist, title: $0.title) })
     private var shownKitError: String?
 
@@ -221,6 +225,13 @@ final class PedalViewModel: ObservableObject {
         for (key, s) in bySong.sorted(by: { $0.key < $1.key }) {
             addRow(key, s, artist: s.genre.components(separatedBy: " › ").dropFirst().joined(separator: " "),
                    title: SongIndex.splitBBSongName(s.name).title)
+        }
+        // The bb Songs pack's song index: the songs with a bb beat style that fits (an imported bb version of the
+        // same song, listed above, keeps its row).
+        let packIndex = au.library.packIndex
+        packStyles = packIndex.mapValues(\.style)
+        for (key, e) in packIndex.sorted(by: { $0.key < $1.key }) where listed.insert(key).inserted {
+            extra.append(SongIndex.entry(id: SongIndex.entries.count + extra.count, e))
         }
         ownEntries = extra.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         percussionCounts = au.library.percussionCounts
@@ -616,7 +627,7 @@ final class PedalViewModel: ObservableObject {
     func versions(of entry: SongIndex.Entry) -> [SongVersion] {
         var out: [SongVersion] = []
         let key = SongIndex.songKey(artist: entry.artist, title: entry.title)
-        if bbVersion(of: entry) != nil || bbsBeats[SongIndex.normalize(entry.style)] != nil { out.append(.bb) }
+        if bbVersion(of: entry) != nil || bbBeat(of: entry) != nil { out.append(.bb) }
         if songDrums[key] != nil { out.append(.midi) }
         if ownSongs[key] != nil { out.append(.own) }
         if au.library.charts[key] != nil { out.append(.chart) }
@@ -625,6 +636,12 @@ final class PedalViewModel: ObservableObject {
 
     /// The chart of a Songs-tab entry, if PedalBeat has one.
     func chart(of entry: SongIndex.Entry) -> SongChart? { au.library.chart(artist: entry.artist, title: entry.title) }
+
+    /// The bb beat of the song's beat style (its own, or the bb Songs pack's index for it), if it is there.
+    private func bbBeat(of entry: SongIndex.Entry) -> SongInfo? {
+        let style = entry.style.isEmpty ? packStyles[SongIndex.songKey(artist: entry.artist, title: entry.title)] ?? "" : entry.style
+        return style.isEmpty ? nil : bbsBeats[SongIndex.normalize(style)]
+    }
 
     private func bbVersion(of entry: SongIndex.Entry) -> SongInfo? {
         bbSongs[SongIndex.bbSongKey(artist: entry.artist, title: entry.title, beat: entry.style)]
@@ -658,7 +675,7 @@ final class PedalViewModel: ObservableObject {
         switch row.version {
         case .bb:
             if let v = bbVersion(of: entry) { return (v, true, false, nil) }
-            return bbsBeats[SongIndex.normalize(entry.style)].map { ($0, true, false, own) }
+            return bbBeat(of: entry).map { ($0, true, false, own) }
         case .midi:
             return own.map { ($0, true, true, $0) }
         case .own:

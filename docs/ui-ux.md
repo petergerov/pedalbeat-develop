@@ -164,6 +164,9 @@ Done so far:
   a pencil beside the pin. The section strip shows the section playing and the next one when the sections would be
   narrower than 22 pt. In PedalBeat's own app the input check says "No guitar input: Audio… at the bottom", not
   a host's Side Chain. Descriptions sit behind a "?" (Import and Export, the Songs tab).
+- **The Songs tab with bb content** (15.12.2026): imported bb versions are found by artist and title; bb and MIDI
+  songs that aren't among the song charts get a row of their own; the bb Songs pack's song index lists the other
+  songs (≈) with the bb beat that fits (a song chart without one gets its bb beat too).
 - **Columns instead of tabs when there is room** (01.12.2026; 14.12.2026): Drums, Bass and Percussion side by side
   (`SetupColumns`, scrolling if taller than the window) once the window is wide enough for the three (1010 pt: the
   Percussion header needs about 440), else the tabs. Chosen by the width alone: the `ViewThatFits` that picked among

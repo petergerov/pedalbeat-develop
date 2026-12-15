@@ -55,6 +55,10 @@ public final class SongLibrary: @unchecked Sendable {
     private var layered: [String: SongInfo] = [:]
     /// The song charts (`charts`), read on first use.
     private var _charts: [String: SongChart]?
+    /// The song index of the loaded song packs (the bb Songs pack, `ContentPack.Contents.index`), by
+    /// `SongIndex.songKey`; the first pack wins.
+    private var _packIndex: [String: ContentPack.IndexEntry] = [:]
+    public var packIndex: [String: ContentPack.IndexEntry] { lock.lock(); defer { lock.unlock() }; return _packIndex }
     /// Parts of a layered beat whose bass was generated from the beat's kick (the song's did not fit).
     private var layeredGenerated: [Int: Int] = [:]
     public var onChange: (() -> Void)?
@@ -332,6 +336,14 @@ public final class SongLibrary: @unchecked Sendable {
         var added = 0
         let loaded = Set(songs.filter { !$0.isUser }.map(\.key))
         for s in pack.songs where !loaded.contains(s.key) && add(s) != nil { added += 1 }
+        if !pack.index.isEmpty {
+            lock.lock()
+            for e in pack.index {
+                let key = SongIndex.songKey(artist: e.artist, title: e.title)
+                if _packIndex[key] == nil { _packIndex[key] = e }
+            }
+            lock.unlock()
+        }
         return added
     }
 
