@@ -145,6 +145,9 @@ private struct LiveDisplay: View {
             HStack(alignment: .center) {
                 Text(place?.title ?? Self.title(shown))
                     .font(.system(size: compact ? 28 : 40, weight: .semibold, design: .monospaced))
+                    .onTapGesture { model.showSongs = true }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the beats and songs")
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Spacer()
                 StateBadge(status: status, size: compact ? 16 : 20)
@@ -178,12 +181,15 @@ private struct LiveDisplay: View {
             }
             if status.bassFollow {
                 HStack(spacing: 10) {
-                    Text("FOLLOW \(status.followChord)")
+                    // Stopped: the chord heard now (playing: the one the bass follows); the guitar's level always.
+                    let chord = status.state == .stopped
+                        ? (model.engine.bassFollowHeard?.chord.name ?? "—") : status.followChord
+                    Text("FOLLOW \(chord)")
                         .font(.system(size: compact ? 20 : 26, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.accent)
-                    if status.guitarLevel > 0.02 {
-                        LevelMeter(level: status.guitarLevel).frame(width: 60, height: 10)
-                    } else {
+                    LevelMeter(level: status.guitarLevel, label: "Guitar level", color: Theme.accent)
+                        .frame(width: 60, height: 10)
+                    if status.guitarLevel <= 0.02 {
                         Text("no guitar").font(.system(size: 14, design: .monospaced)).foregroundStyle(Theme.dim)
                     }
                     Spacer()
@@ -255,7 +261,7 @@ private struct LiveSongButton: View {
         return Button { model.step(delta) } label: {
             VStack(spacing: 6) {
                 Image(systemName: delta < 0 ? "backward.end.fill" : "forward.end.fill").font(.system(size: 26))
-                Text(name ?? "—")
+                Text(name ?? " ")
                     .font(.system(size: 14, weight: .medium, design: .monospaced))
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
             }

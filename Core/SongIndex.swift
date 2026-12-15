@@ -26,7 +26,27 @@ public enum SongIndex {
         public var label: String { "\(genre) · \(groove)" }
     }
 
-    public static let entries: [Entry] = parse(rawData)
+    /// The apps (`PEDALBEAT_NO_SONG_INDEX`, since 15.12.2026): the songs of the song charts (PedalBeat's own, with
+    /// chords and form). The tools: the song index (`SongIndexData.swift`, scraped, docs/rights.md), which the song
+    /// charts are matched with when they are built.
+    public static let entries: [Entry] = {
+        #if PEDALBEAT_NO_SONG_INDEX
+        return chartEntries(SongCharts.bundled())
+        #else
+        return parse(rawData)
+        #endif
+    }()
+
+    /// The song charts as Songs-tab entries: their groove's genre, no beat style.
+    static func chartEntries(_ charts: [String: SongChart]) -> [Entry] {
+        charts.values
+            .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
+            .enumerated()
+            .map { i, c in
+                Entry(id: i, title: c.title, artist: c.artist, bpm: c.bpm, genre: c.grooveGenre, style: "", target: c.target,
+                      searchText: normalize(c.title + " " + c.artist), titleText: normalize(c.title))
+            }
+    }
 
     /// Genres, most songs first.
     public static let genres: [String] = {
@@ -121,8 +141,11 @@ public enum SongIndex {
 
     // MARK: Beat style -> PedalBeat groove
 
+    static let defaultTarget = Target(genre: "Rock", groove: "Straight Eights")
+
+    #if !PEDALBEAT_NO_SONG_INDEX
     /// Every beat style used by the index, mapped to the closest
-    /// original groove (same meter, subdivision and swing).
+    /// original groove (same meter, subdivision and swing). Tools only, as the index.
     static let styleMap: [String: Target] = {
         let m: [(String, String, String)] = [
             // Rock
@@ -276,14 +299,15 @@ public enum SongIndex {
         "Ska": Target(genre: "Reggae & Ska", groove: "Ska Upbeat"),
         "House": Target(genre: "Electronic", groove: "House"),
     ]
-    static let defaultTarget = Target(genre: "Rock", groove: "Straight Eights")
 
     public static func target(style: String, genre: String) -> Target {
         styleMap[style] ?? genreFallback[genre] ?? defaultTarget
     }
+    #endif
 
     // MARK: Parsing
 
+    #if !PEDALBEAT_NO_SONG_INDEX
     static func parse(_ raw: String) -> [Entry] {
         var out: [Entry] = []
         out.reserveCapacity(entryCount)
@@ -297,6 +321,7 @@ public enum SongIndex {
         }
         return out
     }
+    #endif
 }
 
 extension SongLibrary {

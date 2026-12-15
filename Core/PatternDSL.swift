@@ -24,6 +24,9 @@ public struct StepGrid: Sendable, Equatable {
     public static let g6_8  = StepGrid(stepsPerBar: 12, stepTicks: 120, beatTicks: 720, pulseTicks: 240, swingUnit: 0, signature: "6/8")
     public static let g5_4  = StepGrid(stepsPerBar: 20, stepTicks: 120, beatTicks: 480, pulseTicks: 480, swingUnit: 60, signature: "5/4")
     public static let g7_8  = StepGrid(stepsPerBar: 14, stepTicks: 120, beatTicks: 240, pulseTicks: 240, swingUnit: 0, signature: "7/8")
+    public static let g2_4  = StepGrid(stepsPerBar: 8, stepTicks: 120, beatTicks: 480, pulseTicks: 480, swingUnit: 60, signature: "2/4")
+    public static let g6_4  = StepGrid(stepsPerBar: 24, stepTicks: 120, beatTicks: 480, pulseTicks: 480, swingUnit: 60, signature: "6/4")
+    public static let g7_4  = StepGrid(stepsPerBar: 28, stepTicks: 120, beatTicks: 480, pulseTicks: 480, swingUnit: 60, signature: "7/4")
 }
 
 // MARK: - Groove notation
@@ -327,7 +330,7 @@ enum Tails {
         switch grid.stepsPerBar * grid.stepTicks {
         case 1440: return bar12
         case 1920: return beat4
-        case 1680: return beat2
+        case 1680, 960: return beat2           // 7/8; 2/4 (a bar is two beats)
         default: return beat4 + beat2
         }
     }

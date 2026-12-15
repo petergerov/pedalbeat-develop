@@ -79,6 +79,26 @@ struct MainView: View {
     /// The beats and songs column folded away (the top bar's sidebar button), kept between sessions.
     @AppStorage("songBrowserHidden") private var browserHidden = false
 
+    /// The beats and songs over PedalBeat from the left (narrow windows, Live); a chosen song or a tap beside closes it.
+    @ViewBuilder private func songsOverlay(width: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            if model.showSongs {
+                Color.black.opacity(0.5)
+                    .padding(-12)
+                    .onTapGesture { model.showSongs = false }
+                    .transition(.opacity)
+                    .accessibilityLabel("Close the beats and songs")
+                SongBrowser(model: model, onImport: { model.showImporter = true })
+                    .frame(width: min(360, width * 0.88))
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 12))
+                    .shadow(color: .black.opacity(0.5), radius: 12, x: 4)
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: model.showSongs)
+        .onChange(of: model.selectedSong) { _, _ in model.showSongs = false }
+    }
+
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
@@ -96,11 +116,20 @@ struct MainView: View {
                 } else if geo.size.height < MiniView.maxHeight {
                     MiniView(model: model)
                 } else if model.liveView {
-                    LiveView(model: model, compact: compact, showHelp: $showHelp)
+                    ZStack(alignment: .leading) {
+                        LiveView(model: model, compact: compact, showHelp: $showHelp)
+                        songsOverlay(width: geo.size.width)
+                    }
                 } else if compact {
                     // Never wider than the screen (an iPhone): a row that can't shrink must not push the panel past it.
-                    SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true })
-                        .frame(width: max(0, geo.size.width - 24))
+                    // The beats and songs slide in over it from the left (the top bar's sidebar button), as beside it
+                    // on a wider screen; choosing one, or a tap beside them, closes them.
+                    ZStack(alignment: .leading) {
+                        SetupPanel(model: model, showHelp: $showHelp, compact: true, onImport: { model.showImporter = true },
+                                   songsOverlay: $model.showSongs)
+                            .frame(width: max(0, geo.size.width - 24))
+                        songsOverlay(width: geo.size.width)
+                    }
                 } else {
                     HStack(spacing: 12) {
                         if !browserHidden {
@@ -111,6 +140,10 @@ struct MainView: View {
                         SetupPanel(model: model, showHelp: $showHelp, compact: false, onImport: { model.showImporter = true })
                     }
                     .animation(.easeInOut(duration: 0.2), value: browserHidden)
+                    // A tap on the song's title: the column opens.
+                    .onChange(of: model.showSongs) { _, open in
+                        if open { browserHidden = false; model.showSongs = false }
+                    }
                 }
             }
             .padding(12)
@@ -174,7 +207,15 @@ struct MainView: View {
                let song = model.au.library.songs.first(where: { $0.name == title }) {
                 model.select(song)
             }
+            // PEDALBEAT_CHART=<title>: that song of the Songs tab with its chords (a song chart, Pro).
+            if let title = ProcessInfo.processInfo.environment["PEDALBEAT_CHART"],
+               let entry = SongIndex.entries.first(where: { $0.title == title }) {
+                model.load(.init(entry: entry, version: .chart))
+            }
             if show.contains("live") { model.liveView = true }
+            if show.contains("songs") { model.showSongs = true }   // narrow windows: the beats and songs from the left
+            if show.contains("songlist") { model.browserMode = .songs }
+            if show.contains("setlistmode") { model.browserMode = .setlist }
             if show.contains("bass") {
                 // nofollow: the bass section without Bass Follow (no input check), e.g. for store screenshots.
                 model.set(.bassOn, 1); model.set(.bassFollow, show.contains("nofollow") ? 0 : 1)
@@ -338,19 +379,24 @@ struct SongBrowser: View {
                     HStack(spacing: 6) {
                         if model.importing { ProgressView().controlSize(.small) }
                         else { Image(systemName: "square.and.arrow.down") }
-                        Text(model.importing ? "Importing…" : "Import MIDI, Folder or Kit…")
+                        // Narrow (an iPhone): one word, on one line.
+                        ViewThatFits(in: .horizontal) {
+                            Text(model.importing ? "Importing…" : "Import MIDI, Folder or Kit…").lineLimit(1)
+                            Text(model.importing ? "Importing…" : "Import…").lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PanelButtonStyle())
                 .disabled(model.importing)
-                .help("Pick MIDI files, a whole folder (e.g. a loop pack: Pack / Style / Song / sections), a .BBS SD card folder, a .pbkit kit, a .pbcp song pack or a .pedalbeat export. You can also drag them here. A whole song in one MIDI file becomes a full PedalBeat song: intro, grooves with their fills, ending, bass and percussion.")
+                .help("Import MIDI files, a folder, a kit, a song pack or an export")
                 // Everything of the user's own in one file: setlists, own songs, own kits.
                 Button { model.exportAll() } label: { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(PanelButtonStyle())
                     .disabled(model.importing || !model.hasOwnContent)
                     .help("Export everything of your own in one file: all setlists, your songs and your kits. A backup, or to move to another device: import it there.")
                     .accessibilityLabel("Export all setlists, songs and kits")
+                CardHelpButton(topic: "Import and Export") { CardHelpText(help: .importExport) }
             }
         }
         .padding(10)
@@ -468,8 +514,10 @@ struct SongsTab: View {
             Menu {
                 Picker("Version", selection: $model.songSource) {
                     Text("All versions").tag(PedalViewModel.SongVersion?.none)
-                    Text("bb only").tag(PedalViewModel.SongVersion?.some(.bb))
-                    Text("MIDI only").tag(PedalViewModel.SongVersion?.some(.midi))
+                    Text("Chords only").tag(PedalViewModel.SongVersion?.some(.chart))
+                    // Only where there are such versions (packs PedalBeat installs or the user imports).
+                    if model.hasBBSBeats { Text("bb only").tag(PedalViewModel.SongVersion?.some(.bb)) }
+                    if model.hasMIDIVersions { Text("MIDI only").tag(PedalViewModel.SongVersion?.some(.midi)) }
                     Text("Own only").tag(PedalViewModel.SongVersion?.some(.own))
                 }
                 .pickerStyle(.inline)
@@ -516,6 +564,7 @@ struct SongsTab: View {
         }
         HStack {
             Text(summary(matches.count)).font(.caption).foregroundStyle(Theme.dim)
+            CardHelpButton(topic: "Songs") { CardHelpText(help: .songCharts) }
             Spacer()
             if let a = model.songArtist {
                 Button { model.songArtist = nil } label: { Label(a, systemImage: "xmark").font(.caption).lineLimit(1).touchTarget() }
@@ -540,6 +589,7 @@ struct SongsTab: View {
                         SongIndexRow(entry: row.entry, version: row.version,
                                      beatName: row.version == .bb ? row.entry.style
                                          : r?.song.name.components(separatedBy: " · ").last ?? row.entry.target.groove,
+                                     bpm: row.version == .chart ? model.chart(of: row.entry)?.bpm : nil,
                                      percussion: r.map { model.percussion(for: $0.extras ?? $0.song) } ?? [],
                                      selected: model.loadedRow == row)
                             .id(row.id)
@@ -556,11 +606,6 @@ struct SongsTab: View {
                 }
             }
             .onAppear { if let r = model.loadedRow { proxy.scrollTo(r.id, anchor: .center) } }
-        }
-        if !model.hasBBSBeats {
-            Text("Tip: install PedalBeat bb Songs (or import your .BBS SD card folder) to play the songs with their bb beats too. Without a version of its own, a similar PedalBeat groove plays (≈).")
-                .font(.caption2).foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -643,6 +688,8 @@ struct SongIndexRow: View {
     let version: PedalViewModel.SongVersion
     /// bb: the beat; similar: the factory groove.
     let beatName: String
+    /// The tempo it plays at when not the index's (a chart's).
+    var bpm: Double? = nil
     /// Its percussion layers that play along.
     var percussion: [PercussionInstrument] = []
     let selected: Bool
@@ -668,7 +715,7 @@ struct SongIndexRow: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 0) {
-                Text("\(Int(entry.bpm))").font(.callout.monospacedDigit())
+                Text("\(Int(tempo))").font(.callout.monospacedDigit())
                 Text("BPM").font(.system(size: Theme.small(9))).foregroundStyle(Theme.dim)
             }
             .frame(width: 34, alignment: .trailing)
@@ -681,14 +728,17 @@ struct SongIndexRow: View {
         .contentShape(Rectangle())
         .help(help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .own ? "own version" : detail), \(Int(entry.bpm)) BPM")
+        .accessibilityLabel("\(entry.title), \(entry.artist), \(version == .own ? "own version" : detail), \(Int(tempo)) BPM")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
+
+    private var tempo: Double { bpm ?? entry.bpm }
 
     private var detail: String {
         switch version {
         case .midi: "original drums"
         case .own: "own song"
+        case .chart: "chords · \(beatName)"
         default: beatName
         }
     }
@@ -700,11 +750,13 @@ struct SongIndexRow: View {
         case .midi: return "\(song): the song's own drums, bass and percussion from its MIDI file, at \(Int(entry.bpm)) BPM"
         case .similar: return "\(song): similar groove \(entry.target.label) at \(Int(entry.bpm)) BPM (no bb or MIDI version)"
         case .own: return "\(song): your own version, its drums, bass and percussion, at \(Int(entry.bpm)) BPM"
+        case .chart: return "\(song): its chords and form with the groove “\(beatName)” and a bass along the chords, at \(Int(tempo)) BPM. Bass Follow knows what comes next; PedalBeat Pro shows the song map."
         }
     }
 }
 
-/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums), OWN (the user's own version) or ≈ (similar groove).
+/// Small tag for a Songs-tab row: BB (bb version), MIDI (own drums), OWN (the user's own version), ♪ (its chords) or ≈
+/// (similar groove).
 private struct VersionBadge: View {
     let version: PedalViewModel.SongVersion
     var body: some View {
@@ -720,6 +772,7 @@ private struct VersionBadge: View {
         case .midi: "MIDI"
         case .similar: "≈"
         case .own: "OWN"
+        case .chart: "♪"
         }
     }
 }
@@ -824,6 +877,12 @@ struct SongPinButton: View {
 struct StatusDisplay: View {
     @ObservedObject var model: PedalViewModel
     let status: EngineStatus
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var narrow: Bool { sizeClass == .compact }
+    #else
+    private var narrow: Bool { false }
+    #endif
 
     var body: some View {
         let song = model.currentSong
@@ -834,8 +893,20 @@ struct StatusDisplay: View {
                 Text(shown?.name.components(separatedBy: " · ").last ?? "—")
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .onTapGesture { model.showSongs = true }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the beats and songs")
                 // The pin is the selected song's (not shown while another song still plays out).
                 if let song, shown?.id == song.id { SongPinButton(model: model, song: song) }
+                // Narrow (an iPhone): Edit Song here; the row under the display keeps the tempo.
+                if narrow, let song, shown?.id == song.id {
+                    Button { model.editSong(song) } label: {
+                        Image(systemName: "square.and.pencil").font(.system(size: 15)).touchTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.lcdText.opacity(0.7))
+                    .accessibilityLabel("Edit Song")
+                }
                 Spacer()
                 StateBadge(status: status)
             }
@@ -858,25 +929,10 @@ struct StatusDisplay: View {
                 BeatDots(status: status, size: 14, spacing: 6)
                 Spacer()
                 if status.bassFollow {
-                    Text("FOLLOW \(status.followChord)")
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.accent)
-                    let input = model.au.inputStatus
-                    if status.guitarLevel > 0.02 {
-                        Text(input.source == .trackInput ? "GTR · IN" : "GTR · SC")
-                            .font(.system(size: Theme.small(11), weight: .bold, design: .monospaced))
-                            .foregroundStyle(Theme.dim)
-                            .help(input.source == .trackInput
-                                  ? "Bass Follow hears this track's own audio."
-                                  : "Bass Follow hears the Side Chain.")
-                        LevelMeter(level: status.guitarLevel, label: "Guitar level").frame(width: 40, height: 8)
-                    } else {
-                        Text(noGuitarHint(input))
-                            .font(.system(size: Theme.small(11), design: .monospaced))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .help("Bass Follow needs guitar audio or MIDI chord notes. The check under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
+                    // Narrow (an iPhone): the hint goes first, the chord and the level stay.
+                    ViewThatFits(in: .horizontal) {
+                        followRow(status, hint: true)
+                        followRow(status, hint: false)
                     }
                 }
                 if status.state != .stopped {
@@ -895,8 +951,46 @@ struct StatusDisplay: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lcdText.opacity(0.18)))
     }
 
+    /// FOLLOW, the chord, where the guitar comes from (or why none does), its level.
+    private func followRow(_ status: EngineStatus, hint: Bool) -> some View {
+        HStack(spacing: 6) {
+                    Text("FOLLOW \(followChord(status))")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.accent)
+                        .fixedSize()
+                    let input = model.au.inputStatus
+                    if !hint {
+                    } else if status.guitarLevel > 0.02 {
+                        Text(input.source == .trackInput ? "GTR · IN" : "GTR · SC")
+                            .font(.system(size: Theme.small(11), weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.dim)
+                            .help(input.source == .trackInput
+                                  ? "Bass Follow hears this track's own audio."
+                                  : "Bass Follow hears the Side Chain.")
+                    } else {
+                        Text(noGuitarHint(input))
+                            .font(.system(size: Theme.small(11), design: .monospaced))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .help("Bass Follow needs guitar audio or MIDI chord notes. Input check… under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
+                    }
+                    // The guitar's level, also while stopped (tune, check the input).
+                    LevelMeter(level: status.guitarLevel, label: "Guitar level", color: Theme.accent)
+                        .frame(width: 40, height: 8)
+        }
+    }
+
+    /// Playing: the chord the bass follows. Stopped: the chord heard now (guitar or MIDI), so it can be checked
+    /// before the song starts.
+    private func followChord(_ status: EngineStatus) -> String {
+        guard status.state == .stopped else { return status.followChord }
+        return model.engine.bassFollowHeard?.chord.name ?? "—"
+    }
+
     private func noGuitarHint(_ input: InputStatus) -> String {
-        switch input.sideChainResult {
+        if model.hostHasMixer { return "no GTR · choose an input (Audio…)" }
+        return switch input.sideChainResult {
         case nil: "no GTR · host sends no audio"
         case noErr?: "no GTR · Side Chain silent"
         default: "no GTR · no Side Chain"
@@ -936,11 +1030,12 @@ struct BeatDots: View {
 struct LevelMeter: View {
     let level: Float
     var label = "Level"
+    var color = Theme.lcdText
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.lcdText.opacity(0.12))
-                Capsule().fill(level > 0.95 ? Color.red : Theme.lcdText)
+                Capsule().fill(color.opacity(0.12))
+                Capsule().fill(level > 0.95 ? Color.red : color)
                     .frame(width: g.size.width * CGFloat(min(level, 1)))
             }
         }

@@ -4,7 +4,7 @@ import SwiftUI
 enum SetupTab: Int, CaseIterable, Identifiable {
     // Raw values are kept in projects; 0 (an earlier Song tab) opens Drums.
     case drums = 1, bass, percussion
-    /// The song list: a tab only in narrow windows (a sidebar otherwise).
+    /// The song list: an earlier tab of narrow windows (they open it from the left now, like the sidebar).
     case songs
 
     var id: Int { rawValue }
@@ -19,18 +19,20 @@ enum SetupTab: Int, CaseIterable, Identifiable {
     }
 
     static func shown(compact: Bool) -> [SetupTab] {
-        compact ? [.songs, .drums, .bass, .percussion] : [.drums, .bass, .percussion]
+        [.drums, .bass, .percussion]
     }
 }
 
-/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: all at once as sections
-/// when they fit (one under the other, or side by side in a wide, low window), else with tabs: the chosen tab's
-/// section first and the other two below it. A narrow window (the song list is a tab there) always uses tabs.
+/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: side by side when the window
+/// is wide enough for the three, else with tabs: the chosen tab's section first and the other two below it. A narrow
+/// window (the song list is a tab there) always uses tabs.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
     let compact: Bool
     var onImport: () -> Void
+    /// Narrow windows (an iPhone): the beats and songs open over Setup from the left (MainView).
+    var songsOverlay: Binding<Bool>? = nil
     /// The beats and songs column beside Setup folded away (MainView reads the same setting).
     @AppStorage("songBrowserHidden") private var browserHidden = false
 
@@ -38,7 +40,9 @@ struct SetupPanel: View {
         let tabs = SetupTab.shown(compact: compact)
         let tab = tabs.contains(model.setupTab) ? model.setupTab : .drums
         VStack(spacing: 12) {
-            SetupTopBar(model: model, showHelp: $showHelp, browserHidden: compact ? nil : $browserHidden)
+            SetupTopBar(model: model, showHelp: $showHelp, browserHidden: compact
+                            ? songsOverlay.map { open in Binding(get: { !open.wrappedValue }, set: { open.wrappedValue = !$0 }) }
+                            : $browserHidden)
                 .zIndex(1)   // its speaker's drop-down levels lie over the display below
             VStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
@@ -50,14 +54,17 @@ struct SetupPanel: View {
             if compact {
                 tabbed(tabs, tab)
             } else {
-                ViewThatFits(in: .vertical) {
-                    SetupSections(model: model)
-                    ViewThatFits(in: [.horizontal, .vertical]) {
-                        SetupColumns(model: model)
+                // Side by side when the three sections fit across, else tabs: by the width alone. (Until 14.12.2026 a
+                // ViewThatFits chose among all sections, columns and tabs; it measured all three again on every change
+                // inside them, a level or a chord, and with Bass Follow on that kept the main thread busy: the app
+                // froze.)
+                GeometryReader { geo in
+                    if geo.size.width >= SetupColumns.minWidth {
+                        ScrollView { SetupColumns(model: model) }
+                    } else {
                         tabbed(tabs, tab)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .padding(12)
@@ -87,27 +94,11 @@ private struct DrumsHeader: View {
     }
 }
 
-/// Enough room: Drums, Bass and Percussion one under the other, no tabs.
-private struct SetupSections: View {
-    @ObservedObject var model: PedalViewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                DrumsHeader()
-                DrumsTab(model: model, compact: false)
-            }
-            Divider()
-            BassSection(bass: model.bass, model: model)
-            Divider()
-            PercussionSection(model: model)
-        }
-    }
-}
-
-/// A wide, low window: the three sections side by side.
+/// A wide window: the three sections side by side.
 private struct SetupColumns: View {
     @ObservedObject var model: PedalViewModel
+    /// The width the three columns need at least (their minimum widths, the dividers and the spacing).
+    static let minWidth: CGFloat = 220 + 300 + 440 + 4 * 12 + 2
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -120,8 +111,9 @@ private struct SetupColumns: View {
             BassSection(bass: model.bass, model: model)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
             Divider()
+            // Its header row (the switches, the kit menu) needs about 440.
             PercussionSection(model: model)
-                .frame(minWidth: 260, idealWidth: 300, maxWidth: .infinity, alignment: .topLeading)
+                .frame(minWidth: 440, idealWidth: 460, maxWidth: .infinity, alignment: .topLeading)
         }
     }
 }
@@ -440,6 +432,20 @@ struct CardHelpText: View {
 }
 
 extension CardHelp {
+    static let importExport = CardHelp(title: "Import and Export", items: [
+        ("MIDI songs", "A whole song in one MIDI file becomes a PedalBeat song: intro, grooves with their fills, ending, bass and percussion. Several MIDI files can be one song too."),
+        ("Folders", "A whole folder at once, e.g. a loop pack: Pack / Style / Song / sections."),
+        ("Kits and packs", "A sampled kit (.pbkit) or a song pack (.pbcp)."),
+        ("Export", "The arrow up saves everything of your own in one .pedalbeat file: setlists, songs and kits. Import it on another device, or keep it as a backup."),
+        ("Drag and drop", "You can also drag files onto PedalBeat."),
+    ])
+
+    static let songCharts = CardHelp(title: "Songs", items: [
+        ("♪ Chords", "Each song with its chords and form, a fitting PedalBeat groove and a bass along the chords. Bass Follow knows what comes next; PedalBeat Pro shows the song map."),
+        ("Tempo", "Each song plays at its own tempo. Add it to a setlist with a long press."),
+        ("Where the chords come from", "Worked out from MIDI files, in part from the Lakh MIDI Dataset (Colin Raffel, CC BY 4.0)."),
+    ])
+
     static let kit = CardHelp(title: "Kit", items: [
         ("Drum sound", "The kit the drums play. **Synthesized** kits are built in; **Sampled** kits come from .pbkit files (Import Kit…)."),
         ("Manage Kits", "Lists the imported kits and removes the ones you don't need."),
@@ -488,8 +494,35 @@ extension CardHelp {
 /// icon); in very narrow windows the tempo goes to a second row.
 struct SongBar: View {
     @ObservedObject var model: PedalViewModel
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var narrow: Bool { sizeClass == .compact }
+    #else
+    private var narrow: Bool { false }
+    #endif
 
     var body: some View {
+        if narrow {
+            // An iPhone: one row, previous / next and the tempo. Edit Song is in the display (beside the pin), the
+            // song's own tempo on a long press of the number.
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    Button { model.step(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 16) }
+                        .accessibilityLabel("Previous song")
+                    Button { model.step(1) } label: { Image(systemName: "forward.end.fill").frame(width: 16) }
+                        .accessibilityLabel("Next song")
+                }
+                Spacer(minLength: 4)
+                TempoControl(model: model, tight: true)
+            }
+            .lineLimit(1)
+            .buttonStyle(PanelButtonStyle(large: true))
+        } else {
+            wide
+        }
+    }
+
+    private var wide: some View {
         ViewThatFits(in: .horizontal) {
             row(.full)
             row(.short)
@@ -536,9 +569,10 @@ struct SongBar: View {
     }
 }
 
-/// Tempo in one row: − BPM +, Tap, back to the song's tempo.
+/// Tempo in one row: − BPM +, Tap, back to the song's tempo (`tight`: on a long press of the number instead).
 private struct TempoControl: View {
     @ObservedObject var model: PedalViewModel
+    var tight = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -546,17 +580,22 @@ private struct TempoControl: View {
                 .buttonStyle(PanelButtonStyle(large: true))
                 .accessibilityLabel("Tempo down")
             TempoValue(model: model, size: 22, stacked: true)
-                .frame(minWidth: 64)
+                .frame(minWidth: tight ? 52 : 64)
+                .contextMenu {
+                    Button { model.resetTempoToSong() } label: { Label("Song's own tempo", systemImage: "arrow.uturn.backward") }
+                }
             Button { model.nudgeTempo(1) } label: { Image(systemName: "plus").frame(width: 14) }
                 .buttonStyle(PanelButtonStyle(large: true))
                 .accessibilityLabel("Tempo up")
             Button { model.tapTempo() } label: { Text("TAP").bold() }
                 .buttonStyle(PanelButtonStyle(highlight: true, large: true))
                 .help("Tap the tempo")
-            Button { model.resetTempoToSong() } label: { Image(systemName: "arrow.uturn.backward") }
-                .buttonStyle(PanelButtonStyle(large: true))
-                .help("Back to the song's own tempo")
-                .accessibilityLabel("Song tempo")
+            if !tight {
+                Button { model.resetTempoToSong() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .buttonStyle(PanelButtonStyle(large: true))
+                    .help("Back to the song's own tempo")
+                    .accessibilityLabel("Song tempo")
+            }
         }
         .fixedSize()
     }

@@ -187,6 +187,40 @@ Alles, was kein Song ist (Factory-Grooves, bb-Beats, eigene Imports), bekommt be
 - **Maracas** sind ein eigenes Instrument mit eigenem Klang und Schalter (`percMaracas`, GM 70). Der Shaker sendet jetzt GM 82 (vorher 70). Eingehend: 69 und 82 → Shaker, 70 → Maracas. Shaker-Dateien mit Note 70 (die bisherigen `shaker_songs`) bleiben Shaker.
 - **Zahlen** (Factory + Pack + 239 bb-Beats): 417 Beats, alle mit Bass, alle mit generierter Percussion (Shaker 379, Tamburin 283, Clap 90, Maracas 38).
 
+## 5b. Song charts (14.12.2026): Akkorde und Form, in jeder Ausgabe (Pro)
+
+Die App-Store-Ausgabe darf das MIDI-Songs-Paket nicht mitbringen (Drums, Basslinien; docs/rights.md). Was sie
+mitbringt, sind nur Fakten über die Songs: `Extension/Resources/Content/SongCharts.json` (committet, 1,2 MB),
+gebaut von `Tools/SongCharts` aus denselben Song-Ordnern (`build-songpack.sh` Schritt 2b).
+
+- **Pro Song**: Interpret, Titel, Tempo, Takt (Ticks), Grundton der Tonart, Akkord-Anteile, die Akkorde jedes Teils
+  (ein Durchlauf), die Form (Abschnitt, Teil, Akkorde) und der PedalBeat-Groove (das Ziel des Song-Index: gleicher
+  Takt, gleiche Unterteilung, gleicher Swing). Keine Noten.
+- **Takt** (`SongCharts.fits`): gleiche Ticks passen (ein 4/4-Song mit Triolen und ein 12/8-Shuffle sind beide
+  vier Schläge à 480); dieselbe Taktart mit anderen Ticks (12/8 als 2880 oder 1920, 6/8 in Schlägen à 480 oder
+  720): die Drums des Grooves werden auf den Takt des Songs gestreckt, gezählt in seinen Schlägen. Passt der
+  Groove des Index nicht (ein Walzer auf einem 4/4-Groove), nimmt das Werkzeug PedalBeats eigenen Groove in der
+  Taktart des Songs (gleiches Genre zuerst, dann nächstes Tempo). Keine bb-Grooves (docs/rights.md).
+- **Neue eigene Grooves** (`FactoryLibrary`, Genre „More Meters“, als letztes, damit die Nummern der anderen
+  Songs bleiben): Two-Four Pop, Two-Four Bossa (2/4), Six-Four Rock (6/4), Seven-Four Rock (7/4).
+- **Lauf vom 15.12.2026**: 1021 Charts aus 1022 Song-Ordnern (einer ohne Akkorde): 22 mit gestrecktem Groove,
+  37 mit einem anderen eigenen Groove in ihrer Taktart (5 davon aus „More Meters“). Alle spielen (Probe im
+  Werkzeug: Groove, Bass in jedem Teil, Form). Eine Kopie liegt in `pedalbeat-data/song-charts/`.
+- **In der App** (`SongLibrary.chartSong`, einmal pro Song gebaut, versteckt wie die bb-Versionen): die Drums des
+  Grooves (hat der Chart mehr Teile, wiederholt sich der letzte des Grooves), in jedem Teil eine Basslinie entlang
+  seiner Akkorde (`BassGenerator.pattern(alongChords:)`: Rhythmus und Stufen des Generators, jede Note auf dem
+  Akkord an ihrer Stelle, Moll-Terz bei Moll, Annäherung an den nächsten Grundton, Grundton auf jedem
+  Akkordwechsel ohne Note, jede Note kennt ihren Akkord für Bass Follow), Intro ohne Bass, Ende auf dem Grundton;
+  Akkord-Anteile, Teil-Akkorde und Form für Bass Follow, das Tempo des Songs.
+- **Songs-Tab**: Version „Chords“ (♪) für alle: der Song spielt mit Groove, Bass entlang der Akkorde und Bass
+  Follow folgt Akkorden und Form (Vorhersage). **Pro** (`ProFeature.songCharts`, „The song map“) zeigt die
+  Song-Karte (Abschnitt, Zeitleiste, Akkorde, nächster Akkord); ohne Pro steht dort eine Zeile, die zu Pro führt.
+  Setlists und Projekte finden einen solchen Song über seinen Schlüssel „charts/…“ auch nach einem Neustart
+  (`SongLibrary.index(forKeyBuilding:)`). Der Hinweis unter der Liste nennt den Lakh-Datensatz (CC BY 4.0).
+- **Prüfung**: `Tools/archive-ios-appstore.sh` verlangt die Datei und dass sie nur diese Felder hat;
+  RenderTest 10d (Bass entlang der Akkorde, ein Chart als Song). `PEDALBEAT_CHART=<Titel>` (mit
+  `PEDALBEAT_SHOW`) lädt einen Song in dieser Version, für Screenshots.
+
 ## 6. Wie der Bass entsteht (`laneextract/songbass.py`)
 
 1. **Quell-MIDI zerlegen:** genau wie `extract_drums.py` in Takte. Raster ab Tick 0, Taktart = erste Taktart der Datei, Vergleich auf 16tel-Basis.

@@ -129,6 +129,7 @@ enum ProFeature: String, Identifiable {
     case kitEditor = "The Kit Editor"
     case export = "Export and import"
     case pin = "Remember for this song"
+    case songCharts = "The song map"
     case general = "PedalBeat Pro"
     var id: String { rawValue }
 }

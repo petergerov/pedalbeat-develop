@@ -235,7 +235,10 @@ for name in demoNames {
 var silent = 0
 for s in library.songs {
     let beat = 60 / s.tempo
-    let (seen, peak, nan) = perform(song: s.id, seconds: beat * 28, script: [(0, .start), (beat * 10, .fill), (beat * 16, .outro)], wav: nil)
+    // Long bars (7/4) end later: the ending waits for the bar and lasts one.
+    let barBeats = max(Double(store.songs[s.id].barTicks) / Double(max(store.songs[s.id].beatTicks, 1)), 4)
+    let (seen, peak, nan) = perform(song: s.id, seconds: beat * (28 + 3 * (barBeats - 4)),
+                                    script: [(0, .start), (beat * 10, .fill), (beat * 16, .outro)], wav: nil)
     check(!nan, "\(s.name): NaN")
     if peak < 0.02 { silent += 1; print("silent: \(s.name)") }
     check(seen.contains(.stopped) && seen.contains(.main), "\(s.name): states \(seen.map(\.label))")
@@ -1676,6 +1679,41 @@ do {
     engine.setParameter(.chordCommitGrid, Float(ChordCommitGrid.strongBeats.rawValue))
     print("Bass Follow Instant: a chord between beats retunes the sounding bass note")
 } catch { check(false, "instant tests threw \(error)") }
+
+// 10d. Song charts: a bass line along a part's chords, and a song built from a chart.
+do {
+    // A one-bar rock groove under "A:4 D:4": the line covers both chords, each note on its chord.
+    let beat = 480, bar = 1920
+    let kicks = PatternData(events: [0, 960, 1200].map { SeqEvent(tick: Int32($0), drum: UInt8(Drum.kick.rawValue), velocity: 100) }
+                                + [480, 1440].map { SeqEvent(tick: Int32($0), drum: UInt8(Drum.snare.rawValue), velocity: 100) },
+                            length: bar)
+    let chords = ChordStep.parse("A:4 Dm:4")
+    if let line = BassGenerator.pattern(alongChords: chords, drums: kicks, barTicks: bar, beatTicks: beat, style: .rock, role: .verse) {
+        check(line.length == 2 * bar, "chart bass: two bars for two chords of a bar (\(line.length))")
+        let wrong = line.events.filter { e in
+            let want = Int(e.tick) < bar ? BassChord(root: 9, quality: .major) : BassChord(root: 2, quality: .minor)
+            return e.chord != want
+        }
+        check(wrong.isEmpty, "chart bass: every note knows its chord (\(wrong.count) wrong)")
+        check(line.events.contains { Int($0.tick) == bar && Int($0.note) % 12 == 2 }, "chart bass: D on the bar where Dm starts")
+        check(line.events.allSatisfy { Int($0.tick) + Int($0.durationTicks) <= (Int($0.tick) < bar ? bar : 2 * bar) },
+              "chart bass: no note rings into the next chord")
+    } else { check(false, "chart bass: no line") }
+
+    // The bundled charts: one of them becomes a song with its groove, a bass in every part, its form and tempo.
+    let charts = library.charts
+    check(charts.count > 500, "song charts shipped (\(charts.count))")
+    if let c = charts.values.first(where: { $0.title == "Kryptonite" }) ?? charts.values.first,
+       let info = library.chartSong(c) {
+        let parts = Int(store.songs[info.id].partCount)
+        check(parts >= c.parts.count, "chart song: \(parts) parts for \(c.parts.count) in the chart")
+        check((0..<parts).allSatisfy { store.bassPattern(store.bass(song: info.id, part: $0)) != nil }, "chart song: a bass in every part")
+        check(store.form(song: info.id).count == c.form.count, "chart song: its form (\(store.form(song: info.id).count) of \(c.form.count))")
+        check(abs(Double(store.songs[info.id].tempo) - c.bpm) < 0.01, "chart song: the chart's tempo")
+        check(library.chartSong(c)?.id == info.id, "chart song: built once")
+        print("Song charts: \(charts.count); \(c.artist) – \(c.title) plays with \(c.groove), \(parts) parts, \(c.form.count) sections")
+    } else { check(false, "chart song: none built") }
+}
 
 // 10c. Bass Follow learns the chords played (ChordMemory): a progression played again is expected, on its beat.
 do {

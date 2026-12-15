@@ -12,6 +12,8 @@ final class PedalViewModel: ObservableObject {
     @Published var search = ""
     enum BrowserMode: String, CaseIterable { case beats = "Beats", songs = "Songs", setlist = "Setlist" }
     @Published var browserMode: BrowserMode = .beats
+    /// Narrow windows and Live: the beats and songs open over PedalBeat from the left (a tap on the song's title).
+    @Published var showSongs = false
     @Published var songSearch = ""
     /// Genre filter in the Songs tab (nil = all).
     @Published var songGenre: String?
@@ -362,6 +364,11 @@ final class PedalViewModel: ObservableObject {
     /// A Songs-tab song as `load` plays it: its beat (with the song's bass and percussion on a .BBS
     /// beat) at the song's tempo.
     func setlistEntry(for row: SongRow, tempo: Double? = nil) -> SetlistEntry? {
+        if row.version == .chart {
+            guard let c = chart(of: row.entry), let song = au.library.chartSong(c) else { return nil }
+            return SetlistEntry(key: song.key, layerKey: nil, tempo: min(max(tempo ?? c.bpm, 30), 300),
+                                title: row.entry.title, subtitle: row.entry.artist)
+        }
         guard let (beat, _, original, extras) = resolve(row) else { return nil }
         let bpm = tempo ?? (row.version == .own ? beat.tempo
                             : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: beat.tempo, ownDrums: original))
@@ -546,6 +553,9 @@ final class PedalViewModel: ObservableObject {
         case similar
         /// The user's own version ("own songs", e.g. a Cakewalk project): its drums, bass and percussion.
         case own
+        /// Its chart (`SongChart`, PedalBeat Pro): its chords and form, with its PedalBeat groove and a bass line
+        /// along the chords; Bass Follow follows the player through the song.
+        case chart
 
         var label: String {
             switch self {
@@ -553,6 +563,7 @@ final class PedalViewModel: ObservableObject {
             case .midi: "MIDI"
             case .similar: "Similar groove"
             case .own: "Own"
+            case .chart: "Chords"
             }
         }
     }
@@ -577,15 +588,20 @@ final class PedalViewModel: ObservableObject {
     }
 
     /// Versions of a song: bb (its imported version, or its beat), MIDI (its own drums), Own (the user's own
-    /// version); the closest factory groove only when it has none of them.
+    /// version), Chords (its chart: plays for everyone, Bass Follow follows it; its song map is Pro); the closest
+    /// factory groove only when it has none of them.
     func versions(of entry: SongIndex.Entry) -> [SongVersion] {
         var out: [SongVersion] = []
         let key = SongIndex.songKey(artist: entry.artist, title: entry.title)
         if bbVersion(of: entry) != nil || bbsBeats[SongIndex.normalize(entry.style)] != nil { out.append(.bb) }
         if songDrums[key] != nil { out.append(.midi) }
         if ownSongs[key] != nil { out.append(.own) }
+        if au.library.charts[key] != nil { out.append(.chart) }
         return out.isEmpty ? [.similar] : out
     }
+
+    /// The chart of a Songs-tab entry, if PedalBeat has one.
+    func chart(of entry: SongIndex.Entry) -> SongChart? { au.library.chart(artist: entry.artist, title: entry.title) }
 
     private func bbVersion(of entry: SongIndex.Entry) -> SongInfo? {
         bbSongs[SongIndex.bbSongKey(artist: entry.artist, title: entry.title, beat: entry.style)]
@@ -603,6 +619,8 @@ final class PedalViewModel: ObservableObject {
     }
 
     var hasBBSBeats: Bool { !bbsBeats.isEmpty || !bbSongs.isEmpty }
+    /// Songs with their own drums from a MIDI song pack.
+    var hasMIDIVersions: Bool { !songDrums.isEmpty }
 
     /// What a Songs-tab row plays.
     /// - bb: the imported bb version (a "bb songs" folder), else the .BBS beat of the song's
@@ -623,11 +641,15 @@ final class PedalViewModel: ObservableObject {
             return ownSongs[SongIndex.songKey(artist: entry.artist, title: entry.title)].map { ($0, true, true, $0) }
         case .similar:
             return au.library.song(for: entry.target).map { ($0, false, false, nil) }
+        case .chart:
+            // The groove it plays with (the song itself is built when it is loaded).
+            return chart(of: entry).flatMap { au.library.song(for: $0.target) }.map { ($0, true, false, nil) }
         }
     }
 
     /// Loads a song in the row's version, at the song's tempo.
     func load(_ row: SongRow) {
+        if row.version == .chart { return loadChart(row) }
         guard let (beat, _, original, extras) = resolve(row) else {
             importMessage = "No groove found for “\(row.entry.title)” (\(row.entry.target.label))."
             return
@@ -638,6 +660,20 @@ final class PedalViewModel: ObservableObject {
         loadedRow = row
         tempo = min(max(row.version == .own ? song.tempo   // the user's own project: its tempo
                         : SongIndex.playTempo(indexBPM: row.entry.bpm, drumsTempo: song.tempo, ownDrums: original), 30), 300)
+        set(.tempo, tempo)
+        if hostSync { hostSync = false; set(.hostSync, 0) }
+    }
+
+    /// A song from its chart: its groove, a bass along its chords, its form for Bass Follow, at its tempo (the song
+    /// map shows it with Pro).
+    private func loadChart(_ row: SongRow) {
+        guard let chart = chart(of: row.entry), let song = au.library.chartSong(chart) else {
+            importMessage = "No chords found for “\(row.entry.title)”."
+            return
+        }
+        select(song)
+        loadedRow = row
+        tempo = min(max(chart.bpm, 30), 300)
         set(.tempo, tempo)
         if hostSync { hostSync = false; set(.hostSync, 0) }
     }
@@ -655,10 +691,20 @@ final class PedalViewModel: ObservableObject {
         }
     }
 
+    /// The Songs-tab row `delta` from the one playing (nil at either end, or no Songs-tab song playing).
+    private func songRowStep(_ delta: Int) -> SongRow? {
+        guard let row = loadedRow else { return nil }
+        let rows = songRows
+        guard let i = rows.firstIndex(of: row), rows.indices.contains(i + delta) else { return nil }
+        return rows[i + delta]
+    }
+
     /// The name of the song `step(delta)` would select (nil at either end): the setlist's when one is on.
     func stepTitle(_ delta: Int) -> String? {
         if let j = setlistTarget(delta) { return setlistEntries[j].title }
         if !setlistEntries.isEmpty { return nil }
+        if let r = songRowStep(delta) { return r.entry.title }
+        if loadedRow != nil { return nil }
         let list = genres.flatMap(\.1)
         guard let i = list.firstIndex(where: { $0.id == selectedSong }) else { return nil }
         let j = i + delta
@@ -669,6 +715,11 @@ final class PedalViewModel: ObservableObject {
     func step(_ delta: Int) {
         if !setlistEntries.isEmpty {
             if let j = setlistTarget(delta) { playSetlistEntry(j) }
+            return
+        }
+        // A song of the Songs tab: the songs list (as filtered), not the beats.
+        if loadedRow != nil {
+            if let r = songRowStep(delta) { load(r) }
             return
         }
         let list = genres.flatMap(\.1)

@@ -16,6 +16,8 @@
 #      a third version in the Songs tab next to bb and MIDI. USE_LANEEXTRACT=1: the old way
 #      (extract_drums.py output + laneextract songpack).
 #   2. Tools/SongPack: imports that folder with the app's own import code and writes the MIDI Songs pack.
+#   2b. Tools/SongCharts: from the same folders only the facts (chords, form, key, tempo, meter, the groove):
+#      Extension/Resources/Content/SongCharts.json, in every edition (PedalBeat Pro).
 #   3. Tools/BBSongs: the bb versions as song folders (beats from pedalbeat-data/bbsongs, else the .BBS
 #      files of bbs-content/SONGS), then Tools/SongPack on them plus the beats: the bb Songs pack.
 #
@@ -47,6 +49,7 @@ tool() {   # <main.swift> <output>
 # The section-kind model, compiled for the tools (the app's build compiles its own copy).
 xcrun coremlcompiler compile "$ROOT/Core/Resources/SectionKind.mlmodel" "$ROOT/build/" >/dev/null
 tool "$ROOT/Tools/SongPack/main.swift" "$ROOT/build/songpack-tool/songpack"
+tool "$ROOT/Tools/SongCharts/main.swift" "$ROOT/build/songpack-tool/songcharts"
 tool "$ROOT/Tools/SongPackSplit/main.swift" "$ROOT/build/songpack-tool/songpacksplit"
 tool "$ROOT/Tools/BBSongs/main.swift" "$ROOT/build/bbsongs-tool/bbsongs"
 
@@ -74,6 +77,12 @@ fi
 
 echo "==> Writing $OUT (MIDI Songs)"
 "$ROOT/build/songpack-tool/songpack" "$SRC" "$OUT"
+
+# The song charts (in every edition, PedalBeat Pro): only the songs' chords, form, key, tempo and meter, and the
+# PedalBeat groove they play with; no notes. Committed, unlike the packs.
+echo "==> Writing Extension/Resources/Content/SongCharts.json (song charts)"
+"$ROOT/build/songpack-tool/songcharts" "$SRC" "$ROOT/Extension/Resources/Content/SongCharts.json"
+mkdir -p "$DATA/song-charts" && cp "$ROOT/Extension/Resources/Content/SongCharts.json" "$DATA/song-charts/"
 
 if [[ "${BUILD_BB:-1}" != "1" ]]; then
   echo "==> BUILD_BB=0: no bb Songs pack"

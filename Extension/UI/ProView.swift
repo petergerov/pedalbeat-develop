@@ -82,6 +82,7 @@ private struct ProHeader: View {
 
 private struct ProFeatureList: View {
     private let items: [(String, String, String)] = [
+        ("music.note.list", "The song map", "For a thousand well-known songs: where you are in the song, its sections and chords, and what comes next."),
         ("square.and.arrow.down", "Your own MIDI songs", "Import a whole song from one MIDI file: intro, grooves, fills, ending, bass and percussion."),
         ("list.number", "Setlists", "Your songs for a gig in order, each at its tempo, stepped with the pedal."),
         ("slider.horizontal.3", "Kit Editor", "Build your own kit from the sounds you like."),

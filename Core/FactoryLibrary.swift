@@ -278,6 +278,20 @@ enum FactoryLibrary {
             Groove("Click Track", tempo: 120, [
                 "R": "X--- x--- x--- x---"]),
         ]),
+        // Last (14.12.2026), so the genres above keep their songs' numbers: the meters the song charts needed (2/4,
+        // 6/4, 7/4), PedalBeat's own grooves.
+        GenreDef(name: "More Meters", chorus: [.crashOnOne, .ride], grooves: [
+            Groove("Two-Four Pop", .g2_4, tempo: 120, [
+                "K": "X--- --x-", "S": "---- X---", "H": "x-x- x-x-"]),
+            Groove("Two-Four Bossa", .g2_4, tempo: 128, [
+                "K": "x--x x--x", "R": "x--x --x-", "H": "o-o- o-o-"]),
+            Groove("Six-Four Rock", .g6_4, tempo: 120, [
+                "K": "X--- ---- --x- X--- ---- ----", "S": "---- X--- ---- ---- X--- ----",
+                "H": "x-x- x-x- x-x- x-x- x-x- x-x-"]),
+            Groove("Seven-Four Rock", .g7_4, tempo: 104, [
+                "K": "X--- ---- x-x- ---- X--- ---- x---", "S": "---- X--- ---- X--- ---- X--- ----",
+                "H": "x-x- x-x- x-x- x-x- x-x- x-x- x-x-"]),
+        ]),
     ]
 
     /// Builds all factory songs.

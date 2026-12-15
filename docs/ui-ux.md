@@ -151,12 +151,25 @@ Done so far:
 - **Tempo typed in**: click the BPM number (Setup and Live), type, Return; Esc cancels. With Sync Tempo to Host
   on it only shows the host's tempo.
 - **Tabs** (`Extension/UI/SetupView.swift`): Drums (cards Kit, Fills with Random order, Feel with Swing and
-  Humanize; their explanations only behind the "?"), Bass, Percussion; in narrow windows (< 720 pt) Songs is a tab too. The open tab is kept with the
-  project ("pedalbeat.setupTab" in the AU state).
-- **Sections instead of tabs when there is room** (01.12.2026): Drums, Bass and Percussion all at once, one under
-  the other (`SetupSections`), or side by side in a wide, low window (`SetupColumns`); only when neither fits without
-  scrolling, the tabs. `ViewThatFits` picks, so folding the Bass section can switch back. Narrow windows (Songs is a
-  tab there) always use tabs. Live is unchanged.
+  Humanize; their explanations only behind the "?"), Bass, Percussion. The open tab is kept with the project
+  ("pedalbeat.setupTab" in the AU state).
+- **Narrow windows (< 720 pt, an iPhone)** (15.12.2026): the beats and songs open over Setup from the left with the
+  top bar's sidebar button, as the column beside it does on a wider screen (no Songs tab any more); choosing a song
+  or a tap beside the list closes it. The display's FOLLOW row drops its input hint before the chord and the
+  guitar level; the app's bottom bar shows its buttons as icons.
+- **Usability on iPhone and iPad** (15.12.2026): a tap on the song's title (display, Live) opens the beats and songs
+  (from the left on narrow windows and in Live, the column on wider ones). Previous / next go through the Songs list
+  for a song from there (Live shows its neighbours, nothing instead of "—" at either end). On an iPhone the row under
+  the display holds previous / next and the tempo (the song's own tempo on a long press of the number), Edit Song is
+  a pencil beside the pin. The section strip shows the section playing and the next one when the sections would be
+  narrower than 22 pt. In PedalBeat's own app the input check says "No guitar input: Audio… at the bottom", not
+  a host's Side Chain. Descriptions sit behind a "?" (Import and Export, the Songs tab).
+- **Columns instead of tabs when there is room** (01.12.2026; 14.12.2026): Drums, Bass and Percussion side by side
+  (`SetupColumns`, scrolling if taller than the window) once the window is wide enough for the three (1010 pt: the
+  Percussion header needs about 440), else the tabs. Chosen by the width alone: the `ViewThatFits` that picked among
+  sections one under the other, columns and tabs until 14.12.2026 measured all three again on every change inside
+  them (a level, a chord), and with Bass Follow on that kept the main thread busy and froze the app (TestFlight
+  1.0.0 (7) on a Mac: 96 % CPU, 2.8 GB). Narrow windows (Songs is a tab there) always use tabs. Live is unchanged.
 - **Synthesized drum kits off** (01.12.2026, `Kits.offered`): not in the kit menu while a sampled drum kit is
   there; a project or new PedalBeat on a synthesized kit plays Studio Acoustic (else the first sampled drum kit).
   They stay as the fallback for drums a sampled kit lacks, and on iOS until a kit is imported.
