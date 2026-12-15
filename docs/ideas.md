@@ -58,3 +58,37 @@ register.
 - Bowed attacks need time. A cello changing chords Instantly could sound unnatural: start the bow early, or let it
   change on the next beat.
 - The range: the cello's low C is above a bass guitar's low E, so some bass lines need to move up an octave.
+
+## 3. Pads to tap and an audio trigger, in the spirit of Tapko (15.12.2026)
+
+Inspiration only: Tapko (a drum sampler with pads, AUv3, multi-out) and Tapko Stomp (an AUv3 audio trigger that
+plays samples when a live source is hit, for AUM, Loopy Pro and Cubasis). Both are iOS plug-ins for live players,
+the same corner PedalBeat sits in. The ideas below are PedalBeat's own take, not a copy of either.
+
+- **Hit the guitar, play the drums (audio trigger):** PedalBeat already listens to the guitar on the Side Chain.
+  It could also hear a percussive hit:
+  - a knock on the body, a slap on the strings, or a stomp on a stomp box or a miked floor board;
+  - the hit plays a voice of the current kit, for example a body knock as the kick and a slap as the snare.
+  That is how percussive fingerstyle players work, and the groove and fills come on top.
+- **The guitar as the footswitch:** the same detection used as the pedal. Two knocks on the body = a fill, a slap =
+  the next part, so PedalBeat can be led without any MIDI pedal.
+- **Pads on screen:** a grid in Live for one-shots that the song doesn't play by itself:
+  - the kit's own voices, such as a crash, a choke or a clap;
+  - a count-in, effects, or your own short samples (a shout, a riser).
+  They would be quantized to the beat if you like, and each pad could also be triggered over MIDI.
+- **Risk:** strumming and a knock overlap. A trigger must not fire on a hard strum. It could tell the two apart by
+  sound: a knock is a low, short thump without a pitch, and Basic Pitch already says whether a sound has notes. It
+  would need a sensitivity setting and a check view like the Bass Follow input check.
+
+**Builds on:**
+- the Side Chain input and its level meter;
+- Basic Pitch (pitched or not);
+- the sampled kits and the Kit Editor;
+- the pedal actions (tap, hold, double tap);
+- MIDI in;
+- the Live view.
+
+**Open:**
+- Latency: a trigger must sound within a few milliseconds, sooner than chord detection needs.
+- An own sample import for the pads (formats, size, rights stay with the user).
+- Whether the pads are a part of PedalBeat or a small companion plug-in.
