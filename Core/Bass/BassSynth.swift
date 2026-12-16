@@ -263,6 +263,14 @@ final class BassSynth {
     }
 
     private func sampledNoteOn(_ k: UnsafeMutablePointer<BassKitRaw>, _ note: UInt8, velocity: Float, delay: Int, length: Int) {
+        // A note below the kit's lowest sustained zone (a cello's low C is above a bass guitar's low E) plays an
+        // octave up instead of a sample pitched far down.
+        var note = note
+        let sus = k.pointee.sets[BassKitRaw.sustain]
+        if sus.count > 0 {
+            let lowest = Int(sus.roots[0])
+            while Int(note) < lowest - 2 && note <= 115 { note += 12 }
+        }
         let d = max(delay, 0)
         let vel = min(max(velocity, 0), 1)
         let sr = Float(sampleRate)

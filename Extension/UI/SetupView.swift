@@ -108,8 +108,11 @@ private struct SetupColumns: View {
             }
             .frame(minWidth: 220, idealWidth: 260, maxWidth: .infinity, alignment: .topLeading)
             Divider()
-            BassSection(bass: model.bass, model: model)
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 8) {
+                BassSection(bass: model.bass, model: model)
+                PadSection(model: model)
+            }
+            .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
             Divider()
             // Its header row (the switches, the kit menu) needs about 440.
             PercussionSection(model: model)
@@ -156,7 +159,10 @@ private struct SetupTabContent: View {
                 DrumsTab(model: model, compact: compact)
             }
         case .bass:
-            BassSection(bass: model.bass, model: model)
+            VStack(alignment: .leading, spacing: 8) {
+                BassSection(bass: model.bass, model: model)
+                PadSection(model: model)
+            }
         case .percussion:
             PercussionSection(model: model)
         case .songs:
@@ -476,6 +482,13 @@ extension CardHelp {
         ("Bass Follow (Beta)", "Moves the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar's channel, or Side Chain from the guitar track. Keyboard chords by MIDI work too (Settings › Keyboard Chords: the keyboard's channel). PedalBeat hears the chords with Basic Pitch, which works for any instrument (tuned on guitar)."),
         ("Predict", "Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat, without waiting to hear the new chord."),
         ("Root", "The key you play the song in. Auto learns it from your chords (capo, another key); with Learn you play the root once."),
+    ])
+
+    static let pads = CardHelp(title: "Pads (Beta)", items: [
+        ("What they are", "A held harmony under your guitar: an ethereal pad, strings, celli or a deep contrabass. It plays the song's chords, and with Bass Follow the chords you play."),
+        ("Why you don't hear the change", "Notes both chords share stay; the others move one voice after another and fade slowly into the new chord. A chord only heard (not predicted) is taken after it has held for a moment, so a wrong guess never reaches the pads, and the third (major or minor) comes in last."),
+        ("Sounds", "Shimmer, Glass, Cloud, Warm, Dark Drone and Strings are made in PedalBeat. Celli and Contrabass play real recordings (the Cello Section and Contrabass Arco bass kits, downloaded once)."),
+        ("Level", "The slider sets the pads' level in the main mix. They fade in with the song and ring out after it."),
     ])
 
     static let percussion = CardHelp(title: "Percussion", items: [

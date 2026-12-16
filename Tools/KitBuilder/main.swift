@@ -148,10 +148,10 @@ struct BassArticulation {
 /// pitches each zone to the notes around it, picks staccato / ghost samples for short notes, plays release
 /// noises when a note ends and string noises on position shifts, and slides between notes by itself.
 func BassKitRecipe(id: String, name: String, author: String, license: String, source: String, notes: String,
-                   dir: String, articulations: [BassArticulation], outRate: Double = 44100) -> KitRecipe {
+                   dir: String, articulations: [BassArticulation], outRate: Double = 44100, evenZones: Bool = false) -> KitRecipe {
     KitRecipe(id: id, name: name, category: "bass", author: author, license: license, source: source, notes: notes,
               dir: dir, program: articulations[0].program, outRate: outRate, fallbackSynthKit: 0, suggestFor: [],
-              targetPeak: 0.9,
+              targetPeak: 0.9, evenZones: evenZones,
               drums: articulations.flatMap { a in
                   a.zones.enumerated().map { i, z in
                       let note = a.keys.map { $0[i] } ?? z + a.transpose
@@ -183,6 +183,9 @@ struct KitRecipe {
     var fallbackSynthKit: Int
     var suggestFor: [Int]
     var targetPeak: Float = 0.95     // loudest kick/snare hit after kit normalization
+    /// Bass kits: each zone's loudest layer brought to its articulation's median level (a library that has some
+    /// notes only played softly; at most +12 / −6 dB).
+    var evenZones = false
     var drums: [DrumRecipe]
 }
 
@@ -380,6 +383,23 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                      layers.map { $0.1.count }.max() ?? 0, dB(drumPeak), lens.min() ?? 0, lens.max() ?? 0))
     }
 
+    if k.evenZones {
+        var tops: [Character: [Float]] = [:]
+        func top(_ p: Pending) -> Float { p.layers.last.map { $0.1.map(\.peak).max() ?? 0 } ?? 0 }
+        for p in pending { if let c = p.key.first { tops[c, default: []].append(top(p)) } }
+        kitPeak = 0
+        for i in pending.indices {
+            guard let c = pending[i].key.first, let all = tops[c]?.sorted(), !all.isEmpty else { continue }
+            let t = top(pending[i])
+            guard t > 0 else { continue }
+            let f = min(max(all[all.count / 2] / t, 0.5), 4)
+            for l in pending[i].layers.indices {
+                for r in pending[i].layers[l].1.indices { pending[i].layers[l].1[r].peak *= f }
+            }
+            if c == "n" { kitPeak = max(kitPeak, top(pending[i]) * pending[i].gain) }
+            if abs(f - 1) > 0.12 { print(String(format: "  %@ levelled %+.1f dB", pending[i].key, 20 * log10(f))) }
+        }
+    }
     // Kit normalization: loudest kick/snare hit lands at targetPeak.
     let norm = kitPeak > 0 ? k.targetPeak / kitPeak : 1
     for p in pending {

@@ -42,6 +42,10 @@ final class PedalViewModel: ObservableObject {
     @Published var percVolume: Double = 1
     /// The kit's level (`ParamAddress.drumsVolume`).
     @Published var drumsVolume: Double = 1
+    /// Pads (beta): on/off, level and sound (`ParamAddress.padOn`, `padVolume`, `padSound`).
+    @Published var padOn = false
+    @Published var padVolume: Double = 0.7
+    @Published var padSound: PadSound = .shimmer
     @Published var percInstruments = [Bool](repeating: true, count: PercussionInstrument.count)
     /// Auto Percussion: beats without percussion of their own play generated layers (default off).
     @Published var percAuto = false
@@ -265,6 +269,9 @@ final class PedalViewModel: ObservableObject {
         percOn = engine.parameter(.percOn) >= 0.5
         percVolume = Double(engine.parameter(.percVolume))
         drumsVolume = Double(engine.parameter(.drumsVolume))
+        padOn = engine.parameter(.padOn) >= 0.5
+        padVolume = Double(engine.parameter(.padVolume))
+        padSound = PadSound(rawValue: Int(engine.parameter(.padSound))) ?? .shimmer
         percInstruments = PercussionInstrument.allCases.map { engine.parameter($0.parameter) >= 0.5 }
         percAuto = engine.parameter(.percAuto) >= 0.5
         percKit = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
@@ -865,7 +872,26 @@ final class PedalViewModel: ObservableObject {
     }
 
     /// Downloads `item`, installs it like an imported kit and switches to it.
-    func downloadKit(_ item: KitCatalog.Item) {
+    func setPadOn(_ on: Bool) { padOn = on; set(.padOn, on ? 1 : 0) }
+    func setPadVolume(_ v: Double) { padVolume = min(max(v, 0), 1.5); set(.padVolume, padVolume) }
+    func setPadSound(_ s: PadSound) {
+        padSound = s
+        set(.padSound, Double(s.rawValue))
+        // A sampled sound whose kit isn't here yet: download it (not as the bass's sound).
+        if let id = s.kitID, !au.kits.hasBassKit(id: id), let item = kitCatalog.first(where: { $0.id == id }) {
+            downloadKit(item, selectAsBass: false)
+        }
+    }
+    /// The pads' sampled sound needs a kit that isn't installed (and isn't downloading).
+    var padKitMissing: Bool {
+        guard let id = padSound.kitID else { return false }
+        return !au.kits.hasBassKit(id: id) && kitDownloads[id] == nil
+    }
+    var padKitProgress: Double? { padSound.kitID.flatMap { kitDownloads[$0] } }
+
+    func downloadKit(_ item: KitCatalog.Item) { downloadKit(item, selectAsBass: true) }
+
+    func downloadKit(_ item: KitCatalog.Item, selectAsBass: Bool) {
         guard kitDownloads[item.id] == nil else { return }
         kitDownloads[item.id] = 0
         Task {
@@ -878,7 +904,7 @@ final class PedalViewModel: ObservableObject {
                 }.run(item)
                 defer { try? FileManager.default.removeItem(at: file) }
                 importKits([file], selectLast: !item.isBass)
-                if item.isBass, let index = au.kits.bassKitIndex(forID: item.id) { bass.selectKit(index) }
+                if item.isBass, selectAsBass, let index = au.kits.bassKitIndex(forID: item.id) { bass.selectKit(index) }
             } catch {
                 importMessage = "\(item.name) couldn't be downloaded. \(error.localizedDescription)"
             }
@@ -890,6 +916,8 @@ final class PedalViewModel: ObservableObject {
         kitNames = au.kits.allKitNames
         bass.sampledKits = au.kits.bassKits.enumerated().map { (BassKit.count + $0.offset, $0.element.name) }
         availablePercKits = au.kits.availablePercLayerKits
+        // A kit the pads' sound needs may have just arrived.
+        PedalBeatAudioUnit.selectPadKit(engine: engine, kits: au.kits)
         availableShakerSources = au.kits.availableShakerSources
         kitLoading = au.kits.isLoading
         // The first sampled drum kit arrived (e.g. imported on iOS) while a synthesized one plays: switch to it.

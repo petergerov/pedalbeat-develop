@@ -3554,5 +3554,59 @@ do {
     check(again.setlists.isEmpty && again.deletions.count == 1, "the file keeps the deletions (\(again.deletions.count))")
 }
 
+// MARK: Pads (PadSynth): they follow the song, fade in and out with it, and ring out after the stop
+
+do {
+    // One song, its drums and bass off, the pads on: only the pads sound.
+    let song = 0
+    func padRun(on: Bool, sound: PadSound) -> (play: Float, tail: Float, end: Float, finite: Bool) {
+        engine.send(.stop)
+        engine.setParameter(.padOn, on ? 1 : 0)
+        engine.setParameter(.padSound, Float(sound.rawValue))
+        engine.setParameter(.padVolume, 0.7)
+        engine.setParameter(.drumsMute, 1)
+        engine.setParameter(.bassOn, 0)
+        engine.setParameter(.percOn, 0)
+        engine.setParameter(.song, Float(song))
+        engine.setParameter(.tempo, 100)
+        // Silence what an earlier test left ringing (the pads' tail).
+        for _ in 0..<Int(10 * sr / Double(frames)) { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+        engine.send(.start)
+        var play: Float = 0, tail: Float = 0, end: Float = 0, finite = true
+        let blocks = Int(16 * sr / Double(frames))
+        for b in 0..<blocks {
+            let t = Double(b * frames) / sr
+            if b == Int(8 * sr / Double(frames)) { engine.send(.stop) }
+            engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+            var e: Float = 0
+            for i in 0..<frames { if !L[i].isFinite || !R[i].isFinite { finite = false }; e = max(e, abs(L[i]), abs(R[i])) }
+            if t > 4 && t < 8 { play = max(play, e) }
+            if t > 8.2 && t < 9 { tail = max(tail, e) }
+            if t > 15 { end = max(end, e) }
+        }
+        engine.setParameter(.padOn, 0); engine.setParameter(.drumsMute, 0); engine.setParameter(.percOn, 1)
+        return (play, tail, end, finite)
+    }
+    let off = padRun(on: false, sound: .warm)
+    let warm = padRun(on: true, sound: .warm)
+    check(warm.finite && warm.play > 0.02 && warm.play > off.play * 4, "pads sound while the song plays (\(warm.play) vs \(off.play) off)")
+    check(warm.tail > 0.002 && warm.end < warm.play * 0.02, "pads ring out after the stop, then fall silent (\(warm.tail), \(warm.end))")
+
+    // The harmony: a written chord is taken at once; a heard one only after it held (PadSynth.holdoff).
+    let pad = PadSynth()
+    pad.setSampleRate(sr)
+    pad.setSound(.warm)
+    pad.setPlaying(true)
+    pad.setHarmony(PadHarmony(root: 0, quality: .major, sure: true), frames: 256)
+    pad.setHarmony(PadHarmony(root: 2, quality: .minor, sure: false), frames: Int(0.1 * sr))
+    pad.setHarmony(PadHarmony(root: 0, quality: .major, sure: false), frames: 256)
+    var out = [Float](repeating: 0, count: 4096), out2 = out
+    out.withUnsafeMutableBufferPointer { l in out2.withUnsafeMutableBufferPointer { r in
+        pad.render(left: l.baseAddress!, right: r.baseAddress!, frames: 4096, gain: 1)
+    } }
+    check(out.allSatisfy(\.isFinite) && PadHarmony(root: 14, quality: .minor, sure: false).root == 2,
+          "pads: harmony roots wrap to a pitch class, render stays finite")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

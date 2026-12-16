@@ -1,6 +1,11 @@
 # Ideas
 
-Ideas for later, not plans. Each one notes what PedalBeat already has that it could build on, and what is open.
+Ideas for later, not plans.
+
+**Decision (16.12.2026):** pads and strings are built into PedalBeat first, not as a plug-in of their own: the chord
+detection is the heart of them and exists once, the question that matters (is a late change really unheard?) is
+answered fastest there, and they make Pro worth more. A product of its own only if the pads carry and players
+outside the drum users ask for them (ambient and worship players). A first version is in: docs/pads.md. Each one notes what PedalBeat already has that it could build on, and what is open.
 
 ## 1. Pads that follow the guitar (15.12.2026)
 

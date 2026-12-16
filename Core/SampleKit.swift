@@ -666,6 +666,10 @@ public final class KitManager: @unchecked Sendable {
     private var loadedBass: LoadedBassKit?
     private var loadingBassID: String?
     private var retiredBass: [LoadedBassKit] = []
+    /// The pads' sampled sound (`PadSound.kitID`): a bass kit of its own, loaded apart from the bass's.
+    private var loadedPad: LoadedBassKit?
+    private var loadingPadID: String?
+    private var retiredPad: [LoadedBassKit] = []
     /// Read-only kits that ship inside the app or plug-in (the sampled bass kits), after the installed ones.
     private var bundledDirectories: [URL] = []
     private var loadingID: String?
@@ -978,7 +982,9 @@ public final class KitManager: @unchecked Sendable {
             retired.removeAll { !keep.contains($0.bits) }
             let keepBass = Set([engine.bassKitInUse, engine.publishedBassKit])
             retiredBass.removeAll { !keepBass.contains($0.bits) }
-            return !retired.isEmpty || !retiredBass.isEmpty
+            let keepPad = Set(engine.padKitsInUse)
+            retiredPad.removeAll { !keepPad.contains($0.bits) }
+            return !retired.isEmpty || !retiredBass.isEmpty || !retiredPad.isEmpty
         }
         if pending {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reclaim() }
@@ -1043,6 +1049,54 @@ public final class KitManager: @unchecked Sendable {
     }
 
     public var activeBassKitID: String? { lock.withLock { loadedBass?.manifest.id } }
+
+    // MARK: Pad kits
+
+    /// The pads' sampled sound: the bass kit `id` (Cello Section, Contrabass Arco) decoded on the background queue and
+    /// handed to the engine; nil unloads it. A kit that isn't installed (not downloaded yet) leaves the pads silent.
+    public func selectPadKit(id: String?) {
+        guard let engine else { return }
+        reclaim()
+        guard let id, let inst = bassKits.first(where: { $0.id == id }) else {
+            lock.withLock { loadingPadID = nil }
+            publishPad(nil, engine: engine)
+            return
+        }
+        let already: Bool = lock.withLock {
+            if loadedPad?.manifest.id == inst.id || loadingPadID == inst.id { return true }
+            loadingPadID = inst.id
+            return false
+        }
+        if already { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let result = Result { try LoadedBassKit(url: inst.url) }
+            guard self.lock.withLock({ self.loadingPadID == inst.id }) else { return }
+            switch result {
+            case .success(let kit):
+                self.publishPad(kit, engine: engine)
+                self.lock.withLock { self.loadingPadID = nil; self.lastError = nil }
+            case .failure(let error):
+                self.lock.withLock { self.loadingPadID = nil; self.lastError = "\(inst.name): \(error.localizedDescription)" }
+            }
+            self.onChange?()
+        }
+    }
+
+    /// The pads' kit loaded now (nil: none).
+    public var activePadKitID: String? { lock.withLock { loadedPad?.manifest.id } }
+
+    /// Whether a bass kit is installed (downloaded, built in or imported).
+    public func hasBassKit(id: String) -> Bool { bassKits.contains { $0.id == id } }
+
+    private func publishPad(_ kit: LoadedBassKit?, engine: DrumEngine) {
+        lock.withLock {
+            if let old = loadedPad, old !== kit { retiredPad.append(old) }
+            loadedPad = kit
+            engine.publishPadKit(bits: kit?.bits ?? 0)
+        }
+        reclaim()
+    }
 
     private func publishBass(_ kit: LoadedBassKit?, engine: DrumEngine) {
         lock.withLock {

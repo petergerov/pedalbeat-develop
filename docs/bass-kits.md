@@ -10,6 +10,22 @@ kit**. Four ship inside the plug-in (macOS and iOS, both editions; all CC0):
 | **Upright Bass** | Karoryfer Samples, *Meatbass* | 1958 Otto Rubner double bass, pizzicato | sustained (3 × 2), body and string noises |
 | **Acoustic Bass Guitar** | made from *Black And Blue Basses* ("Dark Black") + *Meatbass* noises | modelled: the 5-string bass guitar through an acoustic body | sustained (3 × 2), staccato, ghost notes, release noises, body knocks |
 
+Since 16.12.2026 four string kits from Versilian Studios' **VSCO 2 Community Edition** (CC0, github.com/sgossner/VSCO-2-CE,
+in `pedalbeat-data/bass-src/vsco2-ce`; downloaded on demand like the others):
+
+| Kit | Instrument | Articulations in the kit | Size |
+|---|---|---|---|
+| **Cello Section** | cello section, bowed | sustained with vibrato (2 dynamics, 6.5 s), spiccato for short notes (2 × 2) | 18.6 MB, 37.7 MB in RAM |
+| **Cello Pizzicato** | cello section, plucked | pizzicato (2 dynamics × 2 round robins) | 4.3 MB, 16.6 MB in RAM |
+| **Contrabass Arco** | solo contrabass, bowed | sustained without vibrato (2 dynamics, 10 s), spiccato for short notes | 23.9 MB, 51.3 MB in RAM |
+| **Contrabass Pizzicato** | solo contrabass, plucked | pizzicato (2 dynamics × 2 round robins) | 5.2 MB, 15.3 MB in RAM |
+
+Versilian names its samples an octave low: their C1 is the cello's low C (MIDI 36), E0 the contrabass's low E (MIDI
+28), measured. The cello's lowest note is above a bass guitar's low E: a bass line note more than a tone below a kit's
+lowest zone plays an octave up (`BassSynth.sampledNoteOn`). Some notes exist only softly played in the library, so
+these kits are built with `evenZones` (each zone's loudest layer brought to the articulation's median, at most +12 /
+−6 dB). Cello Section and Contrabass Arco are also the pads' **Celli** and **Contrabass** (docs/pads.md).
+
 **Electric Jazz Bass**: first made from Growlybass (a Squier Jazz, CC0). Its DI recording buzzes: on the same notes
 15–40 dB more energy above 1.5 kHz than Dark Black, and about 10 dB more off the harmonics (−30 dB against −40 to
 −47 dB for Fashionbass), so higher notes sounded buzzy; a low-pass made it thinner but not cleaner. Since
@@ -60,7 +76,8 @@ swiftc -O Core/*.swift Core/*/*.swift Tools/KitBuilder/*.swift -import-objc-head
   -I Core -I ThirdParty/onnxruntime/include build/songpack-tool/SolititoORT.o -L ThirdParty/onnxruntime/lib \
   -lonnxruntime -lc++ -Xlinker -rpath -Xlinker $PWD/ThirdParty/onnxruntime/lib -o build/kitbuilder
 ./build/kitbuilder build ../pedalbeat-data/bass-src Extension/Resources/BassKits \
-  pedalbeat.bass-upright pedalbeat.bass-jazz pedalbeat.bass-electric pedalbeat.bass-acoustic
+  pedalbeat.bass-upright pedalbeat.bass-jazz pedalbeat.bass-electric pedalbeat.bass-acoustic \
+  pedalbeat.cello-section pedalbeat.cello-pizzicato pedalbeat.contrabass-arco pedalbeat.contrabass-pizzicato
 ```
 
 `kitbuilder build` first writes small SFZ programs for the articulations the libraries' own programs don't put on a
