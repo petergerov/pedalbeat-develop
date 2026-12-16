@@ -12,6 +12,8 @@ Status: 30.11.2026. This is a technical inventory with a risk assessment, **not 
 | Synthesized kits | the app (code) | own | own | **OK** |
 | Kits Jazz Sticks, Brushes, Big Room, Cajón, Cajón 2, Cajón 3, Bobobo, Body (5 kits) | Kits installer | Karoryfer / Versilian (sfzinstruments) | CC0 1.0 | **OK** |
 | Cajón Flamenco, World Percussion, Layer FreePats | Kits installer; Layer FreePats in the plug-in | FreePats World and Rare Percussion | CC0 1.0 | **OK** |
+| Bass kits Cello Section, Cello Pizzicato, Contrabass Arco, Contrabass Pizzicato (16.12.2026; also the pads' Celli and Contrabass) | downloaded on demand like the other bass kits; Content/BassKits | Versilian Studios, VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE) | CC0 1.0 | **OK** |
+| Pads' synthesized sounds (Shimmer, Glass, Cloud, Warm, Dark Drone, Strings) | the app (code: `Core/Pad/PadSynth.swift`) | own | own | **OK** |
 | Studio Acoustic | Kits installer | Naked Drums, © Wilkinson Audio 2016 | CC BY 4.0 | **OK with attribution** (done: credits in the kit, Manage Kits, README) |
 | Shaker "Virtuosity (Strokes)" | plug-in (`PercKits/`) | Virtuosity Drums | CC0 1.0 | **OK** |
 | Basic Pitch model | plug-in | Spotify | Apache 2.0 | **OK**, license file is shipped |
@@ -174,7 +176,9 @@ of the own selection, or PedalBeat's MIDI files.
   Percussion samples). For own use; its installers say so.
 - **Sampled bass kits** (01.12.2026, `docs/bass-kits.md`): Electric Bass, Electric Jazz Bass, Upright Bass and
   Acoustic Bass Guitar (made from Black And Blue Basses with a modelled body) from Karoryfer Samples' Black And
-  Blue Basses, Fashionbass and Meatbass, all CC0, built into the plug-in in both editions.
+  Blue Basses, Fashionbass and Meatbass, all CC0, built into the plug-in in both editions. Since 16.12.2026 also
+  Cello Section, Cello Pizzicato, Contrabass Arco and Contrabass Pizzicato from Versilian Studios' VSCO 2 Community
+  Edition (CC0; sources in `pedalbeat-data/bass-src/vsco2-ce` with its license), downloaded on demand.
 - **`Content/`** in each folder (01.12.2026): the same songs and kits as plain files, no installer
   (`Content/Songs/*.pbcp`, `Content/Kits/*.pbkit` with the credits file), for an import by hand, an iPad or
   another Mac. Free: the 16 CC0 / CC BY kits only; license: MIDI Songs, bb Songs and all 31 kits. Both: the four

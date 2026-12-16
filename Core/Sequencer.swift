@@ -73,6 +73,18 @@ final class Sequencer {
     private var pos: Double = 0
     private var mainResume: Double = 0
 
+    /// The chord the bass line is written over at the note last played (`BassEvent.chord`), for the pads.
+    private var writtenChord: BassChord?
+
+    /// The harmony now, for the pads (audio thread): Bass Follow's chord (sure when its prediction is), else the chord
+    /// the song's bass line is written over (sure), else the song's root (sure, no third). Nil while stopped.
+    func padHarmony() -> PadHarmony? {
+        guard state != .stopped && state != .paused, song >= 0 else { return nil }
+        if let h = bassFollow.padHarmony(written: writtenChord) { return h }
+        if let c = writtenChord { return PadHarmony(root: Int(c.root), quality: c.quality, sure: true) }
+        return PadHarmony(root: Int(rec.bassRoot), quality: .power, sure: true)
+    }
+
     private(set) var pendingFill = false
     private(set) var pendingTransition = false
     private(set) var pendingOutro = false
@@ -242,6 +254,7 @@ final class Sequencer {
         partBeat = -1
         songBeat = -1
         lastBeatPattern = -1
+        writtenChord = nil
         bassFollow.setSongRoot(Int(rec.bassRoot))
         bassFollow.setSongChords(store.chordProfile(song: index))
         bassFollow.songLoaded(index)
@@ -786,6 +799,7 @@ final class Sequencer {
 
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
         bassNotesStarted &+= 1
+        if let c = e.chord { writtenChord = c }
         let note = bassFollow.transposed(e.note, chord: e.chord)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)

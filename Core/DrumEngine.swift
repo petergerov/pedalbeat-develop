@@ -101,7 +101,9 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          followChordCheck,
          /// The drums' level (the kit, not the percussion layers or the bass), beside `bassVolume` and `percVolume`:
          /// the three of the speaker's mini mixer. The master `volume` still scales all of them.
-         drumsVolume
+         drumsVolume,
+         /// Pads (beta, docs/pads.md): on/off (default off), their level (0…1.5) and their sound (`PadSound`).
+         padOn, padVolume, padSound
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -170,6 +172,8 @@ public final class DrumEngine: @unchecked Sendable {
     public let store = SongStore()
     let synth = DrumSynth()
     let bass = BassSynth()
+    /// The pads: a held harmony that follows the song and the guitar (`PadSynth`).
+    let pad = PadSynth()
     let sequencer: Sequencer
     private let commands = CommandQueue()
     /// Serializes sequencer commands from UI / MIDI with the audio render path.
@@ -219,6 +223,12 @@ public final class DrumEngine: @unchecked Sendable {
     public let followPredict = AtomicInt(1)
     public let followChordCheck = AtomicInt(0)
     public let drumsVolume = AtomicFloat(1)
+    /// Pads: on/off, level, sound (`ParamAddress.padOn`, `padVolume`, `padSound`).
+    public let padOn = AtomicInt(0)
+    public let padVolume = AtomicFloat(0.7)
+    public let padSound = AtomicInt(0)
+    /// The Celli's kit (the Cello Section bass kit) for the pads, like `bassKitSlot`.
+    let padKitSlot = KitSlot()
     /// The bass line choice (`BassLineChoice`), kept per song like the root.
     public let bassLine = AtomicInt(0)
     /// `ParamAddress.ownOutputs`: bit n = `MixBus` n plays only on its own output.
@@ -279,6 +289,7 @@ public final class DrumEngine: @unchecked Sendable {
     private let sampleKitAck = Atomic<Int>(0)    // kit the audio thread is currently using
     private let bassKitSlot = Atomic<Int>(0)     // published LoadedBassKit (raw bits), 0 = the synth bass
     private let bassKitAck = Atomic<Int>(0)
+    private let padMeter = AtomicFloat(0)
     /// The bass sound: 0..<BassKit.count the synth characters, from BassKit.count on the sampled bass kits
     /// (`KitManager.bassKits`, loaded and published by `KitManager.selectBass`).
     public let bassKitIndex = AtomicInt(BassKit.electricJazz.rawValue)
@@ -373,6 +384,7 @@ public final class DrumEngine: @unchecked Sendable {
         self.sampleRate = sampleRate
         synth.setSampleRate(sampleRate)
         bass.setSampleRate(sampleRate)
+        pad.setSampleRate(sampleRate)
         bassFollow.setSampleRate(sampleRate)
         sequencer.sampleRate = sampleRate
         sequencer.stop()
@@ -577,6 +589,9 @@ public final class DrumEngine: @unchecked Sendable {
         case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
         case .followChordCheck: followChordCheck.value = value >= 0.5 ? 1 : 0
         case .drumsVolume: drumsVolume.value = min(max(value, 0), 1.5)
+        case .padOn: padOn.value = value >= 0.5 ? 1 : 0
+        case .padVolume: padVolume.value = min(max(value, 0), 1.5)
+        case .padSound: padSound.value = min(max(Int(value.rounded()), 0), PadSound.count - 1)
         case .bassLine:
             bassLine.value = min(max(Int(value.rounded()), 0), BassLineChoice.allCases.count - 1)
             let s = songParam.value
@@ -636,6 +651,9 @@ public final class DrumEngine: @unchecked Sendable {
         case .followPredict: Float(followPredict.value)
         case .followChordCheck: Float(followChordCheck.value)
         case .drumsVolume: drumsVolume.value
+        case .padOn: Float(padOn.value)
+        case .padVolume: padVolume.value
+        case .padSound: Float(padSound.value)
         case .bassLine: Float(bassLine.value)
         case .ownOutputs: Float(ownOutputs.value)
         case .midiDrumChannel: Float(midiDrumChannel.value)
@@ -712,6 +730,11 @@ public final class DrumEngine: @unchecked Sendable {
     /// Hands a loaded sample kit to the audio thread (see KitManager).
     func publishSampleKit(bits: Int) { sampleKitSlot.store(bits, ordering: .releasing) }
     func publishBassKit(bits: Int) { bassKitSlot.store(bits, ordering: .releasing) }
+    func publishPadKit(bits: Int) { padKitSlot.published.store(bits, ordering: .releasing) }
+    /// The pads' kit the audio thread uses or is about to pick up.
+    var padKitsInUse: [Int] { [padKitSlot.published.load(ordering: .acquiring), padKitSlot.inUse.load(ordering: .acquiring)] }
+    /// Pads level for the meter.
+    public func padChannelLevel() -> Float { padMeter.value }
     var publishedBassKit: Int { bassKitSlot.load(ordering: .acquiring) }
     var bassKitInUse: Int { bassKitAck.load(ordering: .acquiring) }
     var publishedSampleKit: Int { sampleKitSlot.load(ordering: .acquiring) }
@@ -861,6 +884,13 @@ public final class DrumEngine: @unchecked Sendable {
             synth.sampler.setKit(bits: kitBits)
             sampleKitAck.store(kitBits, ordering: .releasing)
         }
+        let padBits = padKitSlot.published.load(ordering: .acquiring)
+        if padBits != pad.sampleKitBits {
+            pad.setSampleKit(bits: padBits)
+            padKitSlot.inUse.store(padBits, ordering: .releasing)
+        }
+        pad.setSound(PadSound(rawValue: padSound.value) ?? .shimmer)
+        let padPlays = padOn.value == 1
         let bassBits = bassKitSlot.load(ordering: .acquiring)
         if bassBits != bass.sampleKitBits {
             bass.setSampleKit(bits: bassBits)
@@ -954,6 +984,11 @@ public final class DrumEngine: @unchecked Sendable {
             let b = MixBus.bass.rawValue
             bass.render(left: (ownBass ? busL[b] : scratchL) + done, right: (ownBass ? busR[b] : scratchR) + done,
                         frames: n, gain: bassGain)
+            // Pads: into the main mix; they fade in and out with the song and ring on after it.
+            let harmony = padPlays ? sequencer.padHarmony() : nil
+            pad.setPlaying(harmony != nil)
+            pad.setHarmony(harmony, frames: n)
+            pad.render(left: scratchL + done, right: scratchR + done, frames: n, gain: padVolume.value)
             done += n
         }
 
@@ -1018,6 +1053,7 @@ public final class DrumEngine: @unchecked Sendable {
             bassMeter.value = m
         }
 
+        padMeter.value = max(min(pad.lastPeak / 1.5, 1), padMeter.value * releaseCoef)
         publishPlayStatus(bpm: bpm)
         sLevel.value = levelMeter
 

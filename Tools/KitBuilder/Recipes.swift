@@ -8,8 +8,62 @@ enum Recipes {
         // Slim kits for the Percussion-layer picker (shaker / tamb / clap / maracas only).
         layerFreepats,
         // Sampled bass kits (the Bass sound menu; built into the plug-in).
-        uprightBass, jazzBass, electricBass, acousticBass,
+        uprightBass, jazzBass, electricBass, acousticBass, celloSection, celloPizzicato,
+        contrabassArco, contrabassPizzicato,
     ]
+
+    // Versilian VSCO 2 CE, the solo contrabass (CC0): the samples' own notes from the low E (28) to B2 (59).
+    static let contrabassZones = [28, 30, 31, 34, 36, 38, 40, 42, 44, 45, 49, 52, 56, 59]
+
+    // Bowed without vibrato (long, even notes: deep drones under the pads too), spiccato for short notes.
+    static let contrabassArco = BassKitRecipe(
+        id: "pedalbeat.contrabass-arco", name: "Contrabass Arco",
+        author: "Versilian Studios (VSCO 2 Community Edition; Sam Gossner)", license: "CC0-1.0",
+        source: "https://github.com/sgossner/VSCO-2-CE",
+        notes: "A solo contrabass, bowed: long notes without vibrato (two dynamics) and spiccato for short notes. Also the pads' Contrabass.",
+        dir: "vsco2-ce",
+        articulations: [
+            BassArticulation(prefix: "n", program: "pb_contrabass_susnv.sfz", zones: contrabassZones, layers: 2, rr: 1, sec: 10),
+            BassArticulation(prefix: "s", program: "pb_contrabass_spic.sfz", zones: contrabassZones, layers: 2, rr: 2, sec: 0.9),
+        ], evenZones: true)
+
+    // Plucked: pizzicato (two dynamics, two round robins).
+    static let contrabassPizzicato = BassKitRecipe(
+        id: "pedalbeat.contrabass-pizzicato", name: "Contrabass Pizzicato",
+        author: "Versilian Studios (VSCO 2 Community Edition; Sam Gossner)", license: "CC0-1.0",
+        source: "https://github.com/sgossner/VSCO-2-CE",
+        notes: "A solo contrabass played pizzicato (two dynamics, two round robins).",
+        dir: "vsco2-ce",
+        articulations: [
+            BassArticulation(prefix: "n", program: "pb_contrabass_pizz.sfz", zones: contrabassZones, layers: 2, rr: 2, sec: 2.5),
+        ], evenZones: true)
+
+    // Versilian VSCO 2 Community Edition, the cello section (CC0): zones every third from the low C (36) to F4 (77),
+    // the samples' own notes. Below the low C the player plays an octave up (`BassSynth.sampledNoteOn`).
+    static let celloZones = [36, 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77]
+
+    // Bowed: long notes sustained with vibrato (two dynamics), short ones spiccato. Also the pads' Celli.
+    static let celloSection = BassKitRecipe(
+        id: "pedalbeat.cello-section", name: "Cello Section",
+        author: "Versilian Studios (VSCO 2 Community Edition; Sam Gossner)", license: "CC0-1.0",
+        source: "https://github.com/sgossner/VSCO-2-CE",
+        notes: "A cello section, bowed: sustained notes with vibrato (two dynamics) and spiccato for short notes. Below the low C a bass line plays an octave up.",
+        dir: "vsco2-ce",
+        articulations: [
+            BassArticulation(prefix: "n", program: "pb_cello_susvib.sfz", zones: celloZones, layers: 2, rr: 1, sec: 6.5),
+            BassArticulation(prefix: "s", program: "pb_cello_spic.sfz", zones: celloZones, layers: 2, rr: 2, sec: 0.9),
+        ], evenZones: true)
+
+    // Plucked: pizzicato (two dynamics, two round robins).
+    static let celloPizzicato = BassKitRecipe(
+        id: "pedalbeat.cello-pizzicato", name: "Cello Pizzicato",
+        author: "Versilian Studios (VSCO 2 Community Edition; Sam Gossner)", license: "CC0-1.0",
+        source: "https://github.com/sgossner/VSCO-2-CE",
+        notes: "A cello section played pizzicato (two dynamics, two round robins). Below the low C a bass line plays an octave up.",
+        dir: "vsco2-ce",
+        articulations: [
+            BassArticulation(prefix: "n", program: "pb_cello_pizz.sfz", zones: celloZones, layers: 2, rr: 2, sec: 2.2),
+        ], evenZones: true)
 
     // MARK: Bass kits (category "bass", sources in pedalbeat-data/bass-src, articulation programs from
     // Tools/KitBuilder/bass-programs.py). Zones every minor third from C1 to C4 (sounding pitch); the player

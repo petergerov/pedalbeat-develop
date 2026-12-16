@@ -151,6 +151,12 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
         Self.log.notice("Imported song pack \(name, privacy: .public): \(added) of \(contents.songs.count) songs added")
         return (added, contents.songs.count, replaces)
     }
+    /// The pads' sampled kit when the pads are on with a sampled sound (Celli, Contrabass), else none.
+    static func selectPadKit(engine: DrumEngine, kits: KitManager) {
+        let sound = PadSound(rawValue: Int(engine.parameter(.padSound))) ?? .shimmer
+        kits.selectPadKit(id: engine.parameter(.padOn) >= 0.5 ? sound.kitID : nil)
+    }
+
     private static let lastSetlistDefaultsKey = "pedalbeat.lastActiveSetlist"
     private static var lastActiveSetlist: UUID? {
         get { UserDefaults.standard.string(forKey: lastSetlistDefaultsKey).flatMap(UUID.init(uuidString:)) }
@@ -531,6 +537,10 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("midiBassChannel", "MIDI Bass Channel", .midiBassChannel, 0, Float(DrumEngine.midiChannelMax), .indexed,
               strings: Self.midiChannelNames),
             p("drumsMute", "Mute Drums", .drumsMute, 0, 1, .boolean),
+            p("padOn", "Pads (Beta)", .padOn, 0, 1, .boolean),
+            p("padVolume", "Pads Level", .padVolume, 0, 1.5, .linearGain),
+            p("padSound", "Pads Sound", .padSound, 0, Float(PadSound.count - 1), .indexed,
+              strings: PadSound.allCases.map(\.name)),
         ] + (0..<ShakerStack.laneCount).flatMap { lane -> [AUParameter] in
             let n = lane + 1
             return [
@@ -557,6 +567,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
                 kits.select(index: use)
             }
             if a == .bassKit { kits.selectBass(index: Int(engine.parameter(.bassKit))) }
+            if a == .padOn || a == .padSound { Self.selectPadKit(engine: engine, kits: kits) }
             if a == .midiClockOut, value >= 0.5 {
                 DispatchQueue.main.async { self?.makeClockPort() }
             }

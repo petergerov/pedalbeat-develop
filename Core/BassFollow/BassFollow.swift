@@ -518,6 +518,17 @@ final class BassFollow: @unchecked Sendable {
         return UInt8(min(127, max(0, out)))
     }
 
+    /// The pads' harmony while Bass Follow follows (audio thread): the chord applied (sure when the prediction is),
+    /// else the written chord moved by the follower; nil when it isn't on.
+    func padHarmony(written: BassChord?) -> PadHarmony? {
+        guard follower.enabled else { return nil }
+        if let a = follower.appliedChord {
+            return PadHarmony(root: a.root, quality: a.minor ? .minor : .major, sure: isPredictionSure)
+        }
+        guard let w = written else { return nil }
+        return PadHarmony(root: Int(w.root) + follower.transpose, quality: w.quality, sure: false)
+    }
+
     /// UI / tools: prediction is sure of the chart (bass changes on predicted beats; "Locked").
     var isPredictionSure: Bool { lockPub.value != 0 }
 
