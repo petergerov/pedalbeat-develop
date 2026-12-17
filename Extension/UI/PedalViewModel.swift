@@ -1219,7 +1219,8 @@ final class PedalViewModel: ObservableObject {
 
     func isUserGroup(_ songs: [SongInfo]) -> Bool { !songs.isEmpty && songs.allSatisfy(\.isUser) }
 
-    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, .pbcp -> song packs, MIDI -> songs.
+    /// Routes picked or dropped items: folders -> folder import, .pbkit -> kits, .pbcp -> song packs,
+    /// .pbforms -> local section names, MIDI -> songs.
     func importAny(_ urls: [URL], askMode: ([URL]) -> Void) {
         let folders = urls.filter { PedalViewModel.isDirectory($0) }
         // Kits inside a picked folder (e.g. "PedalBeat Kits" next to the installer) install like picked
@@ -1237,6 +1238,8 @@ final class PedalViewModel: ObservableObject {
         let kitURLs = urls.filter { $0.pathExtension.lowercased() == "pbkit" }
         let packURLs = urls.filter { $0.pathExtension.lowercased() == ContentPack.fileExtension }
         if !packURLs.isEmpty { importSongPacks(packURLs) }
+        let formURLs = urls.filter { $0.pathExtension.lowercased() == SongForms.fileExtension }
+        if !formURLs.isEmpty { importSongForms(formURLs) }
         let exports = urls.filter { $0.pathExtension.lowercased() == ExportArchive.fileExtension }
         if !exports.isEmpty, requirePro(.export) { importExports(exports) }
         let midi = urls.filter { ["mid", "midi", "smf", "cwp"].contains($0.pathExtension.lowercased()) }
@@ -1244,6 +1247,22 @@ final class PedalViewModel: ObservableObject {
         guard !midi.isEmpty, requirePro(.importMIDI) else { return }
         if midi.count == 1 { importFiles(midi, asOneSong: true) }
         else { askMode(midi) }
+    }
+
+    /// Local Ultimate Guitar section names (`.pbforms`): kept with the user library for later MIDI imports.
+    func importSongForms(_ urls: [URL]) {
+        var lines: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let n = try au.library.importSongForms(from: url)
+                lines.append("“\(url.deletingPathExtension().lastPathComponent)”: \(n) song\(n == 1 ? "" : "s") with section names. Matching MIDI files get those names on the next import.")
+            } catch {
+                lines.append("“\(url.lastPathComponent)” is not a PedalBeat song forms file: \(error.localizedDescription)")
+            }
+        }
+        importMessage = lines.joined(separator: "\n")
     }
 
     // MARK: Song editor

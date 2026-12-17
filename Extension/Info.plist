@@ -123,6 +123,23 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
+			<string>PedalBeat Song Forms</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.pedalbeat.songforms</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>pbforms</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
 			<string>PedalBeat Export</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.pedalbeat.export</string>

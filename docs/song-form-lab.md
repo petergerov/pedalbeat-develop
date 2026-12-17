@@ -313,6 +313,8 @@ swiftc -O -import-objc-header Core/PedalBeat-Bridging-Header.h -I Core -I ThirdP
 python3 Tools/ug-forms/ugforms.py fetch build/forms.tsv      # slow: 1.5 s between requests, cached
 python3 Tools/ug-forms/ugforms.py compare build/forms.tsv [build/other.tsv]
 python3 Tools/ug-forms/ugforms.py label build/forms.tsv [build/other.tsv]
+# Sure matches only → local .pbforms (exact section names; import once in the app, never ships)
+python3 Tools/ug-forms/ugforms.py forms build/forms.tsv build/SongForms.pbforms ../pedalbeat-data/midi-songs/midis
 
 # The section-kind model: features → labels from the sheets → train (5-fold) → Core ML
 python3 Tools/ug-forms/lakhpick.py 3000                       # Lakh training songs (once)

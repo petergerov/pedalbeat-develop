@@ -3283,6 +3283,59 @@ do {
     } else {
         check(false, "split: the test song was not split")
     }
+    // Same drums and bass for verse and chorus → one playable part; the form still has both names.
+    do {
+        var same: [SeqEvent] = [e(0, .hatClosed), e(480, .hatClosed), e(960, .hatClosed), e(1440, .snare),
+                                e(bar, .snare), e(bar + 480, .snare), e(bar + 960, .snare), e(bar + 1440, .tomLow)]
+        var b2 = 2
+        for len in [8, 8, 8] {
+            for k in 0..<len { same += k == len - 1 ? fill((b2 + k) * bar) : groove((b2 + k) * bar, ride: false) }
+            b2 += len
+        }
+        same += [e(b2 * bar, .crash, 120), e(b2 * bar, .kick, 120)]
+        let total2 = (b2 + 1) * bar
+        let bass2 = BassPattern(events: (0..<(total2 / 480)).map {
+            BassEvent(tick: Int32($0 * 480), note: 40, velocity: 90, durationTicks: 400)
+        }, length: total2)
+        let mid2 = MIDIWriter.drumFile(PatternData(events: same, length: total2), tempo: 100, signature: "4/4", bass: bass2)
+        let ref = MIDISongSplitter.FormReference(sections: [
+            (startTick: 2 * bar, name: "Verse 1"),
+            (startTick: 10 * bar, name: "Chorus"),
+            (startTick: 18 * bar, name: "Verse 2"),
+        ])
+        if let r = MIDISongSplitter.split(mid2, name: "Same Groove.mid", reference: ref) {
+            check(r.layout.parts.count == 1, "split merge: one part for the same accompaniment (got \(r.layout.parts.count))")
+            let names = (r.layout.form ?? []).map(\.name)
+            check(names.starts(with: ["Verse 1", "Chorus", "Verse 2"]), "split merge: exact reference names (got \(names))")
+            check((r.layout.form ?? []).allSatisfy { ($0.part ?? 0) == 0 || $0.name == "Outro" },
+                  "split merge: sections share the one part")
+        } else {
+            check(false, "split merge: song was not split")
+        }
+        // A wrong / empty reference is ignored.
+        let bad = MIDISongSplitter.FormReference(sections: [(startTick: 0, name: "Only One")])
+        if let r = MIDISongSplitter.split(mid2, name: "Same Groove.mid", reference: bad) {
+            check(r.layout.form?.contains(where: { $0.name == "Only One" }) != true, "split merge: short reference ignored")
+        }
+    }
+    // SongForms round-trip.
+    do {
+        let entry = SongForms.Entry(hash: SongForms.hash(songMid), artist: "Test", title: "Song",
+                                    sections: [.init(startTick: 3840, name: "Verse"), .init(startTick: 19200, name: "Chorus")],
+                                    quality: 0.9)
+        let encoded = try SongForms.encode(.init(entries: [entry]))
+        let decoded = try SongForms.decode(encoded)
+        check(decoded.entries.count == 1 && decoded.entries[0].sections.map(\.name) == ["Verse", "Chorus"],
+              "songforms: encode/decode")
+        check(SongForms.reference(in: decoded, for: songMid)?.sections.map(\.1) == ["Verse", "Chorus"],
+              "songforms: lookup by MIDI hash")
+        check(SongForms.reference(in: decoded, for: Data([1, 2, 3])) == nil, "songforms: unknown hash")
+        let libForms = SongLibrary(store: SongStore())
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("pedalbeat-forms-\(UUID().uuidString).pbforms")
+        try encoded.write(to: tmp)
+        check(try libForms.importSongForms(from: tmp) == 1, "songforms: library import")
+        try? FileManager.default.removeItem(at: tmp)
+    }
     let lib = SongLibrary(store: SongStore())
     let added = try lib.importMIDI([.init(name: "Test Band - Split Song.mid", data: songMid)], asOneSong: true)
     check(added.first.map { $0.partCount == 2 && lib.percussion(for: $0) == [.shaker] } ?? false, "split: library import with its shaker layer")

@@ -441,7 +441,7 @@ extension CardHelp {
     static let importExport = CardHelp(title: "Import and Export", items: [
         ("MIDI songs", "A whole song in one MIDI file becomes a PedalBeat song: intro, grooves with their fills, ending, bass and percussion. Several MIDI files can be one song too."),
         ("Folders", "A whole folder at once, e.g. a loop pack: Pack / Style / Song / sections."),
-        ("Kits and packs", "A sampled kit (.pbkit) or a song pack (.pbcp)."),
+        ("Kits and packs", "A sampled kit (.pbkit), a song pack (.pbcp), or local section names (.pbforms)."),
         ("Export", "The arrow up saves everything of your own in one .pedalbeat file: setlists, songs and kits. Import it on another device, or keep it as a backup."),
         ("Drag and drop", "You can also drag files onto PedalBeat."),
     ])

@@ -10,11 +10,15 @@ the section lists are kept in ../pedalbeat-data/ultimate-guitar (one JSON per so
                                                                # sheet's section whose chords it plays
   python3 Tools/ug-forms/ugforms.py align forms.tsv [b.tsv]    # bars named right: the sheet's chords aligned to
                                                                # the song's bars in order (any key), bar by bar
+  python3 Tools/ug-forms/ugforms.py forms forms.tsv out.pbforms [midis_dir]
+                                                               # sure matches only → local .pbforms (exact names)
 
-forms.tsv: "<midi file>\\t<Section(bars) Section(bars) …>" per line, as Tools/ug-forms/FormDump/main.swift prints it (build: see README in ugforms.py).
-Song names come from ../pedalbeat-data/midi-songs/midi_map.json.
+forms.tsv: FormDump lines (`<file>\\t<formStartTick>\\t<sha256>\\t<form>\\t<json>`, the JSON
+`{sections: [[name, chords, startBar], …], barTicks, words?}`), or the older `<file>\\t<form>\\t<json>`
+with a plain sections list. Song names come from ../pedalbeat-data/midi-songs/midi_map.json.
 """
 import html, json, os, re, sys, time, urllib.parse, urllib.request
+from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The sheets' section lists, kept with the other song data (outside this repo, fetched once).
@@ -138,13 +142,35 @@ def song_names():
     return {os.path.basename(s["midi_file"]): (s["artist"], s["title"]) for s in songs if s.get("midi_file")}
 
 
+def parse_forms_line(line):
+    """file, form text, optional (formStartTick, hash, sections json). New FormDump: file, tick, hash, form, json.
+    formStartTick may be negative (pickup before bar 0)."""
+    parts = line.rstrip("\n").split("\t")
+    if (len(parts) >= 5 and parts[1].lstrip("-").isdigit()
+            and re.fullmatch(r"[0-9a-f]{64}", parts[2] or "")):
+        return parts[0], parts[3], int(parts[1]), parts[2], parts[4] if len(parts) > 4 else None
+    if len(parts) >= 2:
+        return parts[0], parts[1], None, None, parts[2] if len(parts) > 2 else None
+    return None, None, None, None, None
+
+
 def read_forms(path):
     forms = {}
     for line in open(path):
-        if "\t" in line:
-            f, form = line.rstrip("\n").split("\t")[:2]
+        f, form, *_ = parse_forms_line(line)
+        if f and form:
             forms[f] = re.findall(r"([A-Za-z]+(?: [A-Z])?)(?: \d+)?\((\d+)\)", form)
     return forms
+
+
+def read_forms_meta(path):
+    """file → (formStartTick, sha256, form text, sections json or None)."""
+    out = {}
+    for line in open(path):
+        f, form, tick, digest, js = parse_forms_line(line)
+        if f and form:
+            out[f] = (tick, digest, form, js)
+    return out
 
 
 def cache_path(artist, title):
@@ -300,14 +326,30 @@ def similarity(a, b):
     return max(whole, 0.9 * inside if len(short) >= 2 else 0)
 
 
+BAR_TICKS = 480 * 4
+
+
+def forms_payload(js):
+    """FormDump JSON: a sections list (legacy, 4/4) or {sections, barTicks?, words?}.
+    Returns (sections, words or None, bar ticks)."""
+    if not js:
+        return [], None, BAR_TICKS
+    data = json.loads(js)
+    if isinstance(data, list):
+        return data, None, BAR_TICKS
+    return data.get("sections") or [], data.get("words"), int(data.get("barTicks") or BAR_TICKS)
+
+
 def read_sections(path):
     forms = {}
     for line in open(path):
-        parts = line.rstrip("\n").split("\t")
-        if len(parts) >= 3:
-            forms[parts[0]] = [(n, [chord_code(c.split(":")[0]) if not c.startswith("N:") else None
-                                    for c in ch.split(" ") for _ in range(max(1, int(c.split(":")[1]) // 4))])
-                               for n, ch in json.loads(parts[2])]
+        f, _, _, _, js = parse_forms_line(line)
+        if f and js:
+            rows, _, bar_ticks = forms_payload(js)
+            beats = max(bar_ticks // 480, 1)   # the song's own meter (3/4 is 3 beats to the bar)
+            forms[f] = [(n, [chord_code(c.split(":")[0]) if not c.startswith("N:") else None
+                             for c in ch.split(" ") for _ in range(max(1, int(c.split(":")[1]) // beats))])
+                        for n, ch, *_ in rows]
     return forms
 
 
@@ -385,15 +427,12 @@ def song_tokens(sections):
     return out, bar
 
 
-def align_labels(sections, ug, sung=None):
-    """Each bar's kind by the sheet: our sections aligned in order to the sheet's sections by their chord rounds (in
-    the key that fits best). Several of ours may fall on one of the sheet's (it writes repeats once: "Verse" for two
-    verses), the sheet's start and end are free (the MIDI's form may begin after the intro). Returns the kind per
-    bar (None where a section matched nothing) and how well the sheet fits (mean similarity of matched sections).
-    sung: per section True / False whether the MIDI's melody sings in it (None: unknown) — a sung section is not the
-    sheet's intro / instrumental, an unsung one not its verse / chorus (a riff shared by intro and verse)."""
-    sheet = [(kind(n) or "I", cycle(collapse([chord_code(c) for c in ch]))) for n, ch in ug]
-    sheet = [(k, p) for k, p in sheet if len(p) >= 1]
+def align_sections(sections, ug, sung=None):
+    """Align our sections to the sheet's in order (any key). Returns (sheet_index_or_None per our section,
+    mean similarity of matched sections). sheet_index is into the original `ug` list."""
+    # Keep the original sheet index for exact names; skip empty progressions.
+    sheet = [(i, kind(n) or "I", cycle(collapse([chord_code(c) for c in ch]))) for i, (n, ch) in enumerate(ug)]
+    sheet = [(i, k, p) for i, k, p in sheet if len(p) >= 1]
     ours = [cycle(collapse(codes)) for _, codes in sections]
     if len(sheet) < 2 or not ours:
         return None, 0
@@ -401,11 +440,11 @@ def align_labels(sections, ug, sung=None):
     for t in range(12):
         mine = [[((c[0] + t) % 12, c[1]) for c in p] for p in ours]
         n, m = len(mine), len(sheet)
-        sim = [[similarity(mine[i], sheet[j][1]) if mine[i] else 0 for j in range(m)] for i in range(n)]
+        sim = [[similarity(mine[i], sheet[j][2]) if mine[i] else 0 for j in range(m)] for i in range(n)]
         def gain(i, j):
             g = 2 * sim[i][j] - 1             # > 0 from half alike
             if sung is not None and sung[i] is not None:
-                vocal = sheet[j][0] in ("V", "C")
+                vocal = sheet[j][1] in ("V", "C")
                 if vocal and not sung[i]:
                     g -= 0.8
                 elif not vocal and sung[i]:
@@ -436,20 +475,232 @@ def align_labels(sections, ug, sung=None):
                         S[i][j], B[i][j] = cand + g, (i - 1, arg, True)
         j = max(range(m + 1), key=lambda j: S[n][j])
         if best is None or S[n][j] > best[0]:
-            best = (S[n][j], B, j, sim)
-    score, B, j, sim = best
-    labels, matched = [None] * len(ours), []
+            best = (S[n][j], B, j, sim, sheet)
+    score, B, j, sim, sheet = best
+    indices, matched = [None] * len(ours), []
     i = len(ours)
     while i > 0 and B[i][j] is not None:
         pi, pj, took = B[i][j]
         if took:
-            labels[i - 1] = sheet[j - 1][0]
+            indices[i - 1] = sheet[j - 1][0]
             matched.append(sim[i - 1][j - 1])
         i, j = pi, pj
+    return indices, (sum(matched) / len(matched) if matched else 0)
+
+
+def align_labels(sections, ug, sung=None):
+    """Each bar's kind by the sheet (see align_sections). Returns the kind per bar and fit quality."""
+    indices, quality = align_sections(sections, ug, sung)
+    if indices is None:
+        return None, 0
+    kinds = [kind(ug[i][0]) or "I" if i is not None else None for i in indices]
     bars = []
-    for lab, (_, codes) in zip(labels, sections):
+    for lab, (_, codes) in zip(kinds, sections):
         bars += [lab] * len(codes)
-    return bars, (sum(matched) / len(matched) if matched else 0)
+    return bars, quality
+
+
+def normalize_sheet_name(name):
+    """Drop noisy sheet labels (capo, repeats, chord diagrams); keep the section name as written."""
+    n = name.strip()
+    low = n.lower()
+    if re.match(r"^(capo|repeat|x\d+|n\.?c\.?|\|)", low):
+        return None
+    if re.search(r"[-|]{3,}|[<>]", n):
+        return None
+    # "5x Intro" / "Intro x3" → Intro; keep "Verse 1", "Pre-Chorus", "Outro Solo".
+    n = re.sub(r"^\s*\d+\s*[x×]\s*", "", n, flags=re.I)
+    n = re.sub(r"\s*[x×]\s*\d+\s*$", "", n, flags=re.I)
+    n = n.strip()
+    return n or None
+
+
+def expand_sheet_sections(ug, words=None):
+    """[(name, chords)] with empty/Repeat rows copying the previous same-named section's chords, and the sung
+    words of each kept row in the same order (rows are dropped, so the sheet's own words list does not fit)."""
+    out, out_words, last, last_words = [], [], None, []
+    for i, (n, ch) in enumerate(ug):
+        name = normalize_sheet_name(n)
+        if name is None:
+            continue
+        w = list(words[i]) if words and i < len(words) else []
+        if not ch and last is not None and kind(name) == kind(last[0]):
+            out.append((name, list(last[1])))
+            out_words.append(w or list(last_words))
+        else:
+            out.append((name, list(ch)))
+            out_words.append(w)
+            last, last_words = out[-1], out_words[-1]
+    return out, out_words
+
+
+def lyric_section_names(pieces, words, sheet_secs, sheet_words):
+    """Each of our pieces → exact sheet section name by word overlap; None when unclear.
+    Karaoke MIDIs often start mid-verse: try ordered match, then Jaccard, then a sheet-window slide."""
+    secs = []
+    for (n, _), w in zip(sheet_secs, sheet_words or []):
+        name = normalize_sheet_name(n)
+        ww = [x for x in w if len(x) >= 2]
+        if name and len(ww) >= 4:
+            secs.append((name, ww))
+    if len({kind(n) for n, _ in secs} - {None}) < 2:
+        return None
+
+    def score_pair(mine, ww):
+        if not mine or not ww:
+            return 0.0
+        # Ordered subsequence.
+        j, hit = 0, 0
+        for w in mine:
+            while j < len(ww) and ww[j] != w:
+                j += 1
+            if j < len(ww) and ww[j] == w:
+                hit += 1
+                j += 1
+        ordered = hit / len(mine)
+        # Bag-of-words (mid-verse karaoke).
+        a, b = set(mine), set(ww)
+        jaccard = len(a & b) / len(a | b) if a and b else 0.0
+        # Best window of the sheet section about our length.
+        window = 0.0
+        span = max(len(mine), 4)
+        if len(ww) >= span:
+            for i in range(0, len(ww) - span + 1, max(1, span // 4)):
+                chunk = set(ww[i:i + span])
+                window = max(window, len(a & chunk) / len(a | chunk) if a and chunk else 0.0)
+        return max(ordered, 0.9 * jaccard, 0.9 * window)
+
+    out, covered = [], 0
+    for s, e, _k in pieces:
+        mine = [w for b in range(s, e) if 0 <= b < len(words) for w in words[b] if len(w) >= 2]
+        if len(mine) < 4:
+            out.append(None)
+            continue
+        scored = sorted(((score_pair(mine, ww), name) for name, ww in secs), reverse=True)
+        best_score, best = scored[0]
+        second = scored[1][0] if len(scored) > 1 else 0.0
+        if best_score >= 0.4 and best_score - second >= 0.08:
+            out.append(best)
+            covered += 1
+        else:
+            out.append(None)
+    return out if covered >= 2 else None
+
+
+def write_songforms(forms_path, out_path, midis_dir=None, min_quality=0.75):
+    """Build a .pbforms file: only sure Ultimate Guitar matches, exact names, MIDI sha256 keys.
+    midis_dir: folder of the MIDI files (to hash when FormDump did not)."""
+    import hashlib
+    names = song_names()
+    meta = read_forms_meta(forms_path)
+    sections = read_sections(forms_path)
+    entries, skipped = [], Counter()
+    for f, (tick, digest, _form, js) in meta.items():
+        if f not in names:
+            skipped["no map"] += 1
+            continue
+        artist, title = names[f]
+        path = cache_path(artist, title)
+        if not os.path.exists(path):
+            skipped["no sheet"] += 1
+            continue
+        sheet = json.load(open(path))
+        ug, ug_words = expand_sheet_sections(sheet.get("sections") or [], sheet.get("words"))
+        if len({kind(n) for n, _ in ug} - {None}) < 2:
+            skipped["sheet without verse/chorus"] += 1
+            continue
+        # Artist check: the sheet URL or cached artist must match.
+        url = (sheet.get("url") or "").lower()
+        artist_slug = re.sub(r"[^a-z0-9]+", "-", artist.lower()).strip("-")
+        first = plain_title(artist).split()[:1]
+        if url and artist_slug and artist_slug.split("-")[0] not in url and (not first or first[0] not in url):
+            if (sheet.get("artist") or "").lower() != artist.lower():
+                skipped["artist mismatch"] += 1
+                continue
+        ours = sections.get(f)
+        if not ours:
+            skipped["no chords"] += 1
+            continue
+        rows, midi_words, bar_ticks = forms_payload(js)
+        # Each of our sections on FormDump's bar grid — the grid the words come in, and the one the section
+        # starts are counted in. (A section's chord codes are not its bars: a chord can be half a bar.)
+        starts, b = [], 0
+        for i, (_n, codes) in enumerate(ours):
+            sb = rows[i][2] if i < len(rows) and len(rows[i]) > 2 and rows[i][2] is not None else b
+            starts.append(int(sb))
+            b = int(sb) + max(len(codes), 1)
+        ends = [starts[i + 1] if i + 1 < len(starts) else b for i in range(len(starts))]
+        total_bars = (ends[-1] - starts[0]) if starts else 0
+        # Prefer lyric alignment when both sides have words and it covers the form; else chords.
+        exact_names, quality, source = None, 0.0, "chords"
+        if midi_words and ug_words:
+            pieces = [(starts[i], ends[i], 0) for i in range(len(ours))]
+            by_words = lyric_section_names(pieces, midi_words, ug, ug_words)
+            if by_words:
+                word_hit = [i for i, n in enumerate(by_words) if n]
+                word_cov = sum(ends[i] - starts[i] for i in word_hit)
+                if len(word_hit) >= 2 and word_cov >= 0.9 * total_bars:
+                    exact_names, quality, source = by_words, 0.95, "words"
+        sheet_indices = None
+        if exact_names is None:
+            sheet_indices, quality = align_sections(ours, ug)
+            if sheet_indices is None or quality < min_quality:
+                skipped["sheet does not fit"] += 1
+                continue
+            exact_names = [normalize_sheet_name(ug[j][0]) if j is not None else None for j in sheet_indices]
+            source = "chords"
+        matched = [i for i, n in enumerate(exact_names) if n]
+        if len(matched) < 2:
+            skipped["too few matches"] += 1
+            continue
+        covered = sum(ends[i] - starts[i] for i in matched)
+        if covered < 0.9 * total_bars:
+            skipped["low coverage"] += 1
+            continue
+        if source == "chords" and sheet_indices is not None:
+            last, ordered = -1, True
+            for j in sheet_indices:
+                if j is None:
+                    continue
+                if j < last:
+                    ordered = False
+                    break
+                last = j
+            if not ordered:
+                skipped["order"] += 1
+                continue
+        if tick is None:
+            skipped["no form start"] += 1
+            continue
+        if not digest and midis_dir:
+            midi_path = os.path.join(midis_dir, f)
+            if os.path.exists(midi_path):
+                digest = hashlib.sha256(open(midi_path, "rb").read()).hexdigest()
+        if not digest:
+            skipped["no hash"] += 1
+            continue
+        secs = []
+        prev_sheet = None
+        for i, name in enumerate(exact_names):
+            if not name:
+                continue
+            sheet_i = sheet_indices[i] if sheet_indices and i < len(sheet_indices) else i
+            # One Ultimate Guitar section → one reference entry, even when our form cut it into pieces.
+            if secs and secs[-1]["name"] == name and prev_sheet == sheet_i:
+                prev_sheet = sheet_i
+                continue
+            secs.append({"startTick": int(tick) + starts[i] * bar_ticks, "name": name})
+            prev_sheet = sheet_i
+        if len(secs) < 2:
+            skipped["too few named"] += 1
+            continue
+        entries.append({"hash": digest, "artist": artist, "title": title,
+                        "sections": secs, "quality": round(quality, 3)})
+        print(f"{artist} – {title}: {len(secs)} sections, quality {quality:.2f} ({source})", flush=True)
+    payload = {"version": 1, "entries": entries}
+    body = json.dumps(payload, indent=2, sort_keys=True)
+    open(out_path, "w").write("PBFORMS1\n" + body + "\n")
+    print(f"== {len(entries)} songs → {out_path}; skipped {dict(skipped)}")
 
 
 def align(paths):
@@ -503,5 +754,7 @@ if __name__ == "__main__":
         label(sys.argv[2:])
     elif len(sys.argv) >= 3 and sys.argv[1] == "compare":
         compare(sys.argv[2:])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "forms":
+        write_songforms(sys.argv[2], sys.argv[3], midis_dir=sys.argv[4] if len(sys.argv) > 4 else None)
     else:
         print(__doc__)

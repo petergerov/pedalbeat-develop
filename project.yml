@@ -55,6 +55,11 @@ targetTemplates:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.songforms
+            UTTypeDescription: PedalBeat Song Forms
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbforms]
           - UTTypeIdentifier: com.pedalbeat.export
             UTTypeDescription: PedalBeat Export
             UTTypeConformsTo: [public.data]
@@ -171,6 +176,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.songforms
+            UTTypeDescription: PedalBeat Song Forms
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbforms]
           - UTTypeIdentifier: com.pedalbeat.export
             UTTypeDescription: PedalBeat Export
             UTTypeConformsTo: [public.data]
@@ -369,6 +379,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [pbcp]
+          - UTTypeIdentifier: com.pedalbeat.songforms
+            UTTypeDescription: PedalBeat Song Forms
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [pbforms]
           - UTTypeIdentifier: com.pedalbeat.export
             UTTypeDescription: PedalBeat Export
             UTTypeConformsTo: [public.data]

@@ -491,8 +491,9 @@ public enum MIDISongImporter {
         song.bassEnabled = layout.bassEnabled ?? true
         if let r = layout.bassRoot { song.bassRootPitchClass = ((r % 12) + 12) % 12 }
         if let c = layout.chords { song.chordProfile = LiveChord.profile(c) }
+        // Keep named sections even when every beat is "N" (a local Ultimate Guitar match with no harmony).
         song.form = (layout.form ?? []).map { SongSection(name: $0.name, part: $0.part ?? -1, chords: ChordStep.parse($0.chords)) }
-            .filter { !$0.chords.isEmpty }
+            .filter { !$0.chords.isEmpty || !$0.name.isEmpty }
         return song
     }
 }

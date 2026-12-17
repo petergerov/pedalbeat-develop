@@ -40,6 +40,8 @@ public enum MIDISongSplitter {
         /// Where the form starts (the first groove bar, where PedalBeat counts the song's beats): a tick of the
         /// file at `MIDISongSplitter.ppq` per quarter (tools line the original up with the song by it).
         public var formStartTick = 0
+        /// One bar in those ticks (1920 in 4/4): tools turn a bar of the form into a tick with it.
+        public var barTicks = 1920
 
         /// One line for the import message, e.g. "3 parts, 7 fills, intro, ending, bass, shaker; 104 BPM, Am".
         public var text: String {
@@ -64,12 +66,21 @@ public enum MIDISongSplitter {
         public var percussionFiles: [SongLibrary.ImportedFile]
         public var percussion: [PercussionInstrument]
         public var summary: Summary
+        /// Sung words per form bar (from the first groove bar), when the MIDI has lyrics — offline UG naming only.
+        public var formWords: [[String]]? = nil
+    }
+
+    /// A song's section names and starts (ticks at `ppq`), from a local Ultimate Guitar match (`SongForms`).
+    /// Exact names only when the alignment is sure; the splitter keeps them 1:1 and reuses equal accompaniments.
+    public struct FormReference: Sendable {
+        public var sections: [(startTick: Int, name: String)]
+        public init(sections: [(startTick: Int, name: String)]) { self.sections = sections }
     }
 
     /// Nil when the file isn't a whole song with drums (too short, no repeating groove).
-    public static func split(_ data: Data, name: String) -> Result? {
+    public static func split(_ data: Data, name: String, reference: FormReference? = nil) -> Result? {
         guard let midi = try? read(data) else { return nil }
-        return Analysis(midi: midi, fileName: name)?.result()
+        return Analysis(midi: midi, fileName: name, reference: reference)?.result()
     }
 
     static let ppq = 480
@@ -246,9 +257,12 @@ extension MIDISongSplitter {
         let phase: Int
         var bars: [[Hit]] = []
         var simCache: [Int: Double] = [:]
+        /// Exact section names from a local Ultimate Guitar match, when the MIDI's bytes matched.
+        let reference: FormReference?
 
-        init?(midi: Midi, fileName: String) {
+        init?(midi: Midi, fileName: String, reference: FormReference? = nil) {
             self.midi = midi
+            self.reference = reference
             let base = (fileName as NSString).deletingPathExtension
             let dash = base.range(of: " - ")
             artist = dash.map { String(base[..<$0.lowerBound]).trimmingCharacters(in: .whitespaces) }
@@ -544,6 +558,38 @@ extension MIDISongSplitter {
                 }
                 chains.append(chain)
             }
+            // A variation bar (A A A A′): a family of its own that is mostly preceded by Y, comes back to Y
+            // (or a fill, or ends the run), always sits at the same place in Y's loop and plays much like Y —
+            // one family with Y, whose loop then holds the variation. As a part of its own it would cut Y's
+            // sections into three-bar pieces and play the variation as a section.
+            if ProcessInfo.processInfo.environment["SPLIT_NO_PART_MERGE"] == nil {
+                var prev = [[Int]](repeating: [Int](repeating: 0, count: fc), count: fc)
+                for i in 1..<n where family[i] >= 0 && family[i - 1] >= 0 {
+                    prev[family[i]][family[i - 1]] += 1
+                }
+                // The first groove bar: the phase every loop is counted from.
+                let anchor = (0..<n).first { family[$0] >= 0 } ?? 0
+                // Only families that are a chain of their own (the others are already part of a phrase).
+                for x in 0..<fc where chains.contains([x]) {
+                    guard let y = (0..<fc).filter({ i in i != x && chains.contains { c in c.contains(i) } })
+                              .max(by: { prev[x][$0] < prev[x][$1] }),
+                          prev[x][y] >= 2, Double(prev[x][y]) >= 0.7 * Double(max(ins[x], 1)),
+                          sizes[kept[x]] <= sizes[kept[y]],
+                          similarity(medoids[kept[x]], medoids[kept[y]]) >= 0.5 else { continue }
+                    let xs = (0..<n).filter { family[$0] == x }
+                    let phaseOk = [2, 4, 8].contains { per in Set(xs.map { ($0 - anchor) % per }).count == 1 }
+                    let returns = xs.allSatisfy { b in
+                        guard let after = (b + 1..<min(n, b + 3)).first(where: { family[$0] >= 0 || labels[$0] == .fill })
+                        else { return true }
+                        return labels[after] == .fill || family[after] == y
+                    }
+                    guard phaseOk, returns, let ci = chains.firstIndex(of: [x]) else { continue }
+                    chains.remove(at: ci)
+                    for i in xs { family[i] = y }
+                    sizes[kept[y]] += sizes[kept[x]]
+                    debug("variation family \(x) → family \(y) (A A A A′)")
+                }
+            }
             // Grooves in the order they come; at most maxParts (the most bars).
             let barsOf: ([Int]) -> Int = { c in c.reduce(0) { $0 + sizes[kept[$1]] } }
             let firstOf: ([Int]) -> Int = { c in (0..<n).first { family[$0] >= 0 && c.contains(family[$0]) } ?? n }
@@ -669,14 +715,21 @@ extension MIDISongSplitter {
                 }
                 // The period: bars a period apart differ clearly less (by a fifth or more) than bars one apart, and they
                 // do differ (a tambourine every other bar makes a 2-bar groove, an exact copy each bar a 1-bar one).
+                // Also 8: a 4-bar groove with a variation on bar 4 (A A A A′) kept as one loop after absorption.
                 var period = 1
-                let m1 = lag(1).map { 1 - $0 }, m2 = lag(2).map { 1 - $0 }, m4 = lag(4).map { 1 - $0 }
-                debug("part \(f): mismatch at 1, 2, 4 bars \(m1 ?? -1), \(m2 ?? -1), \(m4 ?? -1)")
+                let m1 = lag(1).map { 1 - $0 }, m2 = lag(2).map { 1 - $0 }, m4 = lag(4).map { 1 - $0 }, m8 = lag(8).map { 1 - $0 }
+                debug("part \(f): mismatch at 1, 2, 4, 8 bars \(m1 ?? -1), \(m2 ?? -1), \(m4 ?? -1), \(m8 ?? -1)")
                 if let m1, let m2, m1 >= 0.03, m2 <= 0.8 * m1 {
                     period = 2
-                    if let m4, m2 >= 0.03, m4 <= 0.8 * m2 { period = 4 }
+                    if let m4, m2 >= 0.03, m4 <= 0.8 * m2 {
+                        period = 4
+                        if let m8, m4 >= 0.03, m8 <= 0.8 * m4 { period = 8 }
+                    }
                 } else if let m1, let m4, m1 >= 0.03, m4 <= 0.64 * m1 {
                     period = 4
+                    if let m8, m4 >= 0.03, m8 <= 0.8 * m4 { period = 8 }
+                } else if let m1, let m8, m1 >= 0.03, m8 <= 0.5 * m1 {
+                    period = 8
                 }
                 while period > 1 && !fr.contains(where: { $0.end - $0.start >= period }) { period /= 2 }
                 var windows: [Int] = []
@@ -691,6 +744,118 @@ extension MIDISongSplitter {
                 // A crash on the one that most occurrences don't have: it marks the section start, not the loop.
                 let withCrash = windows.filter { crashOnOne($0) }.count
                 grooveWindows.append((pick, period, crashOnOne(pick) && Double(withCrash) < 0.6 * Double(windows.count)))
+            }
+
+            // 4b. Same accompaniment → one part: drums, bass and chords of the two loops match, over the longer
+            // of them, and each part really plays its loop all through its sections. Without that last test a
+            // verse and a chorus that share one bar of a bass vamp would merge although they differ over eight.
+            if ProcessInfo.processInfo.environment["SPLIT_NO_PART_MERGE"] == nil, parts > 1 {
+                let beatsPerBarMerge = barTicks / MIDISongSplitter.ppq
+                /// The two loops bar by bar, the shorter one played again (4 bars against 2: 2 rounds of it).
+                func loopBars(_ a: Int, _ b: Int) -> [(Int, Int)]? {
+                    let wa = grooveWindows[a], wb = grooveWindows[b]
+                    let len = max(wa.length, wb.length)
+                    guard wa.length > 0, wb.length > 0, len % wa.length == 0, len % wb.length == 0 else { return nil }
+                    return (0..<len).map { (wa.start + $0 % wa.length, wb.start + $0 % wb.length) }
+                }
+                func drumWindowSim(_ a: Int, _ b: Int) -> Double {
+                    guard let pairs = loopBars(a, b), !pairs.isEmpty else { return 0 }
+                    return pairs.reduce(0.0) { $0 + similarity($1.0, $1.1) } / Double(pairs.count)
+                }
+                /// One bar's bass as (offset in the bar, pitch), in time order.
+                var bassBarCache: [Int: [(on: Int, pitch: Int)]] = [:]
+                func bassBar(_ i: Int) -> [(on: Int, pitch: Int)] {
+                    if let c = bassBarCache[i] { return c }
+                    let from = barStart(i)
+                    let v = bass.filter { $0.tick + 20 >= from && $0.tick + 20 < from + barTicks }
+                        .map { (on: $0.tick - from, pitch: $0.pitch) }
+                        .sorted { $0.on != $1.on ? $0.on < $1.on : $0.pitch < $1.pitch }
+                    bassBarCache[i] = v
+                    return v
+                }
+                func bassBarEqual(_ a: Int, _ b: Int) -> Bool {
+                    let x = bassBar(a), y = bassBar(b)
+                    guard x.count == y.count else { return false }
+                    return zip(x, y).allSatisfy { abs($0.on - $1.on) <= 40 && $0.pitch == $1.pitch }
+                }
+                /// The chords of two bars agree (a beat without harmony on either side says nothing).
+                func chordBarEqual(_ a: Int, _ b: Int) -> Bool {
+                    guard let h = harmony else { return true }
+                    return (0..<beatsPerBarMerge).allSatisfy { k in
+                        let x = h[min(a * beatsPerBarMerge + k, h.count - 1)]
+                        let y = h[min(b * beatsPerBarMerge + k, h.count - 1)]
+                        return x < 0 || y < 0 || x == y
+                    }
+                }
+                func bassWindowEqual(_ a: Int, _ b: Int) -> Bool {
+                    guard let pairs = loopBars(a, b), !pairs.isEmpty else { return false }
+                    return pairs.allSatisfy { bassBarEqual($0.0, $0.1) }
+                }
+                func chordWindowEqual(_ a: Int, _ b: Int) -> Bool {
+                    guard let pairs = loopBars(a, b), !pairs.isEmpty else { return false }
+                    return pairs.allSatisfy { chordBarEqual($0.0, $0.1) }
+                }
+                /// The two parts play the same over their sections, not only in the loop window: the first bars of
+                /// their longest sections have the same bass and chords. A verse and a chorus can share one bar
+                /// of a bass vamp and go their own ways over eight — the window alone would merge them.
+                func sectionsAgree(_ a: Int, _ b: Int) -> Bool {
+                    guard let ra = runs.filter({ $0.family == a }).max(by: { $0.end - $0.start < $1.end - $1.start }),
+                          let rb = runs.filter({ $0.family == b }).max(by: { $0.end - $0.start < $1.end - $1.start })
+                    else { return false }
+                    let len = min(ra.end - ra.start, rb.end - rb.start, 8)
+                    guard len >= 2 else { return true }   // too short to tell: the loop windows decide
+                    let same = (0..<len).filter { bassBarEqual(ra.start + $0, rb.start + $0)
+                                                  && chordBarEqual(ra.start + $0, rb.start + $0) }.count
+                    let wa = grooveWindows[a], wb = grooveWindows[b]
+                    let ownA = (0..<len).filter { bassBarEqual(ra.start + $0, wa.start + $0 % wa.length)
+                                                  && chordBarEqual(ra.start + $0, wa.start + $0 % wa.length) }.count
+                    let ownB = (0..<len).filter { bassBarEqual(rb.start + $0, wb.start + $0 % wb.length)
+                                                  && chordBarEqual(rb.start + $0, wb.start + $0 % wb.length) }.count
+                    let bassOnly = (0..<len).filter { bassBarEqual(ra.start + $0, rb.start + $0) }.count
+                    let chordOnly = (0..<len).filter { chordBarEqual(ra.start + $0, rb.start + $0) }.count
+                    debug("merge? parts \(a)/\(b): sections \(ra.start)–\(ra.end) and \(rb.start)–\(rb.end) "
+                          + "agree \(same)/\(len) bass \(bassOnly) chords \(chordOnly) ownloop \(ownA)/\(ownB)")
+                    return Double(same) >= 0.75 * Double(len)
+                }
+                var map = Array(0..<parts)
+                for a in 0..<parts where map[a] == a {
+                    for b in (a + 1)..<parts where map[b] == b {
+                        guard drumWindowSim(a, b) >= 0.9, bassWindowEqual(a, b), chordWindowEqual(a, b),
+                              sectionsAgree(a, b) else { continue }
+                        // The earlier part survives (the form keeps its order) and takes the longer of the loops.
+                        if grooveWindows[b].length > grooveWindows[a].length { grooveWindows[a] = grooveWindows[b] }
+                        map[b] = a
+                        debug("merge part \(b) → \(a) (same drums, bass and chords)")
+                    }
+                }
+                // Collapse transitive merges and renumber 0…k-1 in first-occurrence order.
+                for i in map.indices {
+                    var k = i
+                    while map[k] != k { k = map[k] }
+                    map[i] = k
+                }
+                var order: [Int] = []
+                for i in 0..<parts where map[i] == i { order.append(i) }
+                if order.count < parts {
+                    let remap = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+                    let newMap = map.map { remap[$0]! }
+                    grooveWindows = order.map { grooveWindows[$0] }
+                    chains = order.map { chains[$0] }
+                    for i in 0..<n {
+                        if case .groove(let f) = labels[i] { labels[i] = .groove(newMap[f]) }
+                    }
+                    runs = runs.map { Run(family: newMap[$0.family], start: $0.start, end: $0.end) }
+                    // Join adjacent runs of the same part.
+                    var joined: [Run] = []
+                    for r in runs.sorted(by: { $0.start < $1.start }) {
+                        if let last = joined.last, last.family == r.family, last.end == r.start {
+                            joined[joined.count - 1].end = r.end
+                        } else { joined.append(r) }
+                    }
+                    runs = joined
+                    parts = order.count
+                    debug("parts after merge: \(parts)")
+                }
             }
 
             // 5. Fills per groove (the fills that end its runs), the transition (fills between different grooves).
@@ -826,6 +991,7 @@ extension MIDISongSplitter {
 
             // 9. Bass Follow: key, chords and form.
             var key: String?
+            let beatsPerBarForm = barTicks / MIDISongSplitter.ppq
             if let h = harmony {
                 if let k = keyOf() { layout.bassRoot = k.root; key = LiveChord(root: k.root, minor: k.minor).name }
                 var shares: [String: Float] = [:]
@@ -839,7 +1005,11 @@ extension MIDISongSplitter {
                 // let the prediction run ahead of the song by its length at every fill.
                 // Bass Ahead: name sections Intro / Verse / Chorus / Bridge / Instrumental / Outro (not "Groove A"),
                 // by chord-phrase kinds — same idea as Tools/laneextract songbass.song_form.
-                layout.form = namedSongForm(h, runs: runs, intro: intro, ending: ending, beatsPerBar: beatsPerBar)
+                layout.form = namedSongForm(h, runs: runs, intro: intro, ending: ending, beatsPerBar: beatsPerBarForm)
+            } else if reference != nil {
+                // A local Ultimate Guitar match can still name the form when the MIDI has no pitched harmony.
+                let empty = [Int](repeating: -1, count: bars.count * beatsPerBarForm)
+                layout.form = namedSongForm(empty, runs: runs, intro: intro, ending: ending, beatsPerBar: beatsPerBarForm)
             }
 
             let summary = Summary(title: title, tempo: tempo, signature: signature, bars: n, parts: layoutParts.count,
@@ -848,9 +1018,15 @@ extension MIDISongSplitter {
                                   fills: fillCount, intro: layout.intro != nil,
                                   transition: layout.transition != nil, ending: layout.outro != nil, bass: !bass.isEmpty,
                                   percussion: layers, key: key, chords: layout.chords?.count ?? 0,
-                                  formStartTick: barStart(runs.first?.start ?? 0))
+                                  formStartTick: barStart(runs.first?.start ?? 0), barTicks: barTicks)
+            // Words of the form bars only (Ultimate Guitar offline naming); never stored in song packs.
+            var formWords: [[String]]? = nil
+            if let words = barWords, let first = runs.first, let last = runs.last, last.end > first.start {
+                let slice = Array(words[first.start..<min(last.end, words.count)])
+                if slice.contains(where: { !$0.isEmpty }) { formWords = slice }
+            }
             return Result(title: title, artist: artist, files: files, layout: layout, percussionFiles: percFiles,
-                          percussion: layers, summary: summary)
+                          percussion: layers, summary: summary, formWords: formWords)
         }
 
         /// The time signature; 4/4 with mostly triplet off-beats is PedalBeat's "12/8" (a shuffle).
@@ -1202,6 +1378,68 @@ extension MIDISongSplitter {
             let coverNeed: Double = 0.6
             guard let firstRun = runs.first, let lastRun = runs.last else { return [] }
             let formStart = firstRun.start, formEnd = lastRun.end
+            /// The drum part playing most of bars s..<e (the first on a tie).
+            func partOf(_ s: Int, _ e: Int) -> Int {
+                var share: [(family: Int, bars: Int)] = []
+                for r in runs {
+                    let o = min(e, r.end) - max(s, r.start)
+                    guard o > 0 else { continue }
+                    if let i = share.firstIndex(where: { $0.family == r.family }) { share[i].bars += o }
+                    else { share.append((r.family, o)) }
+                }
+                return share.max { $0.bars < $1.bars }?.family ?? (runs.last { $0.start <= s } ?? firstRun).family
+            }
+            /// The bars after the last groove as their own section — under the last section's name when that is
+            /// the outro already, so the form does not read "Outro, Outro" (`SongPositionView.displayForm`).
+            func withEnding(_ sections: [MIDISongImporter.SongLayout.FormSection]) -> [MIDISongImporter.SongLayout.FormSection] {
+                guard let (b, c) = ending else { return sections }
+                var out = sections
+                let last = out.last
+                let isOutro = ["outro", "ending", "coda"].contains { last?.name.lowercased().hasPrefix($0) == true }
+                out.append(.init(name: isOutro ? last!.name : "Outro",
+                                 part: isOutro ? last!.part : lastRun.family,
+                                 chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
+                return out
+            }
+            // A local Ultimate Guitar match: exact names and order (before markers, rules and the model).
+            if let ref = reference, !ref.sections.isEmpty,
+               ProcessInfo.processInfo.environment["FORM_NO_REFERENCE"] == nil {
+                var sections: [(name: String, start: Int, end: Int)] = []
+                let sorted = ref.sections.sorted { $0.startTick != $1.startTick ? $0.startTick < $1.startTick : $0.name < $1.name }
+                for (i, s) in sorted.enumerated() {
+                    let start = max(Int((Double(s.startTick - originTick) / Double(barTicks)).rounded()), formStart)
+                    let next = i + 1 < sorted.count
+                        ? Int((Double(sorted[i + 1].startTick - originTick) / Double(barTicks)).rounded())
+                        : formEnd
+                    let end = min(max(next, start + 1), formEnd)
+                    guard end > start else { continue }
+                    if let last = sections.last, last.start == start {
+                        sections[sections.count - 1] = (s.name, start, end)
+                    } else {
+                        sections.append((s.name, start, end))
+                    }
+                }
+                if let first = sections.first, first.start > formStart {
+                    if first.start - formStart <= 1 { sections[0].start = formStart }
+                    else { sections.insert(("Intro", formStart, first.start), at: 0) }
+                }
+                if sections.count >= 2 {
+                    // Cover gaps so Bass Follow's chart stays continuous; keep each named section (1:1).
+                    var filled: [(name: String, start: Int, end: Int)] = []
+                    for s in sections {
+                        if let last = filled.last, last.end < s.start {
+                            filled[filled.count - 1].end = s.start
+                        }
+                        filled.append(s)
+                    }
+                    if let last = filled.last, last.end < formEnd { filled[filled.count - 1].end = formEnd }
+                    debug("form: \(filled.count) sections from the Ultimate Guitar reference")
+                    return withEnding(filled.map { c in
+                        .init(name: c.name, part: partOf(c.start, c.end),
+                              chords: chordText(h, from: c.start * beatsPerBar, beats: (c.end - c.start) * beatsPerBar, keepEmpty: true))
+                    })
+                }
+            }
             // The MIDI names its sections with markers: they are the form (before the rules and the model).
             if let marks = sectionMarkers, ProcessInfo.processInfo.environment["FORM_NO_MARKERS"] == nil {
                 var sections: [(label: String, name: String, own: String?, start: Int, end: Int)] = []
@@ -1219,16 +1457,12 @@ extension MIDISongSplitter {
                     debug("form: \(sections.count) sections from the MIDI's markers")
                     var totals: [String: Int] = [:], seen: [String: Int] = [:]
                     for c in sections { totals[c.name, default: 0] += 1 }
-                    var form: [MIDISongImporter.SongLayout.FormSection] = sections.map { c in
+                    return withEnding(sections.map { c in
                         seen[c.name, default: 0] += 1
                         let name = c.own ?? (totals[c.name]! > 1 && !["Intro", "Outro"].contains(c.name) ? "\(c.name) \(seen[c.name]!)" : c.name)
                         return .init(name: name, part: (runs.last { $0.start <= c.start } ?? firstRun).family,
                                      chords: chordText(h, from: c.start * beatsPerBar, beats: (c.end - c.start) * beatsPerBar, keepEmpty: true))
-                    }
-                    if let (b, c) = ending {
-                        form.append(.init(name: "Outro", chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
-                    }
-                    return form
+                    })
                 }
             }
 
@@ -1257,17 +1491,6 @@ extension MIDISongSplitter {
                 let n = min(a.count, b.count)
                 guard n > 0, prefix || Double(n) >= match * Double(max(a.count, b.count)) else { return false }
                 return agreement(a, b) >= match
-            }
-            /// The drum part playing most of bars s..<e (the first on a tie).
-            func partOf(_ s: Int, _ e: Int) -> Int {
-                var share: [(family: Int, bars: Int)] = []
-                for r in runs {
-                    let o = min(e, r.end) - max(s, r.start)
-                    guard o > 0 else { continue }
-                    if let i = share.firstIndex(where: { $0.family == r.family }) { share[i].bars += o }
-                    else { share.append((r.family, o)) }
-                }
-                return share.max { $0.bars < $1.bars }?.family ?? (runs.last { $0.start <= s } ?? firstRun).family
             }
 
             // The song is read from its first chord on, also before the first groove bar (where the form, the chart
@@ -1682,13 +1905,9 @@ extension MIDISongSplitter {
                                   chords: chordText(h, from: m.start * beatsPerBar,
                                                     beats: (m.end - m.start) * beatsPerBar, keepEmpty: true)))
             }
-            if let (b, c) = ending {
-                form.append(.init(name: "Outro",
-                                  chords: chordText(h, from: b * beatsPerBar, beats: c * beatsPerBar, keepEmpty: true)))
-            }
             // Intro is before the first groove (formStart); drum intro stays a separate file.
             _ = intro
-            return form
+            return withEnding(form)
         }
 
         /// The key (Krumhansl–Schmuckler over all pitched notes, weighted by length).

@@ -41,10 +41,18 @@ echo "==> Building the song pack tools"
 mkdir -p "$ROOT/build/songpack-tool" "$ROOT/build/bbsongs-tool"
 clang++ -std=c++17 -O2 -c "$ROOT/Core/BassFollow/SolititoORT.cpp" -I "$ROOT/ThirdParty/onnxruntime/include" -I "$ROOT/Core" \
   -o "$ROOT/build/songpack-tool/SolititoORT.o"
+# Snapshot Core before each swiftc: editors/indexers touching live sources mid-compile make swiftc fail
+# with "input file was modified during the build".
 tool() {   # <main.swift> <output>
-  swiftc -O -import-objc-header "$ROOT/Core/PedalBeat-Bridging-Header.h" -I "$ROOT/Core" -I "$ROOT/ThirdParty/onnxruntime/include" \
-    "$ROOT"/Core/*.swift "$ROOT"/Core/*/*.swift "$1" "$ROOT/build/songpack-tool/SolititoORT.o" \
+  local stage="$ROOT/build/songpack-tool/src-$$"
+  rm -rf "$stage" && mkdir -p "$stage/nested"
+  cp "$ROOT/Core/"*.swift "$stage/"
+  find "$ROOT/Core" -mindepth 2 -name '*.swift' -exec cp {} "$stage/nested/" \;
+  cp "$ROOT/Core/PedalBeat-Bridging-Header.h" "$stage/"
+  swiftc -O -import-objc-header "$stage/PedalBeat-Bridging-Header.h" -I "$ROOT/Core" -I "$ROOT/ThirdParty/onnxruntime/include" \
+    "$stage"/*.swift "$stage"/nested/*.swift "$1" "$ROOT/build/songpack-tool/SolititoORT.o" \
     -L "$ROOT/ThirdParty/onnxruntime/lib" -lonnxruntime -lc++ -Xlinker -rpath -Xlinker "$ROOT/ThirdParty/onnxruntime/lib" -o "$2"
+  rm -rf "$stage"
 }
 # The section-kind model, compiled for the tools (the app's build compiles its own copy).
 xcrun coremlcompiler compile "$ROOT/Core/Resources/SectionKind.mlmodel" "$ROOT/build/" >/dev/null

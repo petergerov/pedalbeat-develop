@@ -163,7 +163,7 @@ struct MainView: View {
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .fileImporter(isPresented: $model.showImporter,
-                      allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .pedalBeatExport, .folder],
+                      allowedContentTypes: [.midi, .cakewalkProject, .pedalBeatKit, .pedalBeatSongPack, .pedalBeatSongForms, .pedalBeatExport, .folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty {
                 model.importAny(urls) { pendingURLs = $0; askImportMode = true }
@@ -337,7 +337,7 @@ struct MainView: View {
         for p in providers {
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
-                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp", "pedalbeat"].contains(url.pathExtension.lowercased())
+                if let url, ["mid", "midi", "smf", "cwp", "pbkit", "pbcp", "pbforms", "pedalbeat"].contains(url.pathExtension.lowercased())
                     || PedalViewModel.isDirectory(url) {
                     lock.lock(); urls.append(url); lock.unlock()
                 }
@@ -1164,6 +1164,8 @@ extension UTType {
     static let pedalBeatKit = UTType(exportedAs: "com.pedalbeat.kit", conformingTo: .data)
     /// PedalBeat song pack (.pbcp): songs with their bass and percussion (`ContentPack`).
     static let pedalBeatSongPack = UTType(exportedAs: "com.pedalbeat.songpack", conformingTo: .data)
+    /// Local Ultimate Guitar section names for known MIDI hashes (`SongForms`).
+    static let pedalBeatSongForms = UTType(exportedAs: "com.pedalbeat.songforms", conformingTo: .data)
 }
 
 struct KitMenu: View {

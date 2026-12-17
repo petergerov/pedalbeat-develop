@@ -97,6 +97,11 @@ Measured on the 1092 song MIDIs in `pedalbeat-data/midi-songs/midis` (local test
 shaker).
 
 Debugging: `MIDISPLIT_DEBUG=1` prints why a file wasn't split, the groove groups and phrases.
+`SPLIT_NO_PART_MERGE=1` keeps every drum/harmony variant as its own part (no variation absorb, no same-bass merge).
+
+Equal accompaniments share one playable part (same drums and bass in the loop window); the song form still lists
+every section. A local `.pbforms` file (`Tools/ug-forms/ugforms.py forms`, imported once) supplies exact Ultimate
+Guitar section names for matching MIDI hashes; otherwise markers / rules / the section-kind model name the form.
 
 ## Does anything else do this? (30.11.2026)
 

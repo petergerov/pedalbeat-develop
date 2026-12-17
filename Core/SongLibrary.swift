@@ -147,6 +147,15 @@ public final class SongLibrary: @unchecked Sendable {
 
     /// What the last `importMIDI` made of whole-song files (`MIDISongSplitter`), one line each.
     public private(set) var lastSplitSummaries: [MIDISongSplitter.Summary] = []
+    /// Local Ultimate Guitar section names for known MIDI hashes (`SongForms`); set by importing a `.pbforms` file.
+    private var songForms: SongForms.File?
+    private var songFormsURL: URL?
+
+    /// How many songs the loaded `.pbforms` file covers (0 = none).
+    public var songFormsCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return songForms?.entries.count ?? 0
+    }
 
     /// Imports MIDI files. `asOneSong` groups them as parts of one song
     /// (intro/fill/outro detected from file names); otherwise each file is a song.
@@ -187,19 +196,43 @@ public final class SongLibrary: @unchecked Sendable {
 
     /// A whole song in one file, cut into its sections; nil if it isn't one (then it imports as before).
     private func importSplit(_ file: ImportedFile, genre: String, name: String?) -> SongInfo? {
-        guard let r = MIDISongSplitter.split(file.data, name: file.name) else { return nil }
+        lock.lock(); let forms = songForms; lock.unlock()
+        let reference = forms.flatMap { SongForms.reference(in: $0, for: file.data) }
+        guard let r = MIDISongSplitter.split(file.data, name: file.name, reference: reference) else { return nil }
         let title = name ?? r.title
-        let key = SongLibrary.hashKey([file], salt: "split")
+        // The names a reference gave the form belong to the key: the same MIDI imported again after a new
+        // `.pbforms` is a cut of its own (under a key it already knows, `addImport` keeps the song it has).
+        let salt = reference.map { "split/ref/" + $0.sections.map { "\($0.startTick):\($0.name)" }.joined(separator: ",") } ?? "split"
+        let key = SongLibrary.hashKey([file], salt: salt)
         guard let info = try? addImport(name: title, genre: genre, files: r.files, layout: r.layout, key: key) else { return nil }
         // The percussion layers play with the song (linked by genre and title, see `SongIndex.linkKey`).
         for inst in r.percussion {
             _ = try? addPercussionImport(name: title, genre: inst.pack + " › " + genre, files: r.percussionFiles,
-                                         layout: r.layout, key: SongLibrary.hashKey([file], salt: "split/" + inst.pack))
+                                         layout: r.layout, key: SongLibrary.hashKey([file], salt: salt + "/" + inst.pack))
         }
         var summary = r.summary
         summary.title = title
         lastSplitSummaries.append(summary)
         return info
+    }
+
+    /// Loads a local `.pbforms` file (Ultimate Guitar section names for known MIDI hashes). Kept next to the
+    /// user library and used by later whole-song imports of the same MIDI bytes.
+    @discardableResult
+    public func importSongForms(from url: URL) throws -> Int {
+        let data = try Data(contentsOf: url)
+        let file = try SongForms.decode(data)
+        guard !file.entries.isEmpty else { throw EditError.emptySongForms }
+        lock.lock()
+        songForms = file
+        let dest = songFormsURL ?? userLibraryURL.map { $0.deletingLastPathComponent().appendingPathComponent("SongForms.pbforms") }
+        songFormsURL = dest
+        lock.unlock()
+        if let dest {
+            try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let encoded = try? SongForms.encode(file) { try? encoded.write(to: dest, options: .atomic) }
+        }
+        return file.entries.count
     }
 
     /// Imports a folder tree (see `MIDIFolderImport`): one browser group per pack/style folder.
@@ -874,11 +907,12 @@ public final class SongLibrary: @unchecked Sendable {
     }
 
     public enum EditError: LocalizedError {
-        case notFound, noParts
+        case notFound, noParts, emptySongForms
         public var errorDescription: String? {
             switch self {
             case .notFound: "This song can't be edited (it isn't an imported song)."
             case .noParts: "A song needs at least one part with a groove."
+            case .emptySongForms: "This song forms file has no songs."
             }
         }
     }
@@ -989,7 +1023,14 @@ public final class SongLibrary: @unchecked Sendable {
            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] {
             restoreImports(plist)
         }
-        lock.lock(); userLibraryURL = url; lock.unlock()
+        let formsURL = url.deletingLastPathComponent().appendingPathComponent("SongForms.pbforms")
+        lock.lock()
+        userLibraryURL = url
+        songFormsURL = formsURL
+        if let data = try? Data(contentsOf: formsURL), let file = try? SongForms.decode(data) {
+            songForms = file
+        }
+        lock.unlock()
     }
 
     private func save() {

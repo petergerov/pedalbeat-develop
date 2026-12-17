@@ -76,13 +76,15 @@ struct SongPositionView: View {
     }
 
     /// The form as the player reads it: a phrase cut where the drums change part comes in pieces of one name
-    /// ("Chorus 1", "Chorus 1"): shown as one section.
+    /// ("Chorus 1", "Chorus 1"): shown as one section. Different parts with the same Ultimate Guitar name
+    /// (Verse → Verse on another groove) stay apart.
     private func displayForm(_ form: [SongSection]) -> [SongSection] {
         var out: [SongSection] = []
         for s in form {
             // (Unnamed sections — a song cut by its drum grooves only — stay apart.)
-            if let last = out.last, !s.name.isEmpty, last.name == s.name { out[out.count - 1].chords += s.chords }
-            else { out.append(s) }
+            if let last = out.last, !s.name.isEmpty, last.name == s.name, last.part == s.part {
+                out[out.count - 1].chords += s.chords
+            } else { out.append(s) }
         }
         return out
     }
