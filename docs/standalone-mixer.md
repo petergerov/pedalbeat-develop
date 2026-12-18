@@ -29,14 +29,16 @@ the title (and in Add Input).
 | **Master** | everything | plugins, pan, mute, fader |
 
 - **Plugins**: only the loaded ones show; **+ Plugin** adds one (up to 6 per strip, any AU / AUv3 effect). Tap a
-  plugin to edit, bypass, replace or remove it. On a Mac, Apple's effects load in the app, other plugins out of
-  process. The list holds every effect and music effect (`aufx`, `aumf`) the system reports and
-  updates when plugins are installed. On iOS the app needs the Inter-App Audio entitlement
-  (`App/PedalBeat-iOS.entitlements`): without it iOS reports only Apple's audio units to a host.
+  plugin to edit, bypass, replace or remove it. **×** on the row takes it off the strip. Adding or removing a
+  plugin rewires the mixer while playback keeps running.
+  On a Mac, Apple's effects load in the app, other plugins out of process. The list holds every effect and music
+  effect (`aufx`, `aumf`) the system reports and updates when plugins are installed. On iOS the app needs the
+  Inter-App Audio entitlement (`App/PedalBeat-iOS.entitlements`): without it iOS reports only Apple's audio units
+  to a host.
 - **Sends**: **+ Send** on a source strip picks a bus (or makes a new one); each send is a row with the bus's name
-  and a bar for its level (after the fader: a muted strip sends nothing). Tap the bus name to remove the send.
-  Removing a bus removes the sends to it. A fresh mixer starts with two buses (Reverb, Delay at a dotted eighth)
-  and sends from Drums (12 %) and Percussion (20 %) to Reverb.
+  and a bar for its level (after the fader: a muted strip sends nothing). **×** or the bus name removes the send.
+  Removing a bus removes the sends to it. Adding or removing a send keeps playback running. A fresh mixer starts
+  with two buses (Reverb, Delay at a dotted eighth) and sends from Drums (12 %) and Percussion (20 %) to Reverb.
 - **Plugin area**: the rack is as high on every strip; the bar under it drags it smaller or bigger (90 pt up to
   what leaves the faders their room; double-tap: the default 196 pt). Kept across launches (`host.mixer.rackHeight`).
 - **Solo** on a source strip leaves only the soloed strips heard; buses and Master stay (solo safe).
@@ -83,7 +85,8 @@ Interface ► splitter ► inputs ──────┴► sum ► plugins ► p
   Master; it also converts an interface's sample rate), the inserts, `input` (pan) and `output` (fader). A source
   strip's `output` fans out to Master and to each bus it sends to; each send is that connection's volume
   (`destination(forMixer:bus:)`), so faders, send levels, pans and mutes change without rebuilding the graph (adding
-  or removing a send, a bus or an input rebuilds it).
+  or removing a send, a bus, a plugin or an input rewires the connections while the engine keeps running, so the
+  song does not drop out).
 - **Inputs**: AVAudioEngine's input node gives all the interface's channels at once, and a channel map applies to
   every connection, so it can't feed strips on different channels. `HostInputSplitter` (an AUAudioUnit registered in
   the app's process, like `PedalBeatHostUnit`) takes all channels and gives one stereo output per input strip (a

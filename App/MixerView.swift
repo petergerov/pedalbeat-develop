@@ -341,7 +341,7 @@ private struct StripView: View {
     }
 }
 
-/// A send: its bus (a menu to remove it), its level as a bar.
+/// A send: its bus, a button to take it off the strip, its level as a bar.
 private struct SendRow: View {
     @ObservedObject var host: HostModel
     let source: String
@@ -350,7 +350,7 @@ private struct SendRow: View {
     var body: some View {
         let bus = host.mixer.channel(send.bus)
         VStack(spacing: 3) {
-            HStack {
+            HStack(spacing: 4) {
                 Menu {
                     Button(role: .destructive) { host.removeSend(from: source, to: send.bus) } label: {
                         Label("Remove Send", systemImage: "minus.circle")
@@ -362,6 +362,18 @@ private struct SendRow: View {
                 .buttonStyle(.plain)
                 Spacer(minLength: 2)
                 Text("\(Int((send.level * 100).rounded()))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Button {
+                    host.removeSend(from: source, to: send.bus)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove this send")
+                .accessibilityLabel("Remove send to \(bus?.name ?? "bus")")
             }
             MiniSlider(value: Binding(get: { send.level }, set: { host.setSend(from: source, to: send.bus, level: $0) }),
                        range: 0...1, defaultValue: 0.25,
@@ -404,7 +416,7 @@ private struct SplitMenu: View {
     }
 }
 
-/// A loaded plugin: a green dot when on; its menu edits, bypasses, replaces or removes it.
+/// A loaded plugin: a green dot when on; its menu edits, bypasses, replaces or removes it; × takes it off the strip.
 private struct PluginRow: View {
     let slot: InsertSlot
     var onEdit: () -> Void
@@ -413,24 +425,37 @@ private struct PluginRow: View {
     var onRemove: () -> Void
 
     var body: some View {
-        Menu {
-            Button(action: onEdit) { Label("Edit…", systemImage: "slider.horizontal.3") }.disabled(!slot.loaded)
-            Button(action: onBypass) { Label(slot.bypassed ? "Switch On" : "Bypass", systemImage: "power") }
-            Button(action: onReplace) { Label("Replace…", systemImage: "arrow.left.arrow.right") }
-            Divider()
-            Button(role: .destructive, action: onRemove) { Label("Remove", systemImage: "trash") }
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(slot.bypassed ? Color.secondary.opacity(0.6) : Color.green).frame(width: 6, height: 6)
-                Text(slot.name).font(.caption).lineLimit(1).foregroundStyle(slot.bypassed ? .secondary : .primary)
-                Spacer(minLength: 0)
+        HStack(spacing: 2) {
+            Menu {
+                Button(action: onEdit) { Label("Edit…", systemImage: "slider.horizontal.3") }.disabled(!slot.loaded)
+                Button(action: onBypass) { Label(slot.bypassed ? "Switch On" : "Bypass", systemImage: "power") }
+                Button(action: onReplace) { Label("Replace…", systemImage: "arrow.left.arrow.right") }
+                Divider()
+                Button(role: .destructive, action: onRemove) { Label("Remove", systemImage: "trash") }
+            } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(slot.bypassed ? Color.secondary.opacity(0.6) : Color.green).frame(width: 6, height: 6)
+                    Text(slot.name).font(.caption).lineLimit(1).foregroundStyle(slot.bypassed ? .secondary : .primary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 8).frame(height: 26)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8).frame(height: 26)
-            .background(MixerStyle.field, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .background(Color.white.opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 5)
+            .help("Remove this plugin")
+            .accessibilityLabel("Remove \(slot.name)")
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
+        .background(MixerStyle.field, in: RoundedRectangle(cornerRadius: 7))
         .help(slot.manufacturer.isEmpty ? slot.name : "\(slot.name) · \(slot.manufacturer)")
     }
 }
@@ -589,9 +614,9 @@ private struct MixerHelp: View {
             item("Split", "Split above Drums gives the kick or the snare a strip of its own (its own plugins, e.g. a compressor), above Percussion the shaker, tambourine, clap or maracas. The rest stays in the group's strip. Untick to put it back.")
             item("Inputs", "Add › Input makes a strip for an interface channel: your guitar, vocals, another instrument. Pick the interface under Audio…. Its name menu renames it, changes its channel or removes it.")
             item("Buses", "Add › Bus makes a send bus: a reverb (Apple's), a delay (Apple's, its time following the song's tempo) or an empty one for your own plugins. As many as you like.")
-            item("Sends", "On a strip, + Send sends it to a bus; drag the bar for how much. The send comes after the fader. Tap the bus name to remove the send.")
+            item("Sends", "On a strip, + Send sends it to a bus; drag the bar for how much. The send comes after the fader. × or the bus name removes the send.")
             item("Plugin area", "Drag the small bar under the plugins and sends up or down to make that area smaller or bigger on all strips (the faders get the rest). Double-tap it for the default height.")
-            item("Plugins", "+ Plugin loads any AU / AUv3 effect into the strip; tap a plugin to edit, bypass, replace or remove it.")
+            item("Plugins", "+ Plugin loads any AU / AUv3 effect into the strip; tap a plugin to edit, bypass, replace or remove it. × takes it off the strip.")
             item("Fader and pan", "Drag; double-tap for 0 dB or the middle. M mutes a strip, S solos it (buses and Master stay heard).")
             item("Only here", "This mixer is the PedalBeat app's. In a DAW, AUM or Loopy Pro, PedalBeat's outputs go to the host's mixer.")
         }

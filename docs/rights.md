@@ -11,6 +11,8 @@ Status: 30.11.2026. This is a technical inventory with a risk assessment, **not 
 | Factory grooves and the 174 factory songs | the app (code: `Core/FactoryLibrary.swift`) | written for PedalBeat | own | **OK** |
 | Synthesized kits | the app (code) | own | own | **OK** |
 | Kits Jazz Sticks, Brushes, Big Room, Cajón, Cajón 2, Cajón 3, Bobobo, Body (5 kits) | Kits installer | Karoryfer / Versilian (sfzinstruments) | CC0 1.0 | **OK** |
+| Session Brushes, Session Rock | `pedalbeat-data/kits` (new; existing kits unchanged) | Unruly Drums, Virtuosity, FreePats | CC0 1.0 | **OK** |
+| Session Standard, Session World, Session World Plus | `pedalbeat-data/kits` | SM Drums (public domain) + CC0 percussion | Public Domain / CC0 | **OK** |
 | Cajón Flamenco, World Percussion, Layer FreePats | Kits installer; Layer FreePats in the plug-in | FreePats World and Rare Percussion | CC0 1.0 | **OK** |
 | Bass kits Cello Section, Cello Pizzicato, Contrabass Arco, Contrabass Pizzicato (16.12.2026; also the pads' Celli and Contrabass) | downloaded on demand like the other bass kits; Content/BassKits | Versilian Studios, VSCO 2 Community Edition (github.com/sgossner/VSCO-2-CE) | CC0 1.0 | **OK** |
 | Pads' synthesized sounds (Shimmer, Glass, Cloud, Warm, Dark Drone, Strings) | the app (code: `Core/Pad/PadSynth.swift`) | own | own | **OK** |
@@ -86,8 +88,9 @@ page whose `song_collection` maps songs to default-library beats. The 114 beat s
 ## OK to ship
 
 - **Own content**: the factory grooves, the songs built from them, the synthesized kits, the app's code and UI.
-- **CC0 sample libraries** (Virtuosity Drums, Swirly Drums, Big Rusty Drums, Gogodze Phu Vol I, Body Percussion,
+- **CC0 sample libraries** (Virtuosity Drums, Swirly Drums, Big Rusty Drums, Unruly Drums, Gogodze Phu Vol I, Body Percussion,
   FreePats World and Rare Percussion): no conditions. The credits in each kit stay as a courtesy.
+- **Public Domain (SM Drums → Session Standard, Session World, Session World Plus)**: free to use and redistribute. Credits stay in the kit.
 - **CC BY 4.0 (Naked Drums → Studio Acoustic)**: allowed, also commercially, with attribution, a link to the
   license, and a note that it was changed. All three are in the kit's credits, in Manage Kits and in the README.
 - **Models and libraries under Apache 2.0 / MIT** (Basic Pitch, Solitito, ONNX Runtime): allowed, also

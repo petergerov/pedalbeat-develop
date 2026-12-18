@@ -1,12 +1,13 @@
 # Kit Editor: your own kits
 
-Status: 04.12.2026. Kit menu › **Edit Kit…** (or **Edit Kit…** in Mix Song) opens the playing sampled drum kit in
+Status: 18.12.2026. Kit menu › **Edit Kit…** (or **Edit Kit…** in Mix Song) opens the playing sampled drum kit in
 the editor, in PedalBeat's window like Mix Song (**Back** leaves without saving; the kit from before plays again).
 
 ## What it does
 
 - A strip per instrument (kick … maracas): **Play**, **Sound**, **Tune** (±12 semitones), **Pan**, **Level** (fader,
-  up to +12 dB; a kit's own level may be above 0 dB).
+  up to +12 dB; a kit's own level may be above 0 dB) and a level meter beside the fader (slow rise and fall,
+  −48…0 dB) while the song or **Play** sounds.
 - **M** / **S** (Mute / Solo): to listen while editing, also with the song running; not saved (muted or not
   soloed instruments play at level 0 in the preview, not off, else the synthesized fallback would sound).
 - **Sound**: *This kit*; *From Another Kit* › kit › instrument (the same instrument first; all its velocity layers

@@ -86,6 +86,9 @@ final class HostModel: ObservableObject {
         return noErr
     }
     private var insertUnits: [String: AVAudioUnit] = [:]
+    /// Plugins and strip nodes taken out of the mixer; detached after the graph is rewired so playback keeps running.
+    private var retiredUnits: [AVAudioUnit] = []
+    private var retiredStripNodes: [StripNodes] = []
     /// Each strip's nodes (`StripNodes`), by strip id.
     private var stripNodes: [String: StripNodes] = [:]
     /// The interface's channels onto the input strips and the Side Chain (`HostInputSplitter`).
@@ -281,6 +284,7 @@ final class HostModel: ObservableObject {
         }
         for (_, n) in stripNodes { for node in n.all { engine.disconnectNodeInput(node); engine.disconnectNodeOutput(node) } }
         for (_, u) in insertUnits { engine.disconnectNodeOutput(u) }
+        detachRetired()
         inputConnected = false
         if midiPort != 0 { MIDIPortDispose(midiPort); midiPort = 0 }
         if midiClient != 0 { MIDIClientDispose(midiClient); midiClient = 0 }
@@ -324,10 +328,9 @@ final class HostModel: ObservableObject {
         guard let index = inserts.firstIndex(where: { $0.id == slot }) else { return }
         pluginError = nil
         if editor?.id == slot { editor = nil }
-        // Tear down previous unit in this slot.
+        // Keep the old unit attached until the graph is rewired, so the engine need not stop.
         if let old = insertUnits[slot] {
-            engine.disconnectNodeOutput(old)
-            engine.detach(old)
+            retiredUnits.append(old)
             insertUnits[slot] = nil
         }
         inserts[index].component = component
@@ -474,14 +477,15 @@ final class HostModel: ObservableObject {
     private func syncSlots() {
         let ids = Set(mixer.channels.map(\.id))
         for slot in inserts where !ids.contains(slot.channel) {
-            if let u = insertUnits[slot.id] { engine.disconnectNodeOutput(u); engine.detach(u); insertUnits[slot.id] = nil }
+            if let u = insertUnits[slot.id] { retiredUnits.append(u); insertUnits[slot.id] = nil }
         }
         inserts.removeAll { !ids.contains($0.channel) }
         for c in mixer.channels where !inserts.contains(where: { $0.channel == c.id }) {
             inserts += (0..<MixerChannel.slots).map { InsertSlot(channel: c.id, position: $0) }
         }
         for (id, n) in stripNodes where !ids.contains(id) {
-            for node in n.all { engine.disconnectNodeInput(node); engine.disconnectNodeOutput(node); engine.detach(node) }
+            if metersOn { n.output.removeTap(onBus: 0) }
+            retiredStripNodes.append(n)
             stripNodes[id] = nil
         }
         for c in mixer.channels where stripNodes[c.id] == nil {
@@ -754,8 +758,9 @@ final class HostModel: ObservableObject {
     /// Side Chain.
     private func rebuildGraph() {
         guard let unit else { return }
+        // Rewire while the engine keeps running. `stop()` releases the hardware and the song drops out.
         let wasRunning = engine.isRunning
-        if wasRunning { engine.stop() }
+        ignoreConfigChangesUntil = Date().addingTimeInterval(0.6)
         let meter = metering, strips = metersOn
         stopInputMeter()
         if strips { removeMeters() }
@@ -765,7 +770,14 @@ final class HostModel: ObservableObject {
             for node in n.all { engine.disconnectNodeInput(node); engine.disconnectNodeOutput(node) }
             n.sendBuses = [:]
         }
-        for (_, u) in insertUnits { engine.disconnectNodeOutput(u) }
+        for (_, u) in insertUnits {
+            engine.disconnectNodeInput(u)
+            engine.disconnectNodeOutput(u)
+        }
+        for u in retiredUnits {
+            engine.disconnectNodeInput(u)
+            engine.disconnectNodeOutput(u)
+        }
         if let splitter { engine.disconnectNodeInput(splitter); engine.disconnectNodeOutput(splitter) }
         engine.disconnectNodeOutput(inputMixer)
         engine.disconnectNodeOutput(silence)
@@ -775,7 +787,10 @@ final class HostModel: ObservableObject {
         let format = engine.outputNode.inputFormat(forBus: 0)
         guard let stereo = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate > 0 ? format.sampleRate : 48000,
                                          channels: 2),
-              let master = stripNodes[MixerChannel.masterID] else { return }
+              let master = stripNodes[MixerChannel.masterID] else {
+            detachRetired()
+            return
+        }
 
         /// `n.sum` through the strip's inserts into `n.input`, then `n.input` into `n.output`.
         func chain(_ id: String, _ n: StripNodes) {
@@ -822,14 +837,33 @@ final class HostModel: ObservableObject {
         applyMixer()
         if meter { startInputMeter() }
         if strips { installMeters() }
+        detachRetired()
 
-        if wasRunning {
+        if wasRunning, !engine.isRunning {
             do { try engine.start() }
             catch {
                 pluginError = error.localizedDescription
                 Self.log.error("Engine didn't restart after rebuilding the mixer: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// Detach plugins and strips that left the mixer, after the running graph no longer uses them.
+    private func detachRetired() {
+        for u in retiredUnits {
+            engine.disconnectNodeInput(u)
+            engine.disconnectNodeOutput(u)
+            engine.detach(u)
+        }
+        retiredUnits.removeAll()
+        for n in retiredStripNodes {
+            for node in n.all {
+                engine.disconnectNodeInput(node)
+                engine.disconnectNodeOutput(node)
+                engine.detach(node)
+            }
+        }
+        retiredStripNodes.removeAll()
     }
 
     // MARK: Audio interfaces and the Side Chain (standalone host only)

@@ -186,6 +186,8 @@ struct KitRecipe {
     /// Bass kits: each zone's loudest layer brought to its articulation's median level (a library that has some
     /// notes only played softly; at most +12 / −6 dB).
     var evenZones = false
+    /// Session kits only: studio EQ, punch and a short room. Nil leaves the library mix as rendered.
+    var finish: KitFinish? = nil
     var drums: [DrumRecipe]
 }
 
@@ -332,6 +334,12 @@ func build(_ k: KitRecipe, sources: URL, outRate: Double) throws -> Built {
                     let shaped = g * g
                     L[L.count - 1 - i] *= shaped; R[R.count - 1 - i] *= shaped
                 }
+                }
+                if let style = k.finish {
+                    KitFinish.apply(&L, &R, rate: outRate, drum: dr.drum, style: style)
+                    peak = 0
+                    for i in 0..<L.count { peak = max(peak, abs(L[i]), abs(R[i])) }
+                    guard peak > 1e-5 else { continue }
                 }
                 // Store normalized to full scale; the gain restores the level.
                 let start = audio.count / 2

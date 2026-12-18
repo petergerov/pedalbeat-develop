@@ -151,17 +151,23 @@ struct KitEditorView: View {
     @State private var confirmDiscard = false
     /// The faders take the height there is.
     @State private var faderHeight: CGFloat = 170
+    /// Displayed meter levels: slow attack and release, so the bars move like analog meters.
+    @State private var meters = KitMeterSmoother()
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(Drum.allCases, id: \.rawValue) { drum in
-                        KitVoiceStrip(drum: drum, editor: editor, faderHeight: faderHeight) { pickingFor = drum }
+            TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+                let levels = meters.sample(now: timeline.date, engine: model.engine)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(Drum.allCases, id: \.rawValue) { drum in
+                            KitVoiceStrip(drum: drum, editor: editor, faderHeight: faderHeight,
+                                          level: levels[drum.rawValue]) { pickingFor = drum }
+                        }
                     }
+                    .padding(12)
                 }
-                .padding(12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -255,11 +261,43 @@ struct KitEditorView: View {
     }
 }
 
+/// Kit-editor meters: slow rise (~180 ms) and fall (~550 ms), height on a −48…0 dB scale.
+private final class KitMeterSmoother {
+    private var linear = Array(repeating: Float(0), count: Drum.count)
+    private var shown = Array(repeating: 0.0, count: Drum.count)
+    private var last: Date?
+
+    func sample(now: Date, engine: DrumEngine) -> [Double] {
+        // TimelineView can ask twice for the same tick: keep that sample.
+        if last == now { return shown }
+        let dt = Float(min(max(last.map { now.timeIntervalSince($0) } ?? 1.0 / 30.0, 1.0 / 120.0), 0.1))
+        last = now
+        let rise = 1 - exp(-dt / 0.18)
+        let fall = 1 - exp(-dt / 0.55)
+        for drum in Drum.allCases {
+            let i = drum.rawValue
+            let target = engine.channelLevel(drum)
+            let a = target > linear[i] ? rise : fall
+            linear[i] += (target - linear[i]) * a
+            if linear[i] < 0.002 { linear[i] = 0 }
+            shown[i] = height(linear[i])
+        }
+        return shown
+    }
+
+    private func height(_ peak: Float) -> Double {
+        guard peak > 0.0005 else { return 0 }
+        let db = 20 * log10(Double(peak))
+        return min(max((db + 48) / 48, 0), 1)
+    }
+}
+
 /// One instrument: where it comes from, level, pan, tuning, and a button to hear it.
 private struct KitVoiceStrip: View {
     let drum: Drum
     @ObservedObject var editor: KitEditor
     var faderHeight: CGFloat
+    var level: Double
     var pickFile: () -> Void
 
     private var voice: KitDraft.Voice { editor.draft.voice(drum) }
@@ -323,16 +361,21 @@ private struct KitVoiceStrip: View {
                     .accessibilityValue(panText)
             }
             // Up to +12 dB: a kit's own level may be above 0 dB (Studio Acoustic's hi-hat pedal +10 dB).
-            VerticalFader(value: Binding(get: { Double(voice.volume) }, set: { v in set { $0.volume = Float(v) } }),
-                          range: 0...4, height: faderHeight, accessibilityName: "\(drum.displayName) level",
-                          accessibilityText: levelText)
-                .frame(width: 36, height: faderHeight)
+            HStack(alignment: .bottom, spacing: 6) {
+                ChannelLevelMeter(level: level, height: faderHeight)
+                    .frame(width: 10, height: faderHeight)
+                    .accessibilityLabel("\(drum.displayName) level meter")
+                VerticalFader(value: Binding(get: { Double(voice.volume) }, set: { v in set { $0.volume = Float(v) } }),
+                              range: 0...4, height: faderHeight, accessibilityName: "\(drum.displayName) level",
+                              accessibilityText: levelText)
+                    .frame(width: 36, height: faderHeight)
+            }
             Text(levelText).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
         }
         .disabled(editor.saving)
         .opacity(isOff ? 0.5 : (editor.isAudible(drum) ? 1 : 0.6))
         .padding(8)
-        .frame(width: 118)
+        .frame(width: 128)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.panelHi.opacity(0.55)))
     }
 
@@ -416,7 +459,7 @@ extension CardHelp {
         ("Your own kit", "Start from a kit, change its instruments, then **Save as New Kit…**: it appears in the Kit menu under the name you give it. The kit you started from stays as it is."),
         ("Save", "A kit you made here: **Save** writes the changes over it (⌘S on a Mac); **Save as New Kit…** makes a copy. Kits that came with PedalBeat, were downloaded or imported only have Save as New Kit."),
         ("Sound", "Per instrument: **This kit**, an instrument **from another kit** (all its velocity layers and variations), an **own sample** (WAV, AIFF, MP3 …; one sound for every velocity, up to 8 s) or **Off**."),
-        ("Tune, Pan, Level", "Tune in semitones (±12), pan, and the level (the fader). **Play** hears the instrument; every change plays at once."),
+        ("Tune, Pan, Level", "Tune in semitones (±12), pan, and the level (the fader). The bar beside the fader is that instrument's level while it plays, rising and falling slowly. **Play** hears the instrument; every change plays at once."),
         ("Mute, Solo", "To listen while editing: **M** silences an instrument, **S** plays only the soloed ones (with the song running too). Not saved: the new kit has every instrument at its level."),
         ("Back", "Leaves without saving (it asks first when something changed): the kit you had plays again."),
         ("Credits", "A kit made from others keeps their authors and licenses (Manage Kits shows them)."),

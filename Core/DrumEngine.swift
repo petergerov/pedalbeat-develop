@@ -379,15 +379,19 @@ public final class DrumEngine: @unchecked Sendable {
         busL = nil; busR = nil
     }
 
-    /// Call before rendering starts (not on the audio thread).
+    /// Call before rendering starts (not on the audio thread). A later prepare (the mixer rewiring
+    /// PedalBeat, a sample-rate change) keeps a playing song going.
     public func prepare(sampleRate: Double, maxFrames: Int) {
+        // Same rate (the mixer rewiring PedalBeat): keep ringing voices. `setSampleRate` resets them.
+        let rateChanged = self.sampleRate != sampleRate
         self.sampleRate = sampleRate
-        synth.setSampleRate(sampleRate)
-        bass.setSampleRate(sampleRate)
-        pad.setSampleRate(sampleRate)
-        bassFollow.setSampleRate(sampleRate)
+        if rateChanged {
+            synth.setSampleRate(sampleRate)
+            bass.setSampleRate(sampleRate)
+            pad.setSampleRate(sampleRate)
+            bassFollow.setSampleRate(sampleRate)
+        }
         sequencer.sampleRate = sampleRate
-        sequencer.stop()
         if maxFrames > self.maxFrames {
             freeBuses()
             scratchL.deallocate(); scratchR.deallocate()

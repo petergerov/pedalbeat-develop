@@ -7,8 +7,8 @@
     python3 -I Tools/kit-license.py catalog <kit.pbkit>...   writes the download catalog (JSON) to stdout:
         the free drum and bass kits with size and SHA-256, for the app's Download sections (publish-kits.sh)
 
-Free to ship: CC0 1.0 and CC BY 4.0 (with the attribution that is in each kit). Everything else
-(e.g. "Proprietary — for personal use", "WP proprietary + …") is not. See docs/rights.md.
+Free to ship: CC0 1.0, CC BY 4.0 (with the attribution that is in each kit) and Public Domain.
+Everything else (e.g. "Proprietary — for personal use", "WP proprietary + …") is not. See docs/rights.md.
 """
 import hashlib
 import json
@@ -16,7 +16,7 @@ import os
 import struct
 import sys
 
-FREE_LICENSES = {"CC0-1.0", "CC-BY-4.0"}
+FREE_LICENSES = {"CC0-1.0", "CC-BY-4.0", "Public Domain"}
 
 
 def manifest(path):

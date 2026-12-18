@@ -10,6 +10,8 @@ enum Recipes {
         // Sampled bass kits (the Bass sound menu; built into the plug-in).
         uprightBass, jazzBass, electricBass, acousticBass, celloSection, celloPizzicato,
         contrabassArco, contrabassPizzicato,
+        // Session kits: denser, produced kits of their own. The kits above stay as they are.
+        sessionStandard, sessionBrushes, sessionRock, sessionWorld, sessionWorldPlus,
     ]
 
     // Versilian VSCO 2 CE, the solo contrabass (CC0): the samples' own notes from the low E (28) to B2 (59).
@@ -587,6 +589,192 @@ enum Recipes {
             D(.shaker, 54, layers: 1, rr: 8, sec: 0.5, db: 0),
             D(.tambourine, 57, layers: 1, rr: 8, sec: 0.75, db: 0),
             D(.maracas, 67, layers: 1, rr: 8, sec: 0.5, db: 0),
+        ])
+
+    // MARK: Session kits — new kits, existing recipes above are unchanged.
+    // SM Drums (public domain) is the deeply sampled collector kit; Unruly (CC0) has punch and brush articulations;
+    // Virtuosity (CC0) supplies the hand percussion the acoustic libraries lack.
+
+    static let virtuosity = "../virtuosity_drums/Programs/02-full-kit.sfz"
+    static let freepats = "../world-percussion/WorldPercussion 20200905.sfz"
+    static let gogodze = "../karoryfer.gogodze-phu-vol-i/Programs/Cajon.sfz"
+    static let smDrums = "../SMDrums/Programs/SM_Drums_kit.sfz"
+
+    /// Produced acoustic kit: SM Drums' dense velocity map, long cymbals, studio finish.
+    static let sessionStandard = KitRecipe(
+        id: "pedalbeat.session-standard", name: "Session Standard", category: "acoustic",
+        author: "Scott McLean, Tod Stillwell & Suleiman Ali (SM Drums); Virtuosity / FreePats percussion",
+        license: "Public Domain", source: "https://sfzinstruments.github.io/drums/sm_drums/",
+        notes: "Session Standard: a deeply sampled collector kit (SM Drums, public domain) with a fuller snare, "
+            + "a held kick and snare body, a warmer 17\" ride, controlled toms, and a Virtuosity pedal hat. "
+            + "Virtuosity / FreePats clap, cowbell, shaker, tambourine and maracas. Studio finish by PedalBeat. "
+            + "Percussion samples remain CC0.",
+        dir: "SMDrums", program: "Programs/SM_Drums_kit.sfz", outRate: 44100,
+        fallbackSynthKit: 0, suggestFor: [0],
+        targetPeak: 0.94,
+        finish: .standard,
+        drums: [
+            D(.kick, 36, layers: 8, rr: 4, sec: 0.95, db: 1),
+            D(.snare, 38, layers: 8, rr: 2, sec: 1.2, db: 3),    // hybrid snare, body that holds
+            D(.rim, 37, layers: 6, rr: 4, sec: 0.7, db: 3),
+            D(.clap, 59, layers: 1, rr: 6, sec: 0.8, db: 3, program: freepats),
+            D(.hatClosed, 42, layers: 8, rr: 4, sec: 0.7, db: -6),
+            D(.hatPedal, 44, layers: 3, rr: 4, sec: 0.55, db: 9, program: virtuosity),
+            D(.hatOpen, 46, layers: 6, rr: 3, sec: 2.05, db: -9.7, cc: [43: 30]),
+            D(.ride, 60, layers: 6, rr: 3, sec: 8.6, db: -14),   // 17" ride, warmer than the 20"
+            D(.rideBell, 61, layers: 5, rr: 3, sec: 6.8, db: -14.5),
+            D(.crash, 57, layers: 6, rr: 3, sec: 8.4, db: -12),  // 17" crash
+            D(.tomHigh, 48, layers: 6, rr: 3, sec: 1.5, db: 0, cc: [57: 22]),
+            D(.tomMid, 45, layers: 6, rr: 3, sec: 0.9, db: 0, cc: [53: 88]),
+            D(.tomLow, 43, layers: 6, rr: 3, sec: 1.0, db: 0, cc: [51: 80]),
+            D(.cowbell, 56, layers: 3, rr: 5, sec: 0.9, db: 0, program: virtuosity),
+            D(.shaker, 82, layers: 1, rr: 6, sec: 0.6, db: 9, program: virtuosity),
+            D(.tambourine, 54, layers: 1, rr: 6, sec: 0.9, db: 12, program: virtuosity),
+            D(.maracas, 67, layers: 1, rr: 6, sec: 0.55, db: -2, program: freepats),
+        ])
+
+    /// Brush kit from Unruly: brush snare, hats and cymbals, plus continuous stirs.
+    static let sessionBrushes = KitRecipe(
+        id: "pedalbeat.session-brushes", name: "Session Brushes", category: "brushes",
+        author: "Karoryfer Samples (Unruly Drums); Virtuosity / FreePats percussion",
+        license: "CC0-1.0", source: "https://github.com/sfzinstruments/karoryfer.unruly-drums",
+        notes: "Session Brushes: Unruly's brush kit, soft and open — brush snare, hats, ride and crash — "
+            + "with continuous 14\" stirs and Virtuosity / FreePats hand percussion. Studio finish by PedalBeat.",
+        dir: "karoryfer.unruly-drums", program: "Programs/02-kit-brushes.sfz", outRate: 44100,
+        // Soft brush voice: overheads carry the bristles, kick stays round, cymbals stay dark.
+        cc: [71: 90, 72: 40, 76: 4, 78: 28,
+             30: 96, 31: 62, 32: 70, 36: 16,
+             40: 68, 41: 56, 42: 110, 46: 10,
+             50: 94, 51: 58, 52: 68, 56: 16,
+             80: 70, 81: 112, 85: 66, 86: 114, 90: 60, 91: 116, 98: 28],
+        fallbackSynthKit: 4, suggestFor: [4],
+        targetPeak: 0.92,
+        finish: .brushes,
+        drums: [
+            D(.kick, 36, layers: 8, rr: 4, sec: 1.45, db: 1),
+            D(.snare, 38, layers: 6, rr: 4, sec: 1.05, db: 6),
+            D(.rim, 37, layers: 6, rr: 4, sec: 0.7, db: 8),
+            D(.clap, 59, layers: 1, rr: 6, sec: 0.8, db: -8, program: freepats),
+            D(.hatClosed, 42, layers: 6, rr: 4, sec: 0.7, db: 11),
+            D(.hatPedal, 44, layers: 6, rr: 4, sec: 0.65, db: 2),
+            D(.hatOpen, 46, layers: 5, rr: 3, sec: 1.9, db: 11, cc: [4: 127]),
+            D(.ride, 51, layers: 5, rr: 3, sec: 6.4, db: 14),
+            D(.rideBell, 53, layers: 5, rr: 3, sec: 5.4, db: 13),
+            D(.crash, 49, layers: 5, rr: 3, sec: 6.2, db: 20),
+            D(.tomHigh, 47, layers: 6, rr: 3, sec: 1.8, db: -9),
+            D(.tomMid, 45, layers: 6, rr: 3, sec: 1.9, db: -8),
+            D(.tomLow, 41, layers: 6, rr: 3, sec: 2.1, db: -8),
+            D(.cowbell, 56, layers: 3, rr: 5, sec: 0.9, db: -9, program: virtuosity),
+            D(.shaker, 82, layers: 1, rr: 6, sec: 0.6, db: 1, program: virtuosity),
+            D(.tambourine, 54, layers: 1, rr: 6, sec: 0.9, db: 5, program: virtuosity),
+            D(.maracas, 67, layers: 1, rr: 6, sec: 0.55, db: -8, program: freepats),
+            Sweep([SweepLayer(note: 29, hiVelocity: 72),
+                   SweepLayer(note: 30, hiVelocity: 104),
+                   SweepLayer(note: 31, hiVelocity: 127)],
+                  rr: 4, sec: 8, db: 9),
+        ])
+
+    /// Rock kit: Unruly with kick punch / snare snap up, tighter hats, longer crashes.
+    static let sessionRock = KitRecipe(
+        id: "pedalbeat.session-rock", name: "Session Rock", category: "acoustic",
+        author: "Karoryfer Samples (Unruly Drums); Virtuosity / FreePats percussion",
+        license: "CC0-1.0", source: "https://github.com/sfzinstruments/karoryfer.unruly-drums",
+        notes: "Session Rock: Unruly's stick kit mixed close and dry — kick beater, snare body, tight hats and "
+            + "a short open hat — with punch and snap turned up. Virtuosity / FreePats hand percussion. Studio finish by PedalBeat.",
+        dir: "karoryfer.unruly-drums", program: "Programs/01-kit-sticks.sfz", outRate: 44100,
+        // Close and dry: kick in for the beater, snare close mics over the overheads, shorter shells, tighter hats.
+        cc: [78: 110, 79: 48, 71: 72, 72: 18, 76: 42,
+             40: 112, 41: 104, 42: 52, 46: 36, 47: 100, 48: 86,
+             30: 108, 31: 96, 32: 48, 36: 28,
+             50: 110, 51: 100, 52: 50, 56: 24,
+             80: 118, 81: 42, 85: 112, 86: 64, 90: 118, 91: 58, 98: 48],
+        fallbackSynthKit: 0, suggestFor: [0],
+        targetPeak: 0.95,
+        finish: .rock,
+        drums: [
+            D(.kick, 36, layers: 8, rr: 4, sec: 1.05, db: 2),
+            D(.snare, 38, layers: 8, rr: 4, sec: 1.05, db: 0.5),
+            D(.rim, 37, layers: 6, rr: 4, sec: 0.7, db: 16),
+            D(.clap, 59, layers: 1, rr: 6, sec: 0.8, db: -1, program: freepats),
+            D(.hatClosed, 42, layers: 6, rr: 4, sec: 0.55, db: -1.5),
+            D(.hatPedal, 44, layers: 6, rr: 4, sec: 0.55, db: -3.5),
+            D(.hatOpen, 46, layers: 6, rr: 3, sec: 2.15, db: -3),
+            D(.ride, 51, layers: 6, rr: 3, sec: 8.4, db: -7),
+            D(.rideBell, 53, layers: 5, rr: 3, sec: 6.4, db: -5),
+            D(.crash, 49, layers: 5, rr: 3, sec: 7.4, db: -1),
+            D(.tomHigh, 47, layers: 6, rr: 3, sec: 1.7, db: -3),
+            D(.tomMid, 45, layers: 6, rr: 3, sec: 1.8),
+            D(.tomLow, 41, layers: 6, rr: 3, sec: 1.8),
+            D(.cowbell, 60, layers: 6, rr: 4, sec: 0.7, db: 0),
+            D(.shaker, 82, layers: 1, rr: 6, sec: 0.6, db: 6, program: virtuosity),
+            D(.tambourine, 54, layers: 1, rr: 6, sec: 0.9, db: 10, program: virtuosity),
+            D(.maracas, 67, layers: 1, rr: 6, sec: 0.55, db: -4, program: freepats),
+        ])
+
+    /// World kit in the produced hand-percussion layout: round kick, airy slap, short hats, low drums.
+    static let sessionWorld = KitRecipe(
+        id: "pedalbeat.session-world", name: "Session World", category: "percussion",
+        author: "SM Drums; Karoryfer Samples (Gogodze Phu); Versilian / Karoryfer (Virtuosity); FreePats",
+        license: "Public Domain", source: "https://sfzinstruments.github.io/drums/sm_drums/",
+        notes: "Session World: SM kick, short closed hat, low toms, ride and a dark crash, Gogodze cajón slap and rim, "
+            + "soft Virtuosity shaker, FreePats clap and a quieter maracas, Virtuosity cowbell and tambourine. "
+            + "Mapped like a produced world kit so GM grooves land on kick, slap, closed hat and low drums. "
+            + "Percussion samples remain CC0. Studio finish by PedalBeat.",
+        dir: "karoryfer.gogodze-phu-vol-i", program: "Programs/Cajon.sfz", outRate: 44100,
+        cc: [7: 110, 70: 78, 71: 112, 72: 68],
+        fallbackSynthKit: 0, suggestFor: [],
+        targetPeak: 0.93,
+        finish: .world,
+        drums: [
+            D(.kick, 36, layers: 8, rr: 4, sec: 0.85, db: 0, program: smDrums),
+            D(.snare, 52, layers: 4, rr: 5, sec: 0.55, db: 9.2),
+            D(.rim, 50, layers: 4, rr: 5, sec: 0.5, db: 1, cc: [70: 84, 71: 108, 72: 66]),
+            D(.clap, 59, layers: 1, rr: 6, sec: 0.55, db: -2, program: freepats),
+            D(.hatClosed, 42, layers: 6, rr: 4, sec: 0.38, db: -4.2, program: smDrums),
+            D(.hatPedal, 70, layers: 1, rr: 6, sec: 0.18, db: 7, program: virtuosity),
+            D(.hatOpen, 70, layers: 1, rr: 6, sec: 0.46, db: 10, program: virtuosity),
+            D(.ride, 60, layers: 4, rr: 4, sec: 0.42, db: -5, program: smDrums),
+            D(.rideBell, 61, layers: 4, rr: 3, sec: 0.48, db: -7.2, program: smDrums),
+            D(.crash, 57, layers: 4, rr: 4, sec: 5.6, db: -18.5, cc: [32: 46], program: smDrums),
+            D(.tomHigh, 48, layers: 5, rr: 4, sec: 0.7, db: -9, program: smDrums),
+            D(.tomMid, 45, layers: 5, rr: 4, sec: 0.75, db: -10.2, program: smDrums),
+            D(.tomLow, 43, layers: 5, rr: 4, sec: 0.95, db: -7.8, program: smDrums),
+            D(.cowbell, 56, layers: 3, rr: 5, sec: 0.55, db: -4.5, program: virtuosity),
+            D(.shaker, 70, layers: 1, rr: 6, sec: 0.3, db: 10.5, program: virtuosity),
+            D(.tambourine, 54, layers: 1, rr: 6, sec: 0.45, db: 5, program: virtuosity),
+            D(.maracas, 68, layers: 1, rr: 6, sec: 0.28, db: -5, program: freepats),
+        ])
+
+    /// World Plus: a real kick and darker hats under the cajón snare, with pitched toms.
+    static let sessionWorldPlus = KitRecipe(
+        id: "pedalbeat.session-world-plus", name: "Session World Plus", category: "percussion",
+        author: "SM Drums; Gogodze Phu; Virtuosity; FreePats",
+        license: "Public Domain", source: "https://sfzinstruments.github.io/drums/sm_drums/",
+        notes: "Session World Plus: SM Drums kick, hats, ride, pitched toms and a mid crash, Gogodze cajón slap and rim, "
+            + "FreePats clap, shaker and maracas, Virtuosity cowbell and tambourine. Percussion samples remain CC0. "
+            + "Studio finish by PedalBeat.",
+        dir: "SMDrums", program: "Programs/SM_Drums_kit.sfz", outRate: 44100,
+        fallbackSynthKit: 0, suggestFor: [],
+        targetPeak: 0.94,
+        finish: .worldPlus,
+        drums: [
+            D(.kick, 36, layers: 8, rr: 4, sec: 0.85, db: 0),
+            D(.snare, 52, layers: 4, rr: 5, sec: 0.55, db: 13, cc: [70: 78, 71: 112, 72: 68], program: gogodze),
+            D(.rim, 50, layers: 4, rr: 5, sec: 0.55, db: 5.3, cc: [70: 84, 71: 108, 72: 66], program: gogodze),
+            D(.clap, 59, layers: 1, rr: 6, sec: 0.7, db: 0, program: freepats),
+            D(.hatClosed, 42, layers: 6, rr: 4, sec: 0.6, db: -2.2),
+            D(.hatPedal, 50, layers: 5, rr: 4, sec: 0.5, db: -6.5),
+            D(.hatOpen, 46, layers: 5, rr: 3, sec: 1.5, db: -0.9),
+            D(.ride, 60, layers: 4, rr: 4, sec: 0.42, db: -2.5),
+            D(.rideBell, 61, layers: 4, rr: 3, sec: 0.52, db: -1.4),
+            D(.crash, 55, layers: 4, rr: 4, sec: 5.4, db: -8),
+            D(.tomHigh, 48, layers: 5, rr: 4, sec: 0.5, db: -5),
+            D(.tomMid, 47, layers: 5, rr: 4, sec: 0.58, db: -5),
+            D(.tomLow, 43, layers: 5, rr: 4, sec: 0.7, db: -5),
+            D(.cowbell, 56, layers: 3, rr: 5, sec: 0.55, db: 1, program: virtuosity),
+            D(.shaker, 55, layers: 1, rr: 8, sec: 0.22, db: 3.2, program: freepats),
+            D(.tambourine, 54, layers: 1, rr: 6, sec: 0.48, db: 8.5, program: virtuosity),
+            D(.maracas, 67, layers: 1, rr: 6, sec: 0.45, db: -2, program: freepats),
         ])
 
 }
