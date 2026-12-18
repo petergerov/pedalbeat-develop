@@ -795,37 +795,33 @@ extension MIDISongSplitter {
                     guard let pairs = loopBars(a, b), !pairs.isEmpty else { return false }
                     return pairs.allSatisfy { chordBarEqual($0.0, $0.1) }
                 }
-                /// The two parts play the same over their sections, not only in the loop window: the first bars of
-                /// their longest sections have the same bass and chords. A verse and a chorus can share one bar
-                /// of a bass vamp and go their own ways over eight — the window alone would merge them.
-                func sectionsAgree(_ a: Int, _ b: Int) -> Bool {
-                    guard let ra = runs.filter({ $0.family == a }).max(by: { $0.end - $0.start < $1.end - $1.start }),
+                /// What the two parts play over their whole sections (up to eight bars of the longest one),
+                /// compared as step 3b compares chords. Two parts can share a bar of drums and of a bass vamp
+                /// and go their own ways over the section: then the loop windows alone would merge a verse into
+                /// a chorus. 1 when there is too little harmony to tell — the windows decide, as before.
+                func sectionChordSim(_ a: Int, _ b: Int) -> Double {
+                    guard let h = harmony,
+                          let ra = runs.filter({ $0.family == a }).max(by: { $0.end - $0.start < $1.end - $1.start }),
                           let rb = runs.filter({ $0.family == b }).max(by: { $0.end - $0.start < $1.end - $1.start })
-                    else { return false }
-                    let len = min(ra.end - ra.start, rb.end - rb.start, 8)
-                    guard len >= 2 else { return true }   // too short to tell: the loop windows decide
-                    let same = (0..<len).filter { bassBarEqual(ra.start + $0, rb.start + $0)
-                                                  && chordBarEqual(ra.start + $0, rb.start + $0) }.count
-                    let wa = grooveWindows[a], wb = grooveWindows[b]
-                    let ownA = (0..<len).filter { bassBarEqual(ra.start + $0, wa.start + $0 % wa.length)
-                                                  && chordBarEqual(ra.start + $0, wa.start + $0 % wa.length) }.count
-                    let ownB = (0..<len).filter { bassBarEqual(rb.start + $0, wb.start + $0 % wb.length)
-                                                  && chordBarEqual(rb.start + $0, wb.start + $0 % wb.length) }.count
-                    let bassOnly = (0..<len).filter { bassBarEqual(ra.start + $0, rb.start + $0) }.count
-                    let chordOnly = (0..<len).filter { chordBarEqual(ra.start + $0, rb.start + $0) }.count
-                    debug("merge? parts \(a)/\(b): sections \(ra.start)–\(ra.end) and \(rb.start)–\(rb.end) "
-                          + "agree \(same)/\(len) bass \(bassOnly) chords \(chordOnly) ownloop \(ownA)/\(ownB)")
-                    return Double(same) >= 0.75 * Double(len)
+                    else { return 1 }
+                    let len = min(ra.end - ra.start, rb.end - rb.start, 8) * beatsPerBarMerge
+                    var both = 0, same = 0
+                    for k in 0..<len {
+                        let x = h[min(ra.start * beatsPerBarMerge + k, h.count - 1)]
+                        let y = h[min(rb.start * beatsPerBarMerge + k, h.count - 1)]
+                        if x >= 0 && y >= 0 { both += 1; if x == y { same += 1 } }
+                    }
+                    return both < 8 ? 1 : Double(same) / Double(both)
                 }
                 var map = Array(0..<parts)
                 for a in 0..<parts where map[a] == a {
                     for b in (a + 1)..<parts where map[b] == b {
                         guard drumWindowSim(a, b) >= 0.9, bassWindowEqual(a, b), chordWindowEqual(a, b),
-                              sectionsAgree(a, b) else { continue }
+                              sectionChordSim(a, b) >= 0.5 else { continue }
                         // The earlier part survives (the form keeps its order) and takes the longer of the loops.
                         if grooveWindows[b].length > grooveWindows[a].length { grooveWindows[a] = grooveWindows[b] }
                         map[b] = a
-                        debug("merge part \(b) → \(a) (same drums, bass and chords)")
+                        debug("merge part \(b) → \(a) (same loop, sections \(Int((sectionChordSim(a, b) * 100).rounded())) % alike)")
                     }
                 }
                 // Collapse transitive merges and renumber 0…k-1 in first-occurrence order.
