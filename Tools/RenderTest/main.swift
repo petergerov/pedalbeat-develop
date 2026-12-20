@@ -1556,6 +1556,22 @@ do {
     check(engine.status.followChord == "A" || engine.status.followChord.hasPrefix("A"),
           "followChord display \(engine.status.followChord)")
 
+    // Letting the chord go changes nothing: A–C♯ (E let go first) is no F♯m, C♯ alone no C♯; the bass stays on A.
+    for n: UInt8 in [64, 57, 61] {
+        engine.handleMIDI(0x80, n, 0, offset: 0)
+        engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        check(engine.bassFollow.follower.pendingChord?.root == 9 && engine.bassFollow.follower.pendingChord?.minor == false,
+              "MIDI chord let go (note \(n)): still A, got \(String(describing: engine.bassFollow.follower.pendingChord))")
+    }
+    var heldNotes: [UInt8] = []
+    for _ in 0..<Int(1.0 * sr / Double(frames)) {
+        engine.beginRender()
+        engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil)
+        engine.forEachBassOutputEvent { _, n, v in if v > 0 { heldNotes.append(n) } }
+    }
+    check(engine.status.followChord == "A" && heldNotes.allSatisfy { $0 == 33 },
+          "MIDI chord let go: the bass stays on A (\(engine.status.followChord), \(heldNotes))")
+
     // Mid-play change: G major → next beat bass moves to G1 (31). Channel 10 must not steal follow.
     engine.handleMIDI(0x99, 38, 100, offset: 0) // snare on ch 10 — drums, not chord
     engine.handleMIDI(0x80, 57, 0, offset: 0)

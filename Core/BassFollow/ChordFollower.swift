@@ -207,11 +207,16 @@ final class ChordFollower: @unchecked Sendable {
         recompute()
     }
 
+    /// Letting go changes nothing: the chord stays until new notes come (the notes still held while a chord is let go,
+    /// A and C♯ of A major, are no chord of their own: they read as F♯m). Once every note is let go nothing is held:
+    /// the bass stays, and a locked prediction plays the song on by itself (`BassFollow.onPartBeat`).
     func noteOff(_ note: UInt8) {
         guard note < 128, noteCount[Int(note)] > 0 else { return }
         noteCount[Int(note)] &-= 1
         if noteCount[Int(note)] == 0 { pcCount[Int(note) % 12] -= 1 }
-        recompute()
+        var held = false
+        for pc in 0..<12 where pcCount[pc] > 0 { held = true; break }
+        if !held { midiChord = nil }
     }
 
     /// Call on each beat boundary while playing.

@@ -35,6 +35,11 @@ the MIDI Settings, `MIDIMappings.chordChannel`) sets the keyboard's channel: the
 everything on it is the keyboard's: its notes play no drums and press no actions, its Program Changes (sound
 changes) select no song, its Control Changes (sustain pedal) press nothing (`DrumEngine.handleMIDI`).
 
+Letting a chord go changes nothing (20.12.2026, `ChordFollower.noteOff`): only new notes make a new chord. Before,
+every note let go was read again: A–C♯–E let go with the E first left A–C♯, read as F♯m, and the bass jumped there
+(and the prediction heard a chord against the chart). Once every key is up nothing is held: the bass stays on the
+chord, and a locked prediction plays the song on by itself, as when a guitarist stops.
+
 Getting the keyboard to PedalBeat: Standalone takes every MIDI input; AUM / Loopy Pro route it in the MIDI matrix;
 Logic has no MIDI side chain for plug-ins: record-enable the piano and the PedalBeat track, then the keyboard
 plays both; MainStage layers the PedalBeat channel strip under the keyboard. "How to Connect › Keyboard (MIDI)"
