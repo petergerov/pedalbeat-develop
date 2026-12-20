@@ -27,3 +27,5 @@ Extension/Resources/Kits/
 fastlane/.env
 fastlane/report.xml
 fastlane/README.md
+
+--help/
