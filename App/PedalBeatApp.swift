@@ -46,7 +46,7 @@ struct ContentView: View {
                           systemImage: "waveform")
                 }
                 .buttonStyle(.borderless)
-                .help("Audio interface and the Side Chain input for Bass Follow")
+                .help("Audio interface and the Side Chain input for Follow my guitar")
                 .fixedSize()
                 Button {
                     host.openMixer()
@@ -173,10 +173,10 @@ struct AudioSettingsView: View {
                     .opacity(host.audio.inputChannels == nil ? 0.4 : 1)
                 } header: {
                     HStack {
-                        Text("Side Chain (Bass Follow)")
+                        Text("Side Chain (Follow my guitar)")
                         Spacer()
                         HelpButton(isPresented: $showSideChainHelp) {
-                            Text("Plug your guitar or bass into the interface and choose its channel: Bass Follow hears it like a DAW's Side Chain (GTR · SC on PedalBeat's display).\n\nTo hear it (or vocals, another instrument) through PedalBeat, add an input strip in the Audio Mixer; leave that out if the interface monitors the input itself, since monitoring through the computer adds latency.\n\nThe interface is the same for the Side Chain and all input strips.")
+                            Text("Plug your guitar or bass into the interface and choose its channel: Follow my guitar hears it like a DAW's Side Chain (GTR · SC on PedalBeat's display).\n\nTo hear it (or vocals, another instrument) through PedalBeat, add an input strip in the Audio Mixer; leave that out if the interface monitors the input itself, since monitoring through the computer adds latency.\n\nThe interface is the same for the Side Chain and all input strips.")
                                 .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         }
                         .textCase(nil)

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Setup's tabs. Each control is in the tab it acts on (see docs/ui-ux.md); host and MIDI are in Settings.
 enum SetupTab: Int, CaseIterable, Identifiable {
-    // Raw values are kept in projects; 0 (an earlier Song tab) opens Drums.
+    // Raw values are kept in projects; 0 (an earlier Song tab) opens Drums, and so does Percussion (an earlier tab:
+    // the percussion is under Drums since 20.12.2026).
     case drums = 1, bass, percussion
     /// The song list: an earlier tab of narrow windows (they open it from the left now, like the sidebar).
     case songs
@@ -12,20 +13,21 @@ enum SetupTab: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .drums: "Drums"
-        case .bass: "Bass"
+        case .bass: "Bass & Pads"
         case .percussion: "Percussion"
         case .songs: "Songs"
         }
     }
 
+    /// Drums (the drums and the percussion) and Bass & Pads (Follow my guitar, the bass, the pads).
     static func shown(compact: Bool) -> [SetupTab] {
-        [.drums, .bass, .percussion]
+        [.drums, .bass]
     }
 }
 
-/// Setup: the top bar, the display, a small transport, then Drums, Bass and Percussion: side by side when the window
-/// is wide enough for the three, else with tabs: the chosen tab's section first and the other two below it. A narrow
-/// window (the song list is a tab there) always uses tabs.
+/// Setup: the top bar, the display, a small transport, then Drums (with the percussion) and Bass & Pads: side by side
+/// when the window is wide enough for both, else with tabs: the chosen tab's section first and the other below it. A
+/// narrow window (the song list is a tab there) always uses tabs.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
@@ -54,7 +56,7 @@ struct SetupPanel: View {
             if compact {
                 tabbed(tabs, tab)
             } else {
-                // Side by side when the three sections fit across, else tabs: by the width alone. (Until 14.12.2026 a
+                // Side by side when both sections fit across, else tabs: by the width alone. (Until 14.12.2026 a
                 // ViewThatFits chose among all sections, columns and tabs; it measured all three again on every change
                 // inside them, a level or a chord, and with Bass Follow on that kept the main thread busy: the app
                 // froze.)
@@ -85,7 +87,7 @@ struct SetupPanel: View {
     }
 }
 
-/// Title of the Drums section (Bass and Percussion have theirs with their on / off switch).
+/// Title of the Drums section (the cards below have theirs with their on / off switch).
 private struct DrumsHeader: View {
     var body: some View {
         Text("Drums").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
@@ -94,29 +96,48 @@ private struct DrumsHeader: View {
     }
 }
 
-/// A wide window: the three sections side by side.
+/// A wide window: the two sections side by side, as the tabs group them.
 private struct SetupColumns: View {
     @ObservedObject var model: PedalViewModel
-    /// The width the three columns need at least (their minimum widths, the dividers and the spacing).
-    static let minWidth: CGFloat = 220 + 300 + 440 + 4 * 12 + 2
+    /// The width the two columns need at least (their minimum widths, the divider and the spacing). The percussion's
+    /// header row (the switches, the kit menu) needs about 440.
+    static let minWidth: CGFloat = 440 + 300 + 2 * 12 + 1
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                DrumsHeader()
-                DrumsTab(model: model, compact: true)
-            }
-            .frame(minWidth: 220, idealWidth: 260, maxWidth: .infinity, alignment: .topLeading)
+            DrumsAndPercussion(model: model, compact: true)
+                .frame(minWidth: 440, idealWidth: 480, maxWidth: .infinity, alignment: .topLeading)
             Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                BassSection(bass: model.bass, model: model)
-                PadSection(model: model)
-            }
-            .frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity, alignment: .topLeading)
-            Divider()
-            // Its header row (the switches, the kit menu) needs about 440.
+            BassAndPads(model: model)
+                .frame(minWidth: 300, idealWidth: 360, maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+/// The Drums tab: the kit, fills and feel, then the percussion layers.
+private struct DrumsAndPercussion: View {
+    @ObservedObject var model: PedalViewModel
+    let compact: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DrumsHeader()
+            DrumsTab(model: model, compact: compact)
+            Divider().padding(.vertical, 4)
             PercussionSection(model: model)
-                .frame(minWidth: 440, idealWidth: 460, maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+/// The Bass & Pads tab: Follow my guitar (it moves both), the bass, the pads.
+private struct BassAndPads: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FollowSection(bass: model.bass, model: model)
+            BassSection(bass: model.bass, model: model)
+            PadSection(model: model)
         }
     }
 }
@@ -131,8 +152,8 @@ private struct SetupTabContent: View {
         if tab == .songs {
             SongBrowser(model: model, onImport: onImport)
         } else {
-            // The chosen section first, the other two below it (in their usual order), all to scroll through.
-            let order = [tab] + [SetupTab.drums, .bass, .percussion].filter { $0 != tab }
+            // The chosen section first, the other below it, both to scroll through.
+            let order = [tab] + [SetupTab.drums, .bass].filter { $0 != tab }
             GeometryReader { geo in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -153,20 +174,9 @@ private struct SetupTabContent: View {
 
     @ViewBuilder private func sectionView(_ section: SetupTab) -> some View {
         switch section {
-        case .drums:
-            VStack(alignment: .leading, spacing: 8) {
-                DrumsHeader()
-                DrumsTab(model: model, compact: compact)
-            }
-        case .bass:
-            VStack(alignment: .leading, spacing: 8) {
-                BassSection(bass: model.bass, model: model)
-                PadSection(model: model)
-            }
-        case .percussion:
-            PercussionSection(model: model)
-        case .songs:
-            EmptyView()
+        case .drums, .percussion: DrumsAndPercussion(model: model, compact: compact)
+        case .bass: BassAndPads(model: model)
+        case .songs: EmptyView()
         }
     }
 }
@@ -447,7 +457,7 @@ extension CardHelp {
     ])
 
     static let songCharts = CardHelp(title: "Songs", items: [
-        ("♪ Chords", "Each song with its chords and form, a fitting PedalBeat groove and a bass along the chords. Bass Follow knows what comes next; PedalBeat Pro shows the song map."),
+        ("♪ Chords", "Each song with its chords and form, a fitting PedalBeat groove and a bass along the chords. Follow my guitar knows what comes next; PedalBeat Pro shows the song map."),
         ("Tempo", "Each song plays at its own tempo. Add it to a setlist with a long press."),
         ("Where the chords come from", "Worked out from MIDI files, in part from the Lakh MIDI Dataset (Colin Raffel, CC BY 4.0)."),
     ])
@@ -456,7 +466,7 @@ extension CardHelp {
         ("Drum sound", "The kit the drums play. **Synthesized** kits are built in; **Sampled** kits come from .pbkit files (Import Kit…)."),
         ("Manage Kits", "Lists the imported kits and removes the ones you don't need."),
         ("Single drums", "The level of each sound (kick, snare, hi-hat … shaker, bass) is set per song under the speaker at the top: **Details…** opens **Sounds**."),
-        ("Percussion", "Shaker, tambourine and clap layers have their own kit, in the Percussion tab."),
+        ("Percussion", "Shaker, tambourine and clap layers have their own kit, under Percussion below the drums."),
     ])
 
     static let fills = CardHelp(title: "Fills", items: [
@@ -471,22 +481,29 @@ extension CardHelp {
     static let feel = CardHelp(title: "Feel", items: [
         ("Swing", "Delays the off-beats for a shuffle feel; 0% is straight. It acts on beats with PedalBeat's swing marks, like the built-in beats. Songs from plain MIDI files keep the feel they were played with."),
         ("Humanize", "Varies each hit a little in strength (up to ±18 %) and timing (up to 10 ms late), like a drummer. 0% plays exactly as written. Accents stay exact."),
-        ("What they act on", "The drums and the percussion layers, not the bass. The shaker has its own timing too (Feel, Pocket) in the Percussion tab."),
+        ("What they act on", "The drums and the percussion layers, not the bass. The shaker has its own timing too (Feel, Pocket) under Percussion."),
     ])
 
     static let bass = CardHelp(title: "Bass", items: [
-        ("On / off", "Off = drums only: no bass sound and no bass MIDI. The arrow on the right folds the controls away."),
+        ("On / off", "Off = no bass sound and no bass MIDI; the pads can still play. The arrow on the right folds the controls away."),
         ("Level and mute", "Mute silences PedalBeat's bass sound but still sends the notes on MIDI, for your own bass synth (channel in Settings › MIDI Out)."),
         ("Sound", "The menu next to Level picks the bass instrument."),
-        ("Bass line", "**Song Bass Line**: the song's own line (from its original MIDI, or your import). **Simple**: a plain line from the groove. **Auto**: the song's line, except with Bass Follow on for a song without its chords. Kept per song."),
-        ("Bass Follow (Beta)", "Moves the bass to the chords you play. Guitar audio: PedalBeat Drums FX on the guitar's channel, or Side Chain from the guitar track. Keyboard chords by MIDI work too (Settings › Keyboard Chords: the keyboard's channel). PedalBeat hears the chords with Basic Pitch, which works for any instrument (tuned on guitar)."),
-        ("Predict", "Reads the song's chord chart along with your playing: once its predictions come true, the bass changes on the predicted beat, without waiting to hear the new chord."),
+        ("Bass line", "**Song Bass Line**: the song's own line (from its original MIDI, or your import). **Simple**: a plain line from the groove. **Auto**: the song's line, except with Follow my guitar on for a song without its chords. Kept per song."),
+        ("Your chords", "With **Follow my guitar** (the card above) the bass moves to the chords you play."),
+    ])
+
+    static let follow = CardHelp(title: "Follow my guitar (Beta)", items: [
+        ("What it does", "Moves the bass and the pads to the chords you play, and plays on when you stop. It follows while Bass or Pads is on; with both off it waits."),
+        ("Your guitar", "Guitar audio: PedalBeat Drums FX on the guitar's channel, or Side Chain from the guitar track. Keyboard chords by MIDI work too (Settings › Keyboard Chords: the keyboard's channel). PedalBeat hears the chords with Basic Pitch, which works for any instrument (tuned on guitar). **Input check…** shows what arrives."),
+        ("Predict", "Reads the song's chord chart along with your playing: once its predictions come true, the bass and the pads change on the predicted beat, without waiting to hear the new chord."),
+        ("Chord Check", "A second way to listen: it checks whether the chord the chart expects now, or next, sounds. Needs a song with chords."),
         ("Root", "The key you play the song in. Auto learns it from your chords (capo, another key); with Learn you play the root once."),
     ])
 
     static let pads = CardHelp(title: "Pads (Beta)", items: [
-        ("What they are", "A held harmony under your guitar: an ethereal pad, strings, celli or a deep contrabass. It plays the song's chords, and with Bass Follow the chords you play."),
-        ("Why you don't hear the change", "Notes both chords share stay; the others move one voice after another and fade slowly into the new chord. A chord only heard (not predicted) is taken after it has held for a moment, so a wrong guess never reaches the pads, and the third (major or minor) comes in last."),
+        ("What they are", "A held harmony under your guitar: an ethereal pad, strings, celli or a deep contrabass. It plays the song's chords, and with Follow my guitar the chords you play. It plays with the bass off too."),
+        ("Change: Quick", "The default: the pads take each chord with the bass, all voices in a short crossfade."),
+        ("Change: Smooth", "The change is hidden: notes both chords share stay; the others move one voice after another and fade slowly into the new chord. A chord only heard from the guitar (not predicted, not by MIDI) is taken after it has held for a moment, so a wrong guess never reaches the pads, and the third (major or minor) comes in last."),
         ("Sounds", "Shimmer, Glass, Cloud, Warm, Dark Drone and Strings are made in PedalBeat. Celli and Contrabass play real recordings (the Cello Section and Contrabass Arco bass kits, downloaded once)."),
         ("Level", "The slider sets the pads' level in the main mix. They fade in with the song and ring out after it."),
     ])

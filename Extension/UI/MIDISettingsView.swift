@@ -127,7 +127,7 @@ struct MIDISettingsView: View {
                         ForEach(MIDIMappings.chordChannels, id: \.self) { Text("Channel \(Int($0) + 1)").tag(UInt8?.some($0)) }
                     }
                 } header: {
-                    SettingsHeader("Keyboard Chords (Bass Follow)", help: .settingsChords)
+                    SettingsHeader("Keyboard Chords (Follow my guitar)", help: .settingsChords)
                 }
 
                 Section {
@@ -319,7 +319,7 @@ extension CardHelp {
     ])
 
     static let settingsChords = CardHelp(title: "Keyboard Chords", items: [
-        ("Chords", "Chords played on a keyboard (or MIDI guitar) move the bass with Bass Follow."),
+        ("Chords", "Chords played on a keyboard (or MIDI guitar) move the bass and the pads with Follow my guitar."),
         ("All but 10", "Every channel except the drums' channel 10 counts."),
         ("One channel", "Set your keyboard's channel so only it counts. Everything on that channel is the keyboard's: its notes don't play drums or press actions, its Program Changes (sound changes) don't select songs."),
     ])
@@ -358,7 +358,7 @@ private struct ProSection: View {
                 Button("Restore Purchases") { Task { await pro.restore() } }
             }
         } footer: {
-            Text("Pro adds your own MIDI songs, setlists, the Kit Editor, export and per-song settings. Playing, the plug-in in other apps and Bass Follow (beta) are free.")
+            Text("Pro adds your own MIDI songs, setlists, the Kit Editor, export and per-song settings. Playing, the plug-in in other apps and Follow my guitar (beta) are free.")
         }
         .sheet(isPresented: $showPro) { ProView(pro: model.pro, reason: .general) }
     }

@@ -750,7 +750,7 @@ struct SongIndexRow: View {
         case .midi: return "\(song): the song's own drums, bass and percussion from its MIDI file, at \(Int(entry.bpm)) BPM"
         case .similar: return "\(song): similar groove \(entry.target.label) at \(Int(entry.bpm)) BPM (no bb or MIDI version)"
         case .own: return "\(song): your own version, its drums, bass and percussion, at \(Int(entry.bpm)) BPM"
-        case .chart: return "\(song): its chords and form with the groove “\(beatName)” and a bass along the chords, at \(Int(tempo)) BPM. Bass Follow knows what comes next; PedalBeat Pro shows the song map."
+        case .chart: return "\(song): its chords and form with the groove “\(beatName)” and a bass along the chords, at \(Int(tempo)) BPM. Follow my guitar knows what comes next; PedalBeat Pro shows the song map."
         }
     }
 }
@@ -965,15 +965,15 @@ struct StatusDisplay: View {
                             .font(.system(size: Theme.small(11), weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .help(input.source == .trackInput
-                                  ? "Bass Follow hears this track's own audio."
-                                  : "Bass Follow hears the Side Chain.")
+                                  ? "Follow my guitar hears this track's own audio."
+                                  : "Follow my guitar hears the Side Chain.")
                     } else {
                         Text(noGuitarHint(input))
                             .font(.system(size: Theme.small(11), design: .monospaced))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .help("Bass Follow needs guitar audio or MIDI chord notes. Input check… under Bass Follow (Bass tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
+                            .help("Follow my guitar needs guitar audio or MIDI chord notes. Input check… under Follow my guitar (Bass & Pads tab) shows what arrives, with How to Connect for Logic, AUM and Loopy Pro.")
                     }
                     // The guitar's level, also while stopped (tune, check the input).
                     LevelMeter(level: status.guitarLevel, label: "Guitar level", color: Theme.accent)
@@ -1133,7 +1133,7 @@ struct SettingsButtons: View {
                 .help("Settings: host tempo and transport, pedals and MIDI (Learn), MIDI out")
                 .accessibilityLabel("Settings")
             Button { showHelp = true } label: { TopLabel("Help", "questionmark.circle.fill", text: text) }
-                .help("How the pedal, MIDI and Bass Follow work")
+                .help("How the pedal, MIDI and Follow my guitar work")
                 .accessibilityLabel("Help")
         }
         .buttonStyle(PanelButtonStyle(large: true))
@@ -1387,7 +1387,7 @@ struct SongMixerView: View {
         }
         if mixer.hasBass {
             items.append(("Bass", model.bass.isOn ? "Level, mute, meter and its own output."
-                                                  : "Bass is off in the Bass section: turn it on there to mix the bass."))
+                                                  : "Bass is off in the Bass & Pads tab: turn it on there to mix the bass."))
         }
         return CardHelp(title: "Sounds", items: items)
     }
@@ -2183,13 +2183,13 @@ struct HelpView: View {
             Text("Late presses (less than a beat left in the bar) are queued for the next bar, so fills always land on the downbeat.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Bass").font(.title3.bold())
-            Text("The Bass switch turns the bass on or off. Off = drums only. On unlocks level, mute, kit and Bass Follow; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in Settings).")
+            Text("The Bass switch turns the bass on or off. Off = no bass (the pads can still play). On unlocks level, mute and kit; the arrow folds them away. In songs with a bass line the bass keeps playing under fills; transitions and the ending use their own line when they have one. Mute silences the synth but still sends the bass on MIDI (channel 2 unless changed in Settings).")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Percussion").font(.title3.bold())
             Text("A separate track like the bass: a song's own shaker, tambourine and clap. Import the folders shaker_songs, tambourine_songs and clap_songs (Artist / Title / Groove A.mid …); each part plays with the song of the same artist and title from drum_songs. The Percussion switch turns them all on or off, and each instrument has its own switch. The kit menu next to Auto picks the samples for those layers (Drum Kit, FreePats or World). Fills and transitions play the part's own fill if it has one, otherwise its groove keeps going.")
                 .font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: 8) { Text("Bass Follow").font(.title3.bold()); BetaBadge() }
-            Text("Experimental. Only when Bass is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. Keyboard chords by MIDI also work (Settings › Keyboard Chords). The check under Bass Follow (Bass tab) shows what arrives, with How to Connect per host.")
+            HStack(spacing: 8) { Text("Follow my guitar").font(.title3.bold()); BetaBadge() }
+            Text("Experimental. The bass and the pads follow your chords while either is on. Chord detection can be wrong or late, especially with distorted guitar. For guitar audio: PedalBeat Drums FX on the Guitar track, or Side Chain to that track (not to PedalBeat itself). GTR appears when audio arrives. Keyboard chords by MIDI also work (Settings › Keyboard Chords). The check under Follow my guitar (Bass & Pads tab) shows what arrives, with How to Connect per host.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("MIDI Control (any channel)").font(.title3.bold())
             Text("These are the defaults. To use your own pedal, key or button, open Settings (the gear at the top) and tap Learn.")

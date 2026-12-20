@@ -538,7 +538,9 @@ final class BassFollow: @unchecked Sendable {
     func padHarmony(written: BassChord?) -> PadHarmony? {
         guard follower.enabled else { return nil }
         if let a = follower.appliedChord {
-            return PadHarmony(root: a.root, quality: a.minor ? .minor : .major, sure: isPredictionSure)
+            // The chord held by MIDI is exact: sure, as a predicted one (no hold-off, its third at once).
+            let byMIDI = follower.midiChord.map { $0.root == a.root && $0.minor == a.minor } ?? false
+            return PadHarmony(root: a.root, quality: a.minor ? .minor : .major, sure: isPredictionSure || byMIDI)
         }
         guard let w = written else { return nil }
         return PadHarmony(root: Int(w.root) + follower.transpose, quality: w.quality, sure: false)

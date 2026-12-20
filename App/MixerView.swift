@@ -642,7 +642,7 @@ private struct AddInputView: View {
             HStack {
                 Text("Add Input").font(.title2.weight(.bold))
                 HelpButton(isPresented: $showHelp) {
-                    Text("The strip plays what comes in on that interface channel, through the mixer with its own plugins and sends.\n\nAll inputs and the Side Chain share one interface: choosing another one here changes it for them too. Bass Follow listens to the Side Chain channel set under Audio…, whether or not it also has a strip here.")
+                    Text("The strip plays what comes in on that interface channel, through the mixer with its own plugins and sends.\n\nAll inputs and the Side Chain share one interface: choosing another one here changes it for them too. Follow my guitar listens to the Side Chain channel set under Audio…, whether or not it also has a strip here.")
                         .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()

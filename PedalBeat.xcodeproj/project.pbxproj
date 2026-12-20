@@ -132,6 +132,7 @@
 		87050EAAE81305AFCC38062D /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
 		8C787F7FEA79AF917C3E415B /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64CBA290A03A981C1F54D126 /* SetupView.swift */; };
 		8E31742CF4DCE0C2C94B9E33 /* PedalBeatAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13001B88122D4AE3465121C /* PedalBeatAudioUnit.swift */; };
+		8F9EEF1B4B46AA37449187CE /* FollowSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63BB144943639412C2DC289 /* FollowSection.swift */; };
 		9018616441A13DD4006F7DC5 /* LiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A464649A354F7AE15F0924E1 /* LiveView.swift */; };
 		905DC6C1ECD1C55A37D909FC /* ResourceBundles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 093ABB91B59004707A8B178C /* ResourceBundles.swift */; };
 		906562AB51B1CCB9A6244DEC /* KitComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B84E885C89E7681D6852FD6 /* KitComposer.swift */; };
@@ -174,6 +175,7 @@
 		B42A721BCDF6334EFC926538 /* ChordMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BE2B8A5338FEAE686DC3DB /* ChordMemory.swift */; };
 		B49F9E8F47CDBCAC1CAD1777 /* ExportImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E920CF338B386382C07ACD /* ExportImport.swift */; };
 		B4BE96F4A0FB5732525B3127 /* LiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A464649A354F7AE15F0924E1 /* LiveView.swift */; };
+		B6351713513D51D959158D90 /* FollowSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63BB144943639412C2DC289 /* FollowSection.swift */; };
 		B88685B8BEEF5AB492652F23 /* ChordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A2F9DCE65F2BE8D1C7BA62 /* ChordDetector.swift */; };
 		B9CF9336F08161B0DCBF6EF8 /* PadSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6271790493DDB93ECEFCA4C /* PadSynth.swift */; };
 		BAD99E550B80057F7B98AEDB /* ExportImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E920CF338B386382C07ACD /* ExportImport.swift */; };
@@ -192,6 +194,7 @@
 		C808DEAC440BD94508FEBB43 /* FollowCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3C00E310F03F983BCAE99D /* FollowCheckView.swift */; };
 		C848C7347A803007720D1E71 /* ProStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1657BDCC343522BCC101FF25 /* ProStore.swift */; };
 		CD0CC7CBA31BA3623F8A72CC /* ProView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11C222399071579A6E3501FA /* ProView.swift */; };
+		CD6F1F9408D43361FF3033CD /* FollowSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63BB144943639412C2DC289 /* FollowSection.swift */; };
 		CDEFE6F3F807F57C0838CC2B /* PedalBeatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7DA613164442F53BAF50B2 /* PedalBeatApp.swift */; };
 		CE638FBA4C067F8BF1A96A02 /* ProAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69EE535490D911FB952A9779 /* ProAccess.swift */; };
 		D00A9BDD18DD3EDEF39300A4 /* Drum.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4226508DB2BF382654F7690 /* Drum.swift */; };
@@ -363,6 +366,7 @@
 		EA4329151496033C4674AED6 /* Sequencer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sequencer.swift; sourceTree = "<group>"; };
 		F591C3E11AFBF971BFE3705F /* SetlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetlistView.swift; sourceTree = "<group>"; };
 		F6130B198CE6D7DFADFB7A50 /* MIDIWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIWriter.swift; sourceTree = "<group>"; };
+		F63BB144943639412C2DC289 /* FollowSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowSection.swift; sourceTree = "<group>"; };
 		F8DD00898955B722C52805B5 /* ChordVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordVerifier.swift; sourceTree = "<group>"; };
 		F8F4C8764B7F2AF50E62F270 /* SongEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongEditorView.swift; sourceTree = "<group>"; };
 		F92CEB9958EF12221731D711 /* ChordFollower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordFollower.swift; sourceTree = "<group>"; };
@@ -489,6 +493,7 @@
 				9A6B3BC3B58821D01C8A859C /* BassSection.swift */,
 				02E920CF338B386382C07ACD /* ExportImport.swift */,
 				7F3C00E310F03F983BCAE99D /* FollowCheckView.swift */,
+				F63BB144943639412C2DC289 /* FollowSection.swift */,
 				5C14B4995FC15AA32A121A0C /* KitDownloads.swift */,
 				2BCCBBDD5A173B2961600521 /* KitEditorView.swift */,
 				A464649A354F7AE15F0924E1 /* LiveView.swift */,
@@ -1007,6 +1012,7 @@
 				1399518018607887301AB1AE /* Feedback.swift in Sources */,
 				23F98AC3E7CBBCD6A0F5A909 /* FeedbackButton.swift in Sources */,
 				C808DEAC440BD94508FEBB43 /* FollowCheckView.swift in Sources */,
+				8F9EEF1B4B46AA37449187CE /* FollowSection.swift in Sources */,
 				48DC70E6D2A2EEF73A944373 /* HostInputSplitter.swift in Sources */,
 				D8151A0B11C26312E755A739 /* HostMixer.swift in Sources */,
 				0852AE0AF6B4D37593A3B6D2 /* HostModel.swift in Sources */,
@@ -1088,6 +1094,7 @@
 				8405ECADDE6A3F88D81C9BCA /* FactoryLibrary.swift in Sources */,
 				DD91F6E4F635FF4A80D937FC /* Feedback.swift in Sources */,
 				DC7D076071250393E7DD2824 /* FollowCheckView.swift in Sources */,
+				CD6F1F9408D43361FF3033CD /* FollowSection.swift in Sources */,
 				906562AB51B1CCB9A6244DEC /* KitComposer.swift in Sources */,
 				5E750242A17F81B123C96A17 /* KitDownloads.swift in Sources */,
 				BF555C4036905B725500D4E3 /* KitEditorView.swift in Sources */,
@@ -1163,6 +1170,7 @@
 				7256B1372D3CA81FF8DEC409 /* FactoryLibrary.swift in Sources */,
 				5DC1CA949E51B56E09A08DFB /* Feedback.swift in Sources */,
 				9DDE846DB6F3752790F5E173 /* FollowCheckView.swift in Sources */,
+				B6351713513D51D959158D90 /* FollowSection.swift in Sources */,
 				6659B3C265DC4B544D47F801 /* KitComposer.swift in Sources */,
 				56C9AC598145670A96D5C5E3 /* KitDownloads.swift in Sources */,
 				DC5A65A1325A0BBFA3ED5127 /* KitEditorView.swift in Sources */,

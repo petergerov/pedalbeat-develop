@@ -40,6 +40,11 @@ Logic has no MIDI side chain for plug-ins: record-enable the piano and the Pedal
 plays both; MainStage layers the PedalBeat channel strip under the keyboard. "How to Connect › Keyboard (MIDI)"
 says so in the app.
 
+**Follow my guitar (20.12.2026)**: in the app the feature is "Follow my guitar", a card of its own above Bass and
+Pads in the Bass & Pads tab (Setup: Drums with the percussion, Bass & Pads). It moves the bass and the pads, and the
+engine follows while either plays (`DrumEngine.applyBassAndFollow`); the AU parameter keeps its address
+(`bassFollow`, now "Follow My Guitar (Beta)"). With the bass off and the pads on, the bass line runs silently for the
+pads' chords (docs/pads.md).
 ## 2. Recognition (front ends)
 
 `ChordTimbre`. The plugin always uses **Basic Pitch**; since 2026-11-30 there is no menu and no AU parameter

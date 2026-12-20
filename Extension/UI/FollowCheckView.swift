@@ -67,7 +67,7 @@ struct FollowCheck {
                 (title, detail) = ("No Side Chain", "Choose the guitar track as Side Chain (not PedalBeat's own track), or use PedalBeat Drums FX on the guitar track.")
             }
             items.append(Item(id: "audio", mark: midiHeard ? .wait : .fail, title: title,
-                              detail: midiHeard ? "MIDI chords are arriving, so Bass Follow works without it." : detail))
+                              detail: midiHeard ? "MIDI chords are arriving, so Follow my guitar works without it." : detail))
         }
 
         if let heard {
@@ -100,7 +100,7 @@ struct FollowCheckView: View {
             let check = model.followCheck()
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(check.ready ? "Bass Follow hears you" : "Bass Follow input")
+                    Text(check.ready ? "PedalBeat hears you" : "Follow my guitar: input")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(check.ready ? Theme.lcdText : Theme.dim)
                     Spacer(minLength: 4)
@@ -184,7 +184,7 @@ private enum ConnectHost: String, CaseIterable, Identifiable {
             "Route MIDI from your pedal to PedalBeat (see Loopy Pro's MIDI settings).",
         ]
         case .midi: [
-            "Chords played on a **keyboard** (or a MIDI guitar, or from another app) drive Bass Follow too, with or without guitar audio.",
+            "Chords played on a **keyboard** (or a MIDI guitar, or from another app) drive Follow my guitar too, with or without guitar audio.",
             "In **Settings › Keyboard Chords**, set the keyboard's **Chord Channel**: then only it counts, and its sound changes don't switch songs.",
             "**Standalone**: every MIDI input reaches PedalBeat. **AUM / Loopy Pro**: route the keyboard to PedalBeat in the MIDI matrix, next to the piano.",
             "**Logic**: record-enable both the piano track and the PedalBeat track; the keyboard then plays both. **MainStage**: layer the PedalBeat channel strip under the keyboard.",
@@ -202,7 +202,7 @@ private struct HowToConnectButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.accent)
-        .help("How the guitar reaches Bass Follow in Logic, AUM, Loopy Pro, or by MIDI")
+        .help("How the guitar reaches Follow my guitar in Logic, AUM, Loopy Pro, or by MIDI")
         .popover(isPresented: $shown) { HowToConnect().presentationCompactAdaptation(.popover) }
         .task {
             // PEDALBEAT_SHOW=connect (environment, plug-in in the app's process): open, for screenshots.

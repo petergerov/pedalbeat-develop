@@ -504,7 +504,7 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("bassOn", "Bass", .bassOn, 0, 1, .boolean),
             p("bassVolume", "Bass Volume", .bassVolume, 0, 1.5, .linearGain),
             p("bassMute", "Mute Bass", .bassMute, 0, 1, .boolean),
-            p("bassFollow", "Bass Follow (Beta)", .bassFollow, 0, 1, .boolean),
+            p("bassFollow", "Follow My Guitar (Beta)", .bassFollow, 0, 1, .boolean),
             p("bassKit", "Bass Kit", .bassKit, 0, Float(BassKit.count + DrumEngine.maxBassKits - 1), .indexed,
               strings: bassKitNames),
             // No "Bass Changes" (`chordCommitGrid`) since 14.12.2026: Bass Follow always changes at once (Instant);
@@ -541,6 +541,8 @@ public final class PedalBeatAudioUnit: AUAudioUnit, @unchecked Sendable {
             p("padVolume", "Pads Level", .padVolume, 0, 1.5, .linearGain),
             p("padSound", "Pads Sound", .padSound, 0, Float(PadSound.count - 1), .indexed,
               strings: PadSound.allCases.map(\.name)),
+            p("padChange", "Pads Change", .padChange, 0, Float(PadChange.allCases.count - 1), .indexed,
+              strings: PadChange.allCases.map(\.name)),
         ] + (0..<ShakerStack.laneCount).flatMap { lane -> [AUParameter] in
             let n = lane + 1
             return [

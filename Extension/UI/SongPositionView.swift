@@ -129,7 +129,7 @@ private struct ChartMapTeaser: View {
                 .minimumScaleFactor(0.7)
         }
         .buttonStyle(.plain)
-        .help("Bass Follow follows this song's chords and form already. PedalBeat Pro shows where you are, the sections, the chords and what comes next.")
+        .help("Follow my guitar knows this song's chords and form already. PedalBeat Pro shows where you are, the sections, the chords and what comes next.")
     }
 }
 

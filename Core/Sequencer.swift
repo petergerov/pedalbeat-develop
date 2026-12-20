@@ -154,6 +154,8 @@ final class Sequencer {
     private var bassInFill = false
     /// Master switch from the UI / AU parameter. Off = no bass for any song or audition.
     private var globalBassEnabled = true
+    /// The bass line runs for its chords only (`setGlobalBassEnabled(_:silent:)`).
+    private var bassSilent = false
     // Bass MIDI out for the current buffer (velocity 0 = note off) and the note-offs still to come.
     let bassOutEvents: UnsafeMutablePointer<OutEvent>
     let bassOutCapacity = 256
@@ -314,7 +316,11 @@ final class Sequencer {
     private func sectionBass(_ pat: Int32) { if pat >= 0 { setBass(pat, at: pos) } }
 
     /// UI / AU master bass switch. Turning off stops the current line; turning on restores it for the section.
-    func setGlobalBassEnabled(_ on: Bool) {
+    /// `silent`: the line runs without a sound or MIDI (the bass off, the pads on: they keep its chords).
+    func setGlobalBassEnabled(_ on: Bool, silent: Bool = false) {
+        if silent && !bassSilent { releaseBass() }
+        bassSilent = silent
+        guard on != globalBassEnabled else { return }
         globalBassEnabled = on
         if !on {
             bassPattern = -1
@@ -798,8 +804,9 @@ final class Sequencer {
     private(set) var bassNotesStarted = 0
 
     private func playBass(_ e: BassEvent, offset: Int, tps: Double) {
-        bassNotesStarted &+= 1
         if let c = e.chord { writtenChord = c }
+        guard !bassSilent else { return }
+        bassNotesStarted &+= 1
         let note = bassFollow.transposed(e.note, chord: e.chord)
         let length = max(1, Int(Double(e.durationTicks) / tps))
         bass.noteOn(note, velocity: Float(e.velocity) / 127, delay: offset, length: length)

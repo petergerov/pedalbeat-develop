@@ -46,6 +46,8 @@ final class PedalViewModel: ObservableObject {
     @Published var padOn = false
     @Published var padVolume: Double = 0.7
     @Published var padSound: PadSound = .shimmer
+    /// How the pads move to a new chord (`ParamAddress.padChange`).
+    @Published var padChange: PadChange = .quick
     @Published var percInstruments = [Bool](repeating: true, count: PercussionInstrument.count)
     /// Auto Percussion: beats without percussion of their own play generated layers (default off).
     @Published var percAuto = false
@@ -272,6 +274,7 @@ final class PedalViewModel: ObservableObject {
         padOn = engine.parameter(.padOn) >= 0.5
         padVolume = Double(engine.parameter(.padVolume))
         padSound = PadSound(rawValue: Int(engine.parameter(.padSound))) ?? .shimmer
+        padChange = PadChange(rawValue: Int(engine.parameter(.padChange))) ?? .quick
         percInstruments = PercussionInstrument.allCases.map { engine.parameter($0.parameter) >= 0.5 }
         percAuto = engine.parameter(.percAuto) >= 0.5
         percKit = PercLayerKit(rawValue: Int(engine.parameter(.percKit))) ?? .drumKit
@@ -874,6 +877,7 @@ final class PedalViewModel: ObservableObject {
     /// Downloads `item`, installs it like an imported kit and switches to it.
     func setPadOn(_ on: Bool) { padOn = on; set(.padOn, on ? 1 : 0) }
     func setPadVolume(_ v: Double) { padVolume = min(max(v, 0), 1.5); set(.padVolume, padVolume) }
+    func setPadChange(_ c: PadChange) { padChange = c; set(.padChange, Double(c.rawValue)) }
     func setPadSound(_ s: PadSound) {
         padSound = s
         set(.padSound, Double(s.rawValue))

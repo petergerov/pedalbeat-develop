@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Pads (beta, docs/pads.md): a held harmony under the guitar that follows the song's chords and, with Bass Follow,
-/// the ones played. Its switch, sound and level; under the bass in the Bass tab.
+/// Pads (beta, docs/pads.md): a held harmony under the guitar that follows the song's chords and, with Follow my
+/// guitar, the ones played. Its switch, sound, level and how it changes; under the bass in the Bass & Pads tab. It
+/// plays with the bass off too.
 struct PadSection: View {
     @ObservedObject var model: PedalViewModel
 
@@ -34,6 +35,7 @@ struct PadSection: View {
                         .font(.caption.monospacedDigit())
                         .frame(width: 40, alignment: .trailing)
                 }
+                PadChangeRow(model: model)
                 if model.padKitMissing {
                     Text("\(model.padSound.name) plays the \(model.padSound == .celli ? "Cello Section" : "Contrabass Arco") recordings: choose it again in the menu when you are online to download them.")
                         .font(.caption2)
@@ -54,7 +56,28 @@ struct PadSection: View {
         guard model.padOn else { return "Off: a held harmony under the guitar that follows the chords" }
         var parts = [model.padSound.name, "\(Int((model.padVolume * 100).rounded()))%"]
         parts.append(model.bass.follow ? "Follows your chords" : "Follows the song's chords")
+        if model.padChange == .smooth { parts.append("Smooth") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Quick (with the bass, in a short crossfade) or Smooth (hidden: a heard chord waits, the voices move slowly).
+private struct PadChangeRow: View {
+    @ObservedObject var model: PedalViewModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Change").foregroundStyle(Theme.dim)
+            Picker("Change", selection: Binding(get: { model.padChange }, set: { model.setPadChange($0) })) {
+                ForEach(PadChange.allCases, id: \.rawValue) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel("Pads change")
+            .help("Quick: the pads take a new chord with the bass, all voices in a short crossfade. Smooth: the change is hidden: a chord only heard waits a moment, the voices move one after another and fade slowly (a chord played by MIDI or predicted is taken at once).")
+            Spacer(minLength: 0)
+        }
     }
 }
 

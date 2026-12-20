@@ -1215,8 +1215,28 @@ do {
           "bass off: no bass under the groove or the fill (\(drumsOnly.bass.count) MIDI events)")
     check(drumsOnly.peak > 0.05 && abs(drumsOnly.rms / drumRef.rms - 1) < 0.05,
           "bass off: the drums play as in a song without bass (rms \(drumsOnly.rms) vs \(drumRef.rms))")
+    // Follow My Guitar waits while the bass and the pads are off, and follows with the pads alone. With the pads on
+    // and the bass off the bass line runs silently (its chords are the pads'): no bass voices or MIDI; the bass
+    // switched on comes in on the line's next note. (Pads level 0: no pad tail rings into the next checks.)
     engine.setParameter(.bassFollow, 1)
-    check(engine.parameter(.bassFollow) == 0, "Bass Follow stays off while the bass is off")
+    check(engine.parameter(.bassFollow) == 1 && !engine.bassFollow.isOn,
+          "Follow My Guitar waits while the bass and the pads are off")
+    engine.setParameter(.padVolume, 0)
+    engine.setParameter(.padOn, 1)
+    check(engine.bassFollow.isOn, "Follow My Guitar follows with the pads alone")
+    engine.setParameter(.bassFollow, 0)
+    let padsOnly = run(bassOnly, seconds: 2)
+    check(padsOnly.bass.isEmpty && padsOnly.states.allSatisfy { $0.voices == 0 },
+          "pads on, bass off: no bass voices or MIDI (\(padsOnly.bass.count) MIDI events)")
+    let padsThenBass = run(bassOnly, seconds: 4, params: [(2.6, .bassOn, 1)])
+    check(notes(padsThenBass, from: 0, to: 2.6).isEmpty && notes(padsThenBass, from: 2.6, to: 4) == [33, 35]
+          && balanced(padsThenBass),
+          "pads on, the bass switched on: it comes in on the silent line's next notes: \(notes(padsThenBass, from: 2.6, to: 4))")
+    engine.setParameter(.bassOn, 0)
+    engine.setParameter(.padOn, 0)
+    engine.send(.stop)
+    for _ in 0..<Int(10 * sr / Double(frames)) { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    engine.setParameter(.padVolume, 0.7)
     // Switched off mid-note: the note gets its MIDI note-off and the synth goes silent in the next
     // buffer. Switched back on, the part's line comes back in time.
     engine.setParameter(.bassOn, 1)
@@ -3659,6 +3679,35 @@ do {
     } }
     check(out.allSatisfy(\.isFinite) && PadHarmony(root: 14, quality: .minor, sure: false).root == 2,
           "pads: harmony roots wrap to a pitch class, render stays finite")
+
+    // Pads Change: Quick (the default) takes a heard chord at once, Smooth waits for the hold-off.
+    for quick in [true, false] {
+        let p = PadSynth()
+        p.setSampleRate(sr); p.setSound(.warm); p.setPlaying(true); p.setQuick(quick)
+        p.setHarmony(PadHarmony(root: 0, quality: .major, sure: true), frames: 256)
+        p.setHarmony(PadHarmony(root: 2, quality: .minor, sure: false), frames: 256)
+        check((p.takenHarmony?.root == 2) == quick,
+              quick ? "pads Quick: a heard chord is taken at once" : "pads Smooth: a heard chord waits for the hold-off")
+    }
+    check(engine.parameter(.padChange) == Float(PadChange.quick.rawValue), "pads change Quick by default")
+
+    // A chord played by MIDI is sure for the pads (no hold-off, its third at once), also with Smooth; with the bass off.
+    engine.send(.stop)
+    engine.setParameter(.bassOn, 0)
+    engine.setParameter(.padOn, 1)
+    engine.setParameter(.padVolume, 0)
+    engine.setParameter(.bassFollow, 1)
+    engine.setParameter(.song, 0)
+    engine.send(.start)
+    for n: UInt8 in [57, 61, 64] { engine.handleMIDI(0x90, n, 100, offset: 0) }
+    for _ in 0..<Int(1 * sr / Double(frames)) { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    let h = engine.sequencer.padHarmony()
+    check(h?.root == 9 && h?.quality == .major && h?.sure == true,
+          "pads, bass off: a MIDI chord (A) is followed and sure: \(String(describing: h))")
+    for n: UInt8 in [57, 61, 64] { engine.handleMIDI(0x80, n, 0, offset: 0) }
+    engine.send(.stop)
+    for _ in 0..<Int(10 * sr / Double(frames)) { engine.beginRender(); engine.render(frames: frames, left: L, right: R, hostTempo: nil, hostPlaying: nil) }
+    engine.setParameter(.bassFollow, 0); engine.setParameter(.padOn, 0); engine.setParameter(.padVolume, 0.7)
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) FAILURES")

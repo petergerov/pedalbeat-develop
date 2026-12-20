@@ -103,7 +103,9 @@ public enum ParamAddress: UInt64, CaseIterable, Sendable {
          /// the three of the speaker's mini mixer. The master `volume` still scales all of them.
          drumsVolume,
          /// Pads (beta, docs/pads.md): on/off (default off), their level (0…1.5) and their sound (`PadSound`).
-         padOn, padVolume, padSound
+         padOn, padVolume, padSound,
+         /// How the pads change (`PadChange`): Quick (with the bass, the default) or Smooth (hidden, slowly).
+         padChange
 }
 
 /// Which bass line a song plays: its own ("Song Bass Line", case `advanced`: with its scale degrees and
@@ -200,8 +202,11 @@ public final class DrumEngine: @unchecked Sendable {
     /// Bass track level (0…1.5) and mute. Muting only silences the synth bass; MIDI out keeps sending.
     public let bassVolume = AtomicFloat(0.8)
     public let bassMute = AtomicInt(0)
-    /// Master on/off for the bass track (default off: each player turns it on). Off stops audio and MIDI for bass.
+    /// Master on/off for the bass track (default off: each player turns it on). Off stops audio and MIDI for bass; with
+    /// the pads on the line still runs, silent, so the pads keep the chords it is written over.
     public let bassOn = AtomicInt(0)
+    /// Follow My Guitar as asked (`ParamAddress.bassFollow`): it follows while the bass or the pads play.
+    let followWanted = AtomicInt(0)
     /// Master on/off for the percussion layers (default on), their level (0…1.5) and which
     /// instruments play (bit per `PercussionInstrument`).
     public let percOn = AtomicInt(1)
@@ -227,6 +232,7 @@ public final class DrumEngine: @unchecked Sendable {
     public let padOn = AtomicInt(0)
     public let padVolume = AtomicFloat(0.7)
     public let padSound = AtomicInt(0)
+    public let padChange = AtomicInt(PadChange.quick.rawValue)
     /// The Celli's kit (the Cello Section bass kit) for the pads, like `bassKitSlot`.
     let padKitSlot = KitSlot()
     /// The bass line choice (`BassLineChoice`), kept per song like the root.
@@ -543,12 +549,11 @@ public final class DrumEngine: @unchecked Sendable {
         case .bassVolume: bassVolume.value = min(max(value, 0), 1.5)
         case .bassMute: bassMute.value = value >= 0.5 ? 1 : 0
         case .bassOn:
-            let on = value >= 0.5
-            bassOn.value = on ? 1 : 0
-            sequencerLock.withLock { sequencer.setGlobalBassEnabled(on) }
-            if !on { bassFollow.setOn(false) }
+            bassOn.value = value >= 0.5 ? 1 : 0
+            applyBassAndFollow()
         case .bassFollow:
-            bassFollow.setOn(value >= 0.5 && bassOn.value != 0)
+            followWanted.value = value >= 0.5 ? 1 : 0
+            applyBassAndFollow()
         case .bassKit:
             let idx = min(max(Int(value.rounded()), 0), BassKit.count + Self.maxBassKits - 1)
             bassKitIndex.value = idx
@@ -593,9 +598,12 @@ public final class DrumEngine: @unchecked Sendable {
         case .followPredict: followPredict.value = value >= 0.5 ? 1 : 0
         case .followChordCheck: followChordCheck.value = value >= 0.5 ? 1 : 0
         case .drumsVolume: drumsVolume.value = min(max(value, 0), 1.5)
-        case .padOn: padOn.value = value >= 0.5 ? 1 : 0
+        case .padOn:
+            padOn.value = value >= 0.5 ? 1 : 0
+            applyBassAndFollow()
         case .padVolume: padVolume.value = min(max(value, 0), 1.5)
         case .padSound: padSound.value = min(max(Int(value.rounded()), 0), PadSound.count - 1)
+        case .padChange: padChange.value = min(max(Int(value.rounded()), 0), PadChange.allCases.count - 1)
         case .bassLine:
             bassLine.value = min(max(Int(value.rounded()), 0), BassLineChoice.allCases.count - 1)
             let s = songParam.value
@@ -628,7 +636,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .bassVolume: bassVolume.value
         case .bassMute: Float(bassMute.value)
         case .bassOn: Float(bassOn.value)
-        case .bassFollow: bassFollow.isOn ? 1 : 0
+        case .bassFollow: Float(followWanted.value)
         case .bassKit: Float(bassKitIndex.value)
         case .chordTimbre: Float(bassFollow.timbre.rawValue)
         case .chordCommitGrid: Float(bassFollow.commitGrid.rawValue)
@@ -658,6 +666,7 @@ public final class DrumEngine: @unchecked Sendable {
         case .padOn: Float(padOn.value)
         case .padVolume: padVolume.value
         case .padSound: Float(padSound.value)
+        case .padChange: Float(padChange.value)
         case .bassLine: Float(bassLine.value)
         case .ownOutputs: Float(ownOutputs.value)
         case .midiDrumChannel: Float(midiDrumChannel.value)
@@ -683,6 +692,14 @@ public final class DrumEngine: @unchecked Sendable {
     }
 
     /// UI: Bass Follow listens for the root of the next note or chord played (sets `followKey`).
+    /// The bass line runs while the bass or the pads play (silent without the bass: no audio, no MIDI); Follow My
+    /// Guitar follows while either plays.
+    private func applyBassAndFollow() {
+        let bassPlays = bassOn.value != 0, padPlays = padOn.value != 0
+        sequencerLock.withLock { sequencer.setGlobalBassEnabled(bassPlays || padPlays, silent: !bassPlays) }
+        bassFollow.setOn(followWanted.value != 0 && (bassPlays || padPlays))
+    }
+
     public func learnFollowKey(_ on: Bool = true) { bassFollow.armRootLearn(on) }
     /// UI: waiting for the root to be played.
     public var isLearningFollowKey: Bool { bassFollow.isLearningRoot }
@@ -894,6 +911,7 @@ public final class DrumEngine: @unchecked Sendable {
             padKitSlot.inUse.store(padBits, ordering: .releasing)
         }
         pad.setSound(PadSound(rawValue: padSound.value) ?? .shimmer)
+        pad.setQuick(padChange.value == PadChange.quick.rawValue)
         let padPlays = padOn.value == 1
         let bassBits = bassKitSlot.load(ordering: .acquiring)
         if bassBits != bass.sampleKitBits {

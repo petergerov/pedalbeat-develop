@@ -18,7 +18,7 @@ struct ProView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ProHeader(reason: reason, pro: pro)
                     ProFeatureList()
-                    Text("Playing stays free: the built-in songs, the pedal, fills and parts, the kits, the plug-in in other apps, and Bass Follow while it is beta.")
+                    Text("Playing stays free: the built-in songs, the pedal, fills and parts, the kits, the plug-in in other apps, and Follow my guitar while it is beta.")
                         .font(.callout).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     if let m = pro.message {
