@@ -517,6 +517,9 @@ See also the product plan [`bass-ahead.md`](bass-ahead.md).
    worst-first report (`--report`). Rebuild pack after form renames, then re-run the §7.5 six-song set.
 2. **Real guitar recordings** of pack songs — corpus layout and Chord Check decision in
    [`bass-ahead-real-guitar.md`](bass-ahead-real-guitar.md). Still the most important missing piece.
+   Public takes and the chord-clock measurement of 19.12.2026 are in
+   [`bass-follow-clock.md`](bass-follow-clock.md). Own DI and amp takes are still missing. The plugin
+   thresholds are unchanged.
 3. Rendered guitars (clean / distorted / acoustic, Karplus-Strong + amp) as training data, models per
    sound selectable (planned, not built yet); distortion is untested with Basic Pitch.
 4. Chord types beyond major/minor (7, sus, dim) for more precise scale degrees.

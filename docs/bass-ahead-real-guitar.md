@@ -49,6 +49,10 @@ document baselines from the MIDI-render path only and keep Chord Check **off** b
 
 Until that measurement exists: Chord Check stays optional (UI toggle), default off.
 
+## Chord clock on public takes (19.12.2026)
+
+Own DI and amp takes are still missing. Public recordings used for the lock-time measurement are copied to `../pedalbeat-data/testaudio/`. The result is in [`bass-follow-clock.md`](bass-follow-clock.md): no plugin threshold changed.
+
 ## Honest baseline
 
 When the first clean takes are in, paste SongFollowEval lines here (bass right, latency,

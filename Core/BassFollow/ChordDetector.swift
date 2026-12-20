@@ -195,6 +195,10 @@ final class ChordDetector: @unchecked Sendable {
     private let basicPitch: BasicPitchEngine
     /// Model runs published so far (tools: is the worker alive?).
     var basicPitchRuns: Int { basicPitch.predictionCount }
+    /// Tools: newest Basic Pitch notes and onsets (88 each). 0 before the first run.
+    func copyBasicPitchActivations(notes: UnsafeMutablePointer<Float>, onsets: UnsafeMutablePointer<Float>) -> Int {
+        basicPitch.copyLatestActivations(notes: notes, onsets: onsets)
+    }
     private var basicPitchSeq = 0
     private let basicPitchNotes = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
     /// P(chord) of the newest Basic Pitch frame (as for Solitito), index root + (minor ? 12 : 0).
