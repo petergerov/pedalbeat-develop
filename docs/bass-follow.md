@@ -477,6 +477,81 @@ build with `PEDALBEAT_NO_ORT` (no `SolititoORT.cpp`, no ONNX Runtime; the Soliti
 (`swiftc … -lonnxruntime`) keep ONNX Runtime: Solitito, and `SongFollowEval --ort` runs Basic Pitch as before. The
 eval runs 3× faster too.
 
+### 7.11 From PedalJam: the beat, and a run at the strum (20.12.2026)
+
+PedalJam (`../pedaljam-develop`, docs/chord-speed-plan.md 1 and 2) shares this detector and added two steps, measured
+there on GuitarSet comping (median 0.46 → 0.35 s, 5.0 → 4.6 wrong changes a minute). Ported and measured; the beat
+is on with its bonus only, the run at the strum off:
+
+- **The beat** (`ChordDetector.beatTuning`, `beatPlace` from Bass Follow's beat clock, `ChordDetector.beatPlace`): a
+  change heard near beat 1 or 3 (0.1 beat before to 0.3 beat / 0.2 s after, Basic Pitch's 0.15 s taken off) needs a
+  detector run less (`bonus`); PedalJam's run more between them (`penalty`) is off.
+- **A run at the strum** (`ChordDetector.onsetRunDelay`, `BasicPitchEngine.requestRun`): Basic Pitch also runs
+  0.08 s after an energy onset, at least 40 ms after the run before, not only every 0.1 s.
+
+`SongFollowEval`, the 24 songs of 7.8 ("the beat": `--beatconf=1 --beatsteps=1,1`, `--onsetrun=0.08`). Taken: median
+and 90th percentile:
+
+| | Guitar | Right | Wrong/min | Taken | Taken p90 | Heard |
+|---|---|---:|---:|---:|---:|---:|
+| Predict off, now | arr | 64.1 % | 4.32 | 0.34 s | 1.35 s | 0.44 s |
+| … the run at the strum | arr | 63.3 % | 4.31 | 0.33 s | 1.50 s | 0.45 s |
+| … the run 0.15 s after the strum | arr | 64.2 % | 4.49 | 0.29 s | 1.35 s | 0.43 s |
+| … the beat | arr | 62.8 % | 2.28 | 0.26 s | 1.54 s | 0.43 s |
+| … the beat, only the run less near it (`--beatsteps=1,0`) | arr | 65.6 % | 5.03 | 0.25 s | 1.33 s | 0.37 s |
+| … both | arr | 64.4 % | 2.81 | 0.25 s | 1.38 s | 0.39 s |
+| Predict off, now | strum | 88.3 % | 0.00 | 0.16 s | 0.43 s | 0.19 s |
+| … the run at the strum | strum | 87.9 % | 0.00 | 0.14 s | 0.42 s | 0.23 s |
+| … the run 0.15 s after the strum | strum | 88.6 % | 0.00 | 0.16 s | 0.40 s | 0.20 s |
+| … the beat | strum | 87.1 % | 0.00 | 0.17 s | 0.46 s | 0.21 s |
+| … the beat, only the run less | strum | 89.4 % | 0.00 | 0.16 s | 0.35 s | 0.18 s |
+| … both | strum | 87.5 % | 0.00 | 0.14 s | 0.45 s | 0.23 s |
+| Learned (no chart), now | arr | 61.3 % | 5.35 | 0.35 s | 1.38 s | 0.46 s |
+| … the run at the strum | arr | 61.7 % | 5.85 | 0.37 s | 1.38 s | 0.46 s |
+| … the run 0.15 s after the strum | arr | 61.6 % | 6.17 | 0.35 s | 1.38 s | 0.46 s |
+| … the beat | arr | 60.1 % | 2.62 | 0.40 s | 1.54 s | 0.46 s |
+| … the beat, only the run less | arr | 61.9 % | 5.96 | 0.34 s | 1.36 s | 0.46 s |
+| … both | arr | 60.4 % | 3.40 | 0.40 s | 1.50 s | 0.46 s |
+| Learned, now | strum | 87.2 % | 0.00 | 0.16 s | 0.48 s | 0.21 s |
+| … the run 0.15 s after the strum | strum | 87.4 % | 0.01 | 0.16 s | 0.48 s | 0.19 s |
+| … the beat, only the run less | strum | 87.8 % | 0.00 | 0.16 s | 0.47 s | 0.19 s |
+| … both | strum | 85.8 % | 0.01 | 0.15 s | 0.55 s | 0.22 s |
+| Predict on, now | arr | 80.7 % | 4.77 | | 0.83 s | 0.34 s |
+| … the run 0.15 s after the strum | arr | 80.5 % | 5.23 | | 0.84 s | 0.35 s |
+| … the beat, only the run less | arr | 79.9 % | 4.93 | | 0.86 s | 0.34 s |
+| … both | arr | 77.3 % | 4.13 | | 0.92 s | 0.40 s |
+| Predict on, now | strum | 95.0 % | 1.03 | | 0.11 s | 0.30 s |
+| … the run 0.15 s after the strum | strum | 95.3 % | 0.87 | | 0.12 s | 0.30 s |
+| … the beat, only the run less | strum | 95.3 % | 0.86 | | 0.11 s | 0.29 s |
+| … both | strum | 95.3 % | 0.73 | | 0.11 s | 0.30 s |
+
+Real guitar (`NoteClock`, the takes of docs/bass-follow-clock.md; the beat from GuitarSet's annotated beats,
+`--beats`; Guitar-TECHS has none): the detector's lock, median and p90, and wrong locks before the right chord:
+
+| | GuitarSet mic | GuitarSet pickup | Guitar-TECHS DI | Guitar-TECHS amp |
+|---|---|---|---|---|
+| now | 0.48 / 1.24 s, 50 wrong | 0.37 / 1.58 s, 53 | 0.40 / 0.83 s, 139 | 0.41 / 1.02 s, 151 |
+| the run at the strum | 0.47 / 1.24 s, 48 | 0.37 / 1.48 s, 50 | 0.40 / 0.75 s, 131 | 0.40 / 0.92 s, 145 |
+| the run 0.15 s after it | 0.41 / 1.20 s, 49 | 0.39 / 1.28 s, 52 | 0.38 / 0.90 s, 144 | 0.39 / 1.09 s, 150 |
+| the beat | 0.36 / 1.30 s, 52 | 0.32 / 1.27 s, 53 | | |
+| the beat, only the run less | 0.38 / 1.36 s, 55 | 0.35 / 1.32 s, 50 | | |
+| both | 0.37 / 1.40 s, 54 | 0.33 / 1.15 s, 50 | | |
+
+- The beat halves the wrong changes a melody makes (4.3 → 2.3 a minute, learned 5.4 → 2.6), but the bass is less often
+  on the right chord, the slow tail grows (with a melody p90 +0.16–0.19 s: a change between the strong beats, a push, waits a run
+  longer), and with Predict on it costs 3.4 points with a melody and 0.06 s heard. GuitarSet's lock 0.06–0.11 s sooner
+  is on takes whose every change is exactly on beat 1 (as in PedalJam's measurement); songs push and change on 2 and 4.
+- The run at the strum takes a chord a little sooner but has it heard later when strummed (0.19 → 0.23 s): probably: at
+  0.08 s the run sees the strum's first frames, too little for the first-run lock of a clear strum (7.8), and spends it.
+  On real guitar a few fewer wrong locks and a shorter tail, no faster median.
+- **The beat with its bonus only: on.** Strummed more often right with a shorter tail (Predict off 88.3 → 89.4 %,
+  p90 0.43 → 0.35 s; learned 87.2 → 87.8 %), with a melody heard sooner (Predict off 0.44 → 0.37 s) for about 0.7
+  more wrong changes a minute; with Predict on and a melody 0.8 points less right, strummed 1.03 → 0.86 wrong a
+  minute. On GuitarSet the lock 0.02–0.10 s sooner.
+- The run 0.15 s after the strum: no gain (heard the same, learned with a melody 5.4 → 6.2 wrong a minute). Off.
+- The tools' flags (`--beatconf`, `--beatwin`, `--beatsteps`, `--onsetrun`) stay for a later try: the penalty only
+  for a melody played with the chords; the window.
+
 ## 8. Tools
 
 | Tool | Purpose |

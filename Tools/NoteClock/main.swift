@@ -402,6 +402,38 @@ func fmt(_ x: Double?) -> String {
     return String(format: "%.3f", x)
 }
 
+/// GuitarSet's beats (`beat_position`): time, place in the bar (0 = the downbeat), beats in the bar. --beats.
+func guitarSetBeats(forWAV path: String) -> [(time: Double, inBar: Int, bar: Int)] {
+    let url = URL(fileURLWithPath: path)
+    let stem = url.deletingPathExtension().lastPathComponent
+        .replacingOccurrences(of: "_mic", with: "")
+        .replacingOccurrences(of: "_mix", with: "")
+    let jams = URL(fileURLWithPath: "../pedalbeat-data/datasets/guitarset/annotation/\(stem).jams")
+    guard let data = try? Data(contentsOf: jams),
+          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let anns = root["annotations"] as? [[String: Any]] else { return [] }
+    var beats: [(time: Double, inBar: Int, bar: Int)] = []
+    for ann in anns where (ann["namespace"] as? String) == "beat_position" {
+        guard let rows = ann["data"] as? [[String: Any]] else { continue }
+        for row in rows {
+            guard let t = row["time"] as? Double, let v = row["value"] as? [String: Any],
+                  let p = v["position"] as? Int, let n = v["num_beats"] as? Int else { continue }
+            beats.append((t, p - 1, n))
+        }
+    }
+    return beats.sorted { $0.time < $1.time }
+}
+
+/// The detector's place in the bar at `time` (the audio's end), from annotated beats, as Bass Follow's beat clock.
+func beatPlace(at time: Double, beats: [(time: Double, inBar: Int, bar: Int)], from k: inout Int) -> Int {
+    while k + 1 < beats.count && beats[k + 1].time <= time { k += 1 }
+    guard k < beats.count, beats[k].time <= time else { return 0 }
+    let len = k + 1 < beats.count ? beats[k + 1].time - beats[k].time : (k > 0 ? beats[k].time - beats[k - 1].time : 0)
+    guard len > 0, time - beats[k].time < 2 * len else { return 0 }
+    return ChordDetector.beatPlace(beatInBar: beats[k].inBar, barBeats: beats[k].bar,
+                                   sinceBeat: time - beats[k].time - BassFollow.heardLagSeconds, beatSeconds: len)
+}
+
 func prime(_ det: ChordDetector, live: Bool) {
     det.setSampleRate(sr)
     det.chordTimbre = .basicPitch
@@ -422,6 +454,8 @@ func runClip(path: String, segments: [Segment], live: Bool, trace: Bool) -> [Cha
     let rms = rmsHops(audio)
     let det = ChordDetector(offline: !live)
     prime(det, live: live)
+    let beats = useBeats ? guitarSetBeats(forWAV: path) : []
+    var beatIndex = 0
 
     let noteBuf = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
     let onsetBuf = UnsafeMutablePointer<Float>.allocate(capacity: BasicPitchEngine.pitches)
@@ -434,6 +468,7 @@ func runClip(path: String, segments: [Segment], live: Bool, trace: Bool) -> [Cha
     var i = 0
     let tPlay = Date()
     while i + block <= audio.count {
+        if !beats.isEmpty { det.beatPlace = beatPlace(at: Double(i + block) / sr, beats: beats, from: &beatIndex) }
         audio.withUnsafeBufferPointer { _ = det.process(left: $0.baseAddress! + i, right: nil, frames: block) }
         i += block
         let seq = det.copyBasicPitchActivations(notes: noteBuf, onsets: onsetBuf)
@@ -784,6 +819,14 @@ func summarize(_ rows: [ChangeRow], live: Bool) {
 }
 
 let live = CommandLine.arguments.contains("--live")
+// --beats: GuitarSet's annotated beats as Bass Follow's beat clock (the beat confirmation, docs/bass-follow.md 7.11);
+// --beatconf=0|1 (on by default, needs --beats), --beatsteps=bonus,penalty, --onsetrun=seconds (off by default; e.g. 0.08).
+let useBeats = CommandLine.arguments.contains("--beats")
+if let v = option("beatconf").flatMap(Int.init) { ChordDetector.beatTuning.on = v != 0 }
+if let v = option("onsetrun").flatMap(Double.init) { ChordDetector.onsetRunDelay = v }
+if let b = option("beatsteps")?.split(separator: ",").compactMap({ Int($0) }), b.count == 2 {
+    ChordDetector.beatTuning.bonus = b[0]; ChordDetector.beatTuning.penalty = b[1]
+}
 let trace = CommandLine.arguments.contains("--trace")
 if let v = option("confirm-onset").flatMap(Int.init) { ChordDetector.basicPitchTuning.confirmOnset = v }
 if let v = option("confirm-sustain").flatMap(Int.init) { ChordDetector.basicPitchTuning.confirmSustain = v }

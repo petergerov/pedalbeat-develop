@@ -189,6 +189,46 @@ final class ChordDetector: @unchecked Sendable {
     private var hopsSinceOnset = 100
     private var keyTonic = -1
     private var keyMinor = true
+
+    /// Where the audio heard now is in the bar (Bass Follow's beat clock, set before `process`): 0 not known (no
+    /// beats running), 1 near a strong beat (1 or 3, where chords change), 2 between them. From PedalJam
+    /// (docs/bass-follow.md 7.11).
+    var beatPlace = 0
+    /// 20.12.2026 (docs/bass-follow.md 7.11): only the bonus. Strummed more often right and a shorter tail (89.4 % instead
+    /// of 88.3 %, p90 0.35 s instead of 0.43 s); with a melody heard sooner for ~0.7 more wrong changes a minute. The
+    /// penalty between the strong beats halved a melody's wrong changes but cost right chords and time.
+    struct BeatTuning {
+        var on = true
+        /// The window around a strong beat, in beats: from `early` before it (a chord played a little ahead) to
+        /// `late` after it, at least `lateSeconds`.
+        var early: Double = 0.1
+        var late: Double = 0.3
+        var lateSeconds: Double = 0.2
+        /// Model runs a change needs less near a strong beat, and more between them.
+        var bonus = 1
+        var penalty = 0
+    }
+    nonisolated(unsafe) static var beatTuning = BeatTuning()
+    /// `beatPlace` for audio struck `sinceBeat` seconds after beat `beatInBar` (0 = the downbeat) of a bar of
+    /// `barBeats`, beats `beatSeconds` long: 1 near beat 1 (and beat 3 in an even bar of 4 or more), 2 between them,
+    /// 0 with the beat confirmation off.
+    static func beatPlace(beatInBar: Int, barBeats: Int, sinceBeat: Double, beatSeconds: Double) -> Int {
+        let t = beatTuning
+        guard t.on, beatSeconds > 0 else { return 0 }
+        let bar = Double(max(barBeats, 1))
+        let pos = Double(beatInBar) + sinceBeat / beatSeconds
+        let late = max(t.late, t.lateSeconds / beatSeconds)
+        for k in 0..<(barBeats >= 4 && barBeats % 2 == 0 ? 2 : 1) {
+            var d = (pos - Double(k) * bar / 2).truncatingRemainder(dividingBy: bar)
+            if d < -bar / 2 { d += bar } else if d >= bar / 2 { d -= bar }
+            if d >= -t.early && d <= late { return 1 }
+        }
+        return 2
+    }
+    /// Basic Pitch runs this long after a strum (seconds; below 0: off), not only every 0.1 s: the new chord is
+    /// heard without waiting for the next run. From PedalJam (docs/bass-follow.md 7.11). Off (20.12.2026): taken a
+    /// little sooner, heard later (strummed 0.19 → 0.23 s).
+    nonisolated(unsafe) static var onsetRunDelay: Double = -1
     private var history = [Int]()
     private let ensemble = ChordEnsemble()
     private let solitito: SolititoChordEngine
@@ -641,6 +681,7 @@ final class ChordDetector: @unchecked Sendable {
         }
         if rms >= gate, flux > max(gate * 2.5, prevFluxRMS * 0.15 + 0.01) {
             hopsSinceOnset = 0
+            if isBasicPitchActive, Self.onsetRunDelay >= 0 { basicPitch.requestRun(after: Self.onsetRunDelay) }
         } else {
             hopsSinceOnset = min(hopsSinceOnset + hops, 1000)
         }
@@ -1022,6 +1063,11 @@ final class ChordDetector: @unchecked Sendable {
         // A chord the song plays a lot may switch a hop sooner; one it never plays waits a hop longer.
         if let w = songWeight(incoming.chord) {
             if w >= 0.25 { needHops = max(1, needHops - 1) } else if w < 0.02 { needHops += 1 }
+        }
+        // Chords change on the strong beats: a change heard near one needs a run less, one between them a run more.
+        if Self.beatTuning.on {
+            if beatPlace == 1 { needHops = max(1, needHops - Self.beatTuning.bonus) }
+            else if beatPlace == 2 { needHops += Self.beatTuning.penalty }
         }
         if candidateCount >= needHops {
             lastLockClear = clear

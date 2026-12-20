@@ -56,6 +56,17 @@ if let h = option("hop").flatMap(Double.init) { BasicPitchEngine.minRunEvery = I
 if let v = option("novelty").flatMap(Float.init) { ChordDetector.basicPitchTuning.novelty = v }
 if let v = option("fastconf").flatMap(Float.init) { ChordDetector.basicPitchTuning.fastConfidence = v }
 if CommandLine.arguments.contains("--ort") { BasicPitchEngine.onnxRuntime = true }
+// Beat confirmation and the run at the strum (docs/bass-follow.md 7.11; the beat on with bonus 1 and penalty 0, the run
+// off): --beatconf=0|1, --beatwin=early,late,seconds
+// (beats, beats, s), --beatsteps=bonus,penalty, --onsetrun=seconds (below 0: off).
+if let v = option("beatconf").flatMap(Int.init) { ChordDetector.beatTuning.on = v != 0 }
+if let w = option("beatwin")?.split(separator: ",").compactMap({ Double($0) }), w.count == 3 {
+    ChordDetector.beatTuning.early = w[0]; ChordDetector.beatTuning.late = w[1]; ChordDetector.beatTuning.lateSeconds = w[2]
+}
+if let b = option("beatsteps")?.split(separator: ",").compactMap({ Int($0) }), b.count == 2 {
+    ChordDetector.beatTuning.bonus = b[0]; ChordDetector.beatTuning.penalty = b[1]
+}
+if let v = option("onsetrun").flatMap(Double.init) { ChordDetector.onsetRunDelay = v }
 if CommandLine.arguments.contains("--instantall") { ChordFollower.instantTakesAll = true }
 if CommandLine.arguments.contains("--debugmemory") { BassFollow.debugMemory = true }
 if CommandLine.arguments.contains("--memcommit") { BassFollow.memoryCommits = true }
