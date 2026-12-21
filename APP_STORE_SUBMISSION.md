@@ -9,7 +9,7 @@ Mac outside the store keeps the Developer ID installers (GitHub releases of `pet
 
 ## Shipping the first release (1.0.0)
 
-1. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (1.0.0 (14) is the build for the first release);
+1. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (1.0.0 (15) is the build for the first release);
    `MARKETING_VERSION` stays 1.0.0. A new `MARKETING_VERSION` also raises the Audio Unit's `version` in `project.yml`
    (`major << 16 | minor << 8 | patch`, 1.0.0 = 65536): hosts re-scan the plug-in when it changes.
 2. `./Tools/archive-ios-appstore.sh` — archives with `PEDALBEAT_FREE=YES` from an empty build folder and checks it
@@ -373,7 +373,7 @@ credits name the sample libraries, as their licenses ask.
 - [x] Support page has a contact (FAQ › Feedback and help, pedalbeat@gerov.com; in the app: Feedback)
 - [x] Privacy policy mentions purchases, feedback mails and iPhone (13.12.2026)
 - [ ] Song index replaced (`docs/rights.md`) — before charging money
-- [x] Build 1.0.0 (14) uploaded (`fastlane upload`) and attached to version 1.0.0 (build 3 showed a black window on a Mac: fixed in 4; 5: Bass Follow Instant; 6: Bass Follow learns the song as it is played, always Instant; 7: Basic Pitch on Core ML, no ONNX Runtime, 34 MB; 8: Setup no longer freezes with Bass Follow on; 9: songs with their chords, iPhone usability; 10: imported bb songs in the Songs tab again; 11: the song index's songs from the bb Songs pack; 12: pads (beta), cello and contrabass kits; 13: the mixer rewires without stopping the song, Kit Editor level meters; 14: Follow my guitar gets its own card, pads without the bass and Quick/Smooth pad changes, a released MIDI chord stays)
+- [x] Build 1.0.0 (15) uploaded (`fastlane upload`) and attached to version 1.0.0 (build 3 showed a black window on a Mac: fixed in 4; 5: Bass Follow Instant; 6: Bass Follow learns the song as it is played, always Instant; 7: Basic Pitch on Core ML, no ONNX Runtime, 34 MB; 8: Setup no longer freezes with Bass Follow on; 9: songs with their chords, iPhone usability; 10: imported bb songs in the Songs tab again; 11: the song index's songs from the bb Songs pack; 12: pads (beta), cello and contrabass kits; 13: the mixer rewires without stopping the song, Kit Editor level meters; 14: Follow my guitar gets its own card, pads without the bass and Quick/Smooth pad changes, a released MIDI chord stays; 15: the Kit Editor as a list on an iPhone, Setup on an iPhone scrolls as one page)
 - [ ] TestFlight on iPhone, iPad and an Apple silicon Mac
 - [ ] Sandbox: trial, reinstall, purchase, restore, plug-in agrees
 - [x] Screenshots iPhone 6.9" and iPad 13" (`marketing/app-store-screenshots/`)
