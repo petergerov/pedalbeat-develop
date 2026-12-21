@@ -893,6 +893,7 @@ struct StatusDisplay: View {
                 Text(shown?.name.components(separatedBy: " · ").last ?? "—")
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .layoutPriority(1)
                     .onTapGesture { model.showSongs = true }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the beats and songs")
@@ -907,8 +908,9 @@ struct StatusDisplay: View {
                     .foregroundStyle(Theme.lcdText.opacity(0.7))
                     .accessibilityLabel("Edit Song")
                 }
-                Spacer()
-                StateBadge(status: status)
+                Spacer(minLength: 4)
+                // Narrow: only its symbol, so the song's name has the room (VoiceOver still reads the state).
+                StateBadge(status: status, iconOnly: narrow)
             }
             HStack(spacing: 10) {
                 if let e = model.loadedEntry, shown?.id == model.selectedSong {
@@ -1839,35 +1841,61 @@ struct PercussionSection: View {
     }
 }
 
-/// Master switch and what the song has on the left; Auto, the percussion kit and imports on the right.
+/// Master switch and what the song has on the left; Auto, the percussion kit and imports on the right. Too narrow for
+/// one row (an iPhone: it needs ~440 pt and pushed the whole Setup page wider than the screen): Auto, the kit and the
+/// imports go to a second row.
 private struct PercussionHeader: View {
     @ObservedObject var model: PedalViewModel
     let here: [PercussionInstrument]
     var body: some View {
-        HStack(spacing: 12) {
-            Toggle(isOn: Binding(get: { model.percOn }, set: { model.setPercussionOn($0) })) {
-                Text("Percussion").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                master
+                Spacer(minLength: 4)
+                options
+                help
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    master
+                    Spacer(minLength: 4)
+                    help
+                }
+                if model.percOn || model.hasPercussionImports {
+                    HStack(spacing: 12) { options }
+                }
+            }
+        }
+    }
+
+    private var master: some View {
+        Toggle(isOn: Binding(get: { model.percOn }, set: { model.setPercussionOn($0) })) {
+            Text("Percussion").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .fixedSize()
+        .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
+        .accessibilityLabel("Percussion")
+    }
+
+    @ViewBuilder private var options: some View {
+        if model.percOn {
+            Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
+                Text("Auto").font(.caption)
             }
             .toggleStyle(.switch)
             .controlSize(.mini)
             .fixedSize()
-            .help("Play the song's own shaker, tambourine, maracas and clap with the drums. Off = drums only (no percussion audio or MIDI).")
-            .accessibilityLabel("Percussion")
-            Spacer(minLength: 4)
-            if model.percOn {
-                Toggle(isOn: Binding(get: { model.percAuto }, set: { model.setAutoPercussion($0) })) {
-                    Text("Auto").font(.caption)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .fixedSize()
-                .help("Beats without percussion of their own play generated shaker, tambourine, maracas or clap, following their hi-hats and backbeats.")
-                .accessibilityLabel("Auto percussion")
-                PercKitMenu(model: model)
-            }
-            if model.hasPercussionImports { PercussionImportsMenu(model: model) }
-            CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
+            .help("Beats without percussion of their own play generated shaker, tambourine, maracas or clap, following their hi-hats and backbeats.")
+            .accessibilityLabel("Auto percussion")
+            PercKitMenu(model: model)
         }
+        if model.hasPercussionImports { PercussionImportsMenu(model: model) }
+    }
+
+    private var help: some View {
+        CardHelpButton(topic: "Percussion") { CardHelpText(help: .percussion) }
     }
 }
 

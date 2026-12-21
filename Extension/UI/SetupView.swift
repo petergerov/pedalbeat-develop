@@ -27,7 +27,8 @@ enum SetupTab: Int, CaseIterable, Identifiable {
 
 /// Setup: the top bar, the display, a small transport, then Drums (with the percussion) and Bass & Pads: side by side
 /// when the window is wide enough for both, else with tabs: the chosen tab's section first and the other below it. A
-/// narrow window (the song list is a tab there) always uses tabs.
+/// narrow window (an iPhone) always uses tabs, and everything under the top bar scrolls as one page: the display and
+/// the transport took more than half the screen, the settings scrolled in what was left.
 struct SetupPanel: View {
     @ObservedObject var model: PedalViewModel
     @Binding var showHelp: Bool
@@ -46,16 +47,19 @@ struct SetupPanel: View {
                             ? songsOverlay.map { open in Binding(get: { !open.wrappedValue }, set: { open.wrappedValue = !$0 }) }
                             : $browserHidden)
                 .zIndex(1)   // its speaker's drop-down levels lie over the display below
-            VStack(spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
-                    StatusDisplay(model: model, status: model.engine.status)
-                }
-                SongBar(model: model)
-            }
-            TransportBar(model: model)
             if compact {
-                tabbed(tabs, tab)
+                GeometryReader { geo in
+                    ScrollView(.vertical) {
+                        VStack(spacing: 12) {
+                            displayAndTransport
+                            tabbed(tabs, tab, scrolls: false)
+                        }
+                        // Exactly the visible width: the sections choose their narrow layouts on an iPhone.
+                        .frame(width: geo.size.width)
+                    }
+                }
             } else {
+                displayAndTransport
                 // Side by side when both sections fit across, else tabs: by the width alone. (Until 14.12.2026 a
                 // ViewThatFits chose among all sections, columns and tabs; it measured all three again on every change
                 // inside them, a level or a chord, and with Bass Follow on that kept the main thread busy: the app
@@ -73,26 +77,29 @@ struct SetupPanel: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    /// One tab at a time.
-    private func tabbed(_ tabs: [SetupTab], _ tab: SetupTab) -> some View {
+    private var displayAndTransport: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+                    StatusDisplay(model: model, status: model.engine.status)
+                }
+                SongBar(model: model)
+            }
+            TransportBar(model: model)
+        }
+    }
+
+    /// One tab at a time; `scrolls`: the sections scroll under the tabs (else the page around them scrolls).
+    private func tabbed(_ tabs: [SetupTab], _ tab: SetupTab, scrolls: Bool = true) -> some View {
         VStack(spacing: 12) {
             Picker("Section", selection: Binding(get: { tab }, set: { model.setupTab = $0 })) {
                 ForEach(tabs) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            SetupTabContent(model: model, tab: tab, compact: compact, onImport: onImport)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            SetupTabContent(model: model, tab: tab, compact: compact, scrolls: scrolls, onImport: onImport)
+                .frame(maxWidth: .infinity, maxHeight: scrolls ? .infinity : nil, alignment: .top)
         }
-    }
-}
-
-/// Title of the Drums section (the cards below have theirs with their on / off switch).
-private struct DrumsHeader: View {
-    var body: some View {
-        Text("Drums").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -114,14 +121,14 @@ private struct SetupColumns: View {
     }
 }
 
-/// The Drums tab: the kit, fills and feel, then the percussion layers.
+/// The Drums tab: the kit, fills and feel, then the percussion layers. No title of its own: the tab names it, and
+/// beside Bass & Pads its cards (Kit & Fills, Feel, Percussion) say what they are.
 private struct DrumsAndPercussion: View {
     @ObservedObject var model: PedalViewModel
     let compact: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            DrumsHeader()
             DrumsTab(model: model, compact: compact)
             Divider().padding(.vertical, 4)
             PercussionSection(model: model)
@@ -146,29 +153,37 @@ private struct SetupTabContent: View {
     @ObservedObject var model: PedalViewModel
     let tab: SetupTab
     let compact: Bool
+    /// Its own scroll view (else the page around it scrolls: an iPhone).
+    var scrolls = true
     var onImport: () -> Void
 
     var body: some View {
         if tab == .songs {
             SongBrowser(model: model, onImport: onImport)
-        } else {
-            // The chosen section first, the other below it, both to scroll through.
-            let order = [tab] + [SetupTab.drums, .bass].filter { $0 != tab }
+        } else if scrolls {
             GeometryReader { geo in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(order.enumerated()), id: \.element) { i, section in
-                            if i > 0 { Divider() }
-                            sectionView(section)
-                        }
-                    }
-                    // Exactly the visible width: the sections choose their narrow layouts on an iPhone (the
-                    // scroll view's content had grown wider than the screen).
-                    .frame(width: geo.size.width, alignment: .leading)
+                    sections
+                        // Exactly the visible width: the sections choose their narrow layouts on an iPhone (the
+                        // scroll view's content had grown wider than the screen).
+                        .frame(width: geo.size.width, alignment: .leading)
                 }
             }
             // Another tab starts at its section, at the top.
             .id(tab)
+        } else {
+            sections
+        }
+    }
+
+    /// The chosen section first, the other below it.
+    private var sections: some View {
+        let order = [tab] + [SetupTab.drums, .bass].filter { $0 != tab }
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(order.enumerated()), id: \.element) { i, section in
+                if i > 0 { Divider() }
+                sectionView(section)
+            }
         }
     }
 
@@ -314,10 +329,11 @@ private struct DrumsTab: View {
         }
     }
 
+    /// The card's title names both: the kit menu and the fills switch need no labels of their own.
     private var kitAndFills: some View {
         SetupCard(title: "Kit & Fills", help: .kitAndFills) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     kit
                     Spacer(minLength: 0)
                     fills
@@ -342,31 +358,27 @@ private struct DrumsTab: View {
     }
 
     private var kit: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Kit").font(.caption).foregroundStyle(Theme.dim)
-            HStack(spacing: 8) {
-                KitMenu(model: model).fixedSize()
-                Button { model.editKit() } label: { Label("Edit Kit", systemImage: "slider.horizontal.2.square").fixedSize() }
-                    .buttonStyle(PanelButtonStyle())
-                    .disabled(!model.canEditKit)
-                    .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
-            }
+        HStack(spacing: 8) {
+            KitMenu(model: model).fixedSize()
+            Button { model.editKit() } label: { Label("Edit Kit", systemImage: "slider.horizontal.2.square").fixedSize() }
+                .buttonStyle(PanelButtonStyle())
+                .disabled(!model.canEditKit)
+                .help("Your own kit from this one: per instrument another kit's sound or your sample, tuning, pan, level")
         }
     }
 
     private var fills: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Fills").font(.caption).foregroundStyle(Theme.dim)
-            Toggle("Random", isOn: Binding(get: { model.randomFills }, set: {
-                model.randomFills = $0
-                model.set(.fillOrder, $0 ? 1 : 0)
-            }))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .font(.caption)
-            .fixedSize()
-            .accessibilityLabel("Random fill order")
-        }
+        Toggle("Random fills", isOn: Binding(get: { model.randomFills }, set: {
+            model.randomFills = $0
+            model.set(.fillOrder, $0 ? 1 : 0)
+        }))
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .font(.caption)
+        .foregroundStyle(Theme.dim)
+        .fixedSize()
+        .help("On: the fills in random order; off: one after the other")
+        .accessibilityLabel("Random fill order")
     }
 }
 

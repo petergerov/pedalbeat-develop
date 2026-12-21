@@ -44,16 +44,33 @@ extension PlayState {
 struct StateBadge: View {
     let status: EngineStatus
     var size: CGFloat = 15
+    /// Only the symbol (a narrow display: the song's name needs the room).
+    var iconOnly = false
 
     var body: some View {
         let s = status.state
-        Label(s == .fill && status.fillCount > 1 ? "\(s.label) \(status.fillNumber)/\(status.fillCount)" : s.label,
-              systemImage: s.symbol)
+        let text = s == .fill && status.fillCount > 1 ? "\(s.label) \(status.fillNumber)/\(status.fillCount)" : s.label
+        Label(text, systemImage: s.symbol)
+            .labelStyle(BadgeLabelStyle(iconOnly: iconOnly))
+            .accessibilityLabel(text)
             .font(.system(size: size, weight: .bold, design: .monospaced))
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, size * 0.55).padding(.vertical, size * 0.2)
             .background(s.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
             .foregroundStyle(s.color)
+    }
+}
+
+/// A badge's label: symbol and text, or the symbol alone.
+private struct BadgeLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            Label(configuration)
+        }
     }
 }
 

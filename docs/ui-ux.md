@@ -164,6 +164,12 @@ Done so far:
   a pencil beside the pin. The section strip shows the section playing and the next one when the sections would be
   narrower than 22 pt. In PedalBeat's own app the input check says "No guitar input: Audio… at the bottom", not
   a host's Side Chain. Descriptions sit behind a "?" (Import and Export, the Songs tab).
+- **iPhone Setup as one page** (21.12.2026): under the top bar the display, the transport, the tabs and the cards
+  scroll together (the display and the transport stood fixed and left the cards the lower third of the screen). The
+  display shows the state as its symbol alone, so the song's name has the room. The Percussion header takes two rows
+  when one doesn't fit (Auto, the kit and the imports below): it needed ~440 pt and made the page wider than the
+  screen. No "Drums" title over the Drums tab (the tab names it); Kit & Fills without the "Kit" and "Fills" labels
+  ("Random fills"); the Bass summary leaves out the bass's name while its menu is beside it.
 - **The Songs tab with bb content** (15.12.2026): imported bb versions are found by artist and title; bb and MIDI
   songs that aren't among the song charts get a row of their own; the bb Songs pack's song index lists the other
   songs (≈) with the bb beat that fits (a song chart without one gets its bb beat too).

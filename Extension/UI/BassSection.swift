@@ -106,11 +106,13 @@ final class BassControls {
     /// - Parameters:
     ///   - songHasBass: the selected song has a bass line (nil: no song).
     ///   - simpleLine: the engine plays the Simple line rather than the song's own.
-    func summary(songHasBass: Bool?, simpleLine: Bool) -> String {
+    ///   - kitShown: the bass's menu is beside the line (it names the bass): left out here.
+    func summary(songHasBass: Bool?, simpleLine: Bool, kitShown: Bool = false) -> String {
         guard isOn else { return "Off: drums only, no bass sound or MIDI" }
         if songHasBass == false { return "This song has no bass line" }
-        var parts = [simpleLine ? "Simple line" : "Song bass line", kitName,
-                     muted ? "Muted (MIDI only)" : "\(Int((volume * 100).rounded()))%"]
+        var parts = [simpleLine ? "Simple line" : "Song bass line"]
+        if !kitShown { parts.append(kitName) }
+        parts.append(muted ? "Muted (MIDI only)" : "\(Int((volume * 100).rounded()))%")
         if follow { parts.append(predict ? "Follows your chords, predicting" : "Follows your chords") }
         return parts.joined(separator: " · ")
     }
@@ -135,7 +137,8 @@ struct BassSection: View {
                 // The summary takes what the menu leaves and wraps (on an iPhone it pushed the menu off the screen).
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     SummaryLine(text: bass.summary(songHasBass: model.currentSong?.hasBass,
-                                                   simpleLine: model.engine.playsSimpleBass),
+                                                   simpleLine: model.engine.playsSimpleBass,
+                                                   kitShown: bass.isOn && expanded),
                                 active: bass.isOn && model.currentSong?.hasBass != false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
