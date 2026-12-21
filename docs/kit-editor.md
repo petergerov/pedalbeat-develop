@@ -8,6 +8,11 @@ the editor, in PedalBeat's window like Mix Song (**Back** leaves without saving;
 - A strip per instrument (kick … maracas): **Play**, **Sound**, **Tune** (±12 semitones), **Pan**, **Level** (fader,
   up to +12 dB; a kit's own level may be above 0 dB) and a level meter beside the fader (slow rise and fall,
   −48…0 dB) while the song or **Play** sounds.
+- Narrower than 720 pt or lower than 480 pt (an iPhone, upright or across): a list instead of the strips (20.12.2026).
+  A row per instrument: **Play**, its name with the sound under it (a tap opens the Sound menu), **M**, **S** and an
+  arrow; below, the level as a slider (the same 0…+12 dB range as the fader) with the meter lying under it (a double
+  tap on the dB value sets 0 dB); the arrow shows **Tune** and **Pan**. The header takes two lines (Back and the save
+  buttons, then the kit's name).
 - **M** / **S** (Mute / Solo): to listen while editing, also with the song running; not saved (muted or not
   soloed instruments play at level 0 in the preview, not off, else the synthesized fallback would sound).
 - **Sound**: *This kit*; *From Another Kit* › kit › instrument (the same instrument first; all its velocity layers
